@@ -1,0 +1,82 @@
+namespace phux.names
+
+/// Fields of these names say what is there already, whatever command they belong to.
+priv const NAMES: [str; 13] = ["target", "pane", "session", "chat", "parent", "satellite", "remote", "host", "near", "source", "to", "with", "block"]
+/// A name for something new, an address, a file, or a word of another program.
+priv const OTHERS: [str; 13] = ["mail send", "policy", "download", "migrate", "new", "host add", "pair", "worktree new", "theme install", "chat invite", "agent set", "share mv", "share link"]
+
+priv fn is_in(all: [str], word: str) -> bool { for one in all { if one == word { return true } }; false }
+
+priv fn each(here: phux.Node, words: Vec<str>, mut out: Vec<(Vec<str>, phux.Take)>) {
+    for t in here.spec.takes { out.push((words.clone(), t.clone())) }
+    for u in here.under { let below = words.clone(); below.push(u.name()); each(u, below, mut out) }
+}
+
+priv fn refuses(root: phux.Node, words: Vec<str>, name: str) -> bool {
+    phux.read(root, words).stop is .Some(.Bad { take, why, .. }) && (take.name == name || name.is_empty()) && why.contains("names nothing")
+}
+
+test "an empty word is no target of any command" {
+    let root = phux.commands()
+    let all: Vec<(Vec<str>, phux.Take)> = []
+    each(root, [], mut all)
+    let seen: u64 = 0
+    let left: Vec<str> = []
+    for (words, t) in all {
+        let path = std.text.join(words, " ")
+        if is_in(NAMES, t.name) && t.has_value() && !t.is_name() && !is_in(OTHERS, path) { left.push("${path}: ${t.name}") }
+        if !t.is_name() { continue }
+        seen += 1
+        for blank in ["", " ", "\t "] {
+            let line = words.clone()
+            if t.is_option() { line.push(if t.long.is_empty() { "-${t.short}${blank}" } else { "--${t.long}=${blank}" }) } else {
+                // Those before it get something.
+                for before in root.at(phux.read(root, words).path).spec.takes {
+                    if before.is_option() { continue }
+                    if before.name == t.name { break }
+                    line.push("x")
+                }
+                line.push(blank.clone())
+            }
+            if !refuses(root, line, t.name) { left.push(std.text.join(line, " ")) }
+        }
+    }
+    assert std.text.join(left, "\n") == ""
+    assert seen > 90
+}
+
+test "an empty word is no target of any tool" {
+    let root = phux.commands()
+    let seen: u64 = 0
+    let left: Vec<str> = []
+    for t in phux.tool.all(root) {
+        for p in t.parts {
+            for x in p.takes {
+                if x.said.tool.is_empty() || !x.is_name() { continue }
+                seen += 1
+                for blank in ["", "  "] {
+                    let args: Vec<(str, std.json.Value)> = []
+                    if !t.picks().is_empty() { args.push(("action", phux.values.word(p.said.name))) }
+                    for before in p.takes {
+                        if before.name == x.name { break }
+                        if !before.is_option() && !before.said.tool.is_empty() { args.push((before.said.tool.clone(), phux.values.word("x"))) }
+                    }
+                    args.push((x.said.tool.clone(), phux.values.word(blank)))
+                    let line = t.line(phux.values.record(args))?
+                    if !refuses(root, line, "") { left.push("${t.name}: ${std.text.join(line, " ")}") }
+                }
+            }
+        }
+    }
+    assert std.text.join(left, "\n") == ""
+    assert seen > 40
+}
+
+test "a signal, a level and a mode are known by their other names, in any case" {
+    for (word, of) in [("TERM", "Terminate"), ("SIGTERM", "Terminate"), ("int", "Interrupt"), ("KILL", "Kill"), ("SigKill", "Kill"), ("STOP", "Freeze"), ("cont", "Resume"), ("Interrupt", "Interrupt")] {
+        assert "${phux.signal.Signal.parse(word)?}" == "Signal.${of}"
+    }
+    assert phux.notify.Level.parse("WARN")? is .Warn && phux.notify.Level.parse("warning")? is .Warn && phux.notify_mode.Mode.parse("OFF")? is .Off
+    assert phux.notify_mode.Mode.parse("Unread-Only")? is .UnreadOnly
+    assert (try phux.signal.Signal.parse("hup")) is .Err(_)
+}

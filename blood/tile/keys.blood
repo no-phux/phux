@@ -1,0 +1,67 @@
+/// Keys by the names that scripts and web pages have for them.
+namespace tile
+
+pub const SHIFT: u16 = 1
+pub const CTRL: u16 = 2
+pub const ALT: u16 = 4
+pub const SUPER: u16 = 8
+/// What a key does that goes down.
+pub const PRESS: i32 = 1
+
+/// The keys by their places on a keyboard, as W3C names them, in the order of their numbers. Those of the letters are
+/// said without `Key`.
+priv const NAMES: str = "Unidentified Backquote Backslash BracketLeft BracketRight Comma Digit0 Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Equal IntlBackslash IntlRo IntlYen A B C D E F G H I J K L M N O P Q R S T U V W X Y Z Minus Period Quote Semicolon Slash AltLeft AltRight Backspace CapsLock ContextMenu ControlLeft ControlRight Enter MetaLeft MetaRight ShiftLeft ShiftRight Space Tab Convert KanaMode NonConvert Delete End Help Home Insert PageDown PageUp ArrowDown ArrowLeft ArrowRight ArrowUp NumLock Numpad0 Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9 NumpadAdd NumpadBackspace NumpadClear NumpadClearEntry NumpadComma NumpadDecimal NumpadDivide NumpadEnter NumpadEqual NumpadMemoryAdd NumpadMemoryClear NumpadMemoryRecall NumpadMemoryStore NumpadMemorySubtract NumpadMultiply NumpadParenLeft NumpadParenRight NumpadSubtract NumpadSeparator NumpadUp NumpadDown NumpadRight NumpadLeft NumpadBegin NumpadHome NumpadEnd NumpadInsert NumpadDelete NumpadPageUp NumpadPageDown Escape F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F18 F19 F20 F21 F22 F23 F24 F25 Fn FnLock PrintScreen ScrollLock Pause BrowserBack BrowserFavorites BrowserForward BrowserHome BrowserRefresh BrowserSearch BrowserStop Eject LaunchApp1 LaunchApp2 LaunchMail MediaPlayPause MediaSelect MediaStop MediaTrackNext MediaTrackPrevious Power Sleep AudioVolumeDown AudioVolumeMute AudioVolumeUp WakeUp Copy Cut Paste"
+
+/// What some of them type on an American keyboard.
+priv const SIGNS: [(str, str); 12] = [
+    ("Space", " "), ("Backquote", "`"), ("Backslash", "\\"), ("BracketLeft", "["), ("BracketRight", "]"), ("Comma", ","),
+    ("Equal", "="), ("Minus", "-"), ("Period", "."), ("Quote", "'"), ("Semicolon", ";"), ("Slash", "/"),
+]
+
+priv fn name_of(key: i32) -> str {
+    let all = NAMES.split(" ")
+    let at = key.to_i64()
+    if at < 0 || at.to_u64() >= all.len() { "Unidentified" } else { all[at.to_u64()].clone() }
+}
+
+/// The key by its place on the keyboard, as W3C names it.
+pub fn code(key: i32) -> str { let name = name_of(key); if name.len() == 1 { "Key$name" } else { name } }
+
+/// What a key types on an American keyboard, without Shift.
+pub fn typed(key: i32) -> Option<str> {
+    let name = name_of(key)
+    if name.len() == 1 { return .Some(std.text.ascii_lower_str(name)) }
+    for before in ["Digit", "Numpad"] { if name.starts_with(before) && name.len() == before.len() + 1 { return .Some(name[before.len()..].clone()) } }
+    for (one, sign) in SIGNS { if one == name { return .Some(sign.clone()) } }
+    .None
+}
+
+/// The key a script named, such as `Enter`, `a` or `Control+Shift+Tab`, down and up.
+pub fn named(name: str) -> Vec<engine.KeyEvent> fails { NotRun } {
+    let unknown = NotRun { why: "there is no key ${std.json.encode(name)}" }
+    // A plus is a key too.
+    let cut: Option<u64> = try name[..name.floor_char_boundary(name.len().saturating_sub(1))].rfind("+")
+    let (held, last) = if cut is .Some(at) { (name[..at].clone(), name[at + 1..].clone()) } else { ("", name.clone()) }
+    let mods: u16 = 0
+    for one in held.split("+") {
+        mods = mods | match std.text.ascii_lower_str(one) {
+            "" => 0u16,
+            "shift" => SHIFT,
+            "control" | "ctrl" => CTRL,
+            "alt" | "option" => ALT,
+            "meta" | "super" | "cmd" | "command" => SUPER,
+            _ => fail unknown,
+        }
+    }
+    let is_sign = [c for c in last.chars()].len() == 1
+    let wanted = std.text.ascii_lower_str(last)
+    let key: i32 = 0
+    for n in 1..NAMES.split(" ").len().to_i32() {
+        let is = if is_sign { (typed(n) ?? "") == wanted } else { std.text.ascii_lower_str(code(n)) == wanted }
+        if is { key = n; break }
+    }
+    if key == 0 && !is_sign { fail unknown }
+    let text = std.bytes.Bytes.new()
+    if is_sign { text.push_str(last) }
+    [engine.KeyEvent { action, key, mods, consumed: 0, composing: false, unshifted: 0, text: text.clone() } for action in [PRESS, engine.RELEASE]]
+}

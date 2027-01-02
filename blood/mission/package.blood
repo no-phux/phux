@@ -1,0 +1,8 @@
+/// `phux mission`: who does what for one goal. A plugin that comes with phux and is off: all it does goes through the
+/// command line of `phux`, and it knows nothing else of it. `store` is only how it reads SQLite.
+Package {
+    name: "mission"
+    version: "0.1.0"
+    deps: [Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }]
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Random]
+}

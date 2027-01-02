@@ -175,7 +175,7 @@ a Lua thread of its own:
 - Server calls fail with `unsupported` for now: Lua in the app has no server
   connection yet.
 
-The [Blood app](./blood-desktop.md#your-lua-file) loads the file too, and server
+The [desktop app](./blood-desktop.md#your-lua-file) loads the file too, and server
 calls work there.
 
 ## From a shell
@@ -210,8 +210,9 @@ fail with `no_client`.
 
 - Ids are phux's: `session:<key>`, `window:<session>/<group-hex>` and `block:<N>`
   (the pane's `PHUX_TERMINAL_ID`).
-- `session.new_split` places a block only beside another block, not beside a
-  split.
+- `session.new_split` places a block beside another block or,
+  [with the server in Blood](./lua-api.md#with-the-server-in-blood), beside all
+  that is in a tab. It can't place one beside a split within another.
 - The client runs the file's top level twice on each load: once on its own
   thread to read keys, once on the Lua thread that runs actions. Server calls
   fail on the first run.
@@ -248,6 +249,13 @@ picker that types its choice with `rex send`. phux writes its own `rex` to
 | `rex focus PANE` | succeeds while the pane exists: a float hands focus back when it closes |
 
 Other commands exit 2. `-S` is ignored: it runs on the server Lua uses.
+
+The `rex` of a phux whose command line is in Blood also runs `ls`, `new`, `run`,
+`split`, `kill`, `send-key`, `capture`, `move`, `swap`, `wait`, `whoami`,
+`config reload`, `api call`, and the `session`, `window`, `block` and `client`
+commands, with Rex's flags and exit codes. There a plugin that starts the `rex`
+inside Rex's app gets this one, so plugins written for Rex on macOS run as they
+are. To start Rex itself, run it through a shell.
 
 ## Plugin event scripts
 

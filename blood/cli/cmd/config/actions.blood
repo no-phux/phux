@@ -1,0 +1,108 @@
+/// `phux config run`.
+namespace phux.cfg
+
+/// Execute one locally configured plugin action on this machine
+@derive(phux.Verb)
+@phux.Verb(name: "run", tool: "acts", tool_name: "phux_plugin_action", any_exit: true, schema: r#"{"properties":{"socket":null}}"#,
+    says: "Execute one locally configured plugin action on this machine. Runs argv directly from the plugin root; target facts never select a server or grant credentials.")
+pub struct Run {
+    /// Configured plugin id.
+    @phux.Verb(tool: "plugin_id")
+    pub plugin: str,
+    /// Plugin-local action id.
+    @phux.Verb(tool: "action_id")
+    pub action: str,
+    /// Give up after this long. A bare number is seconds. Omit to wait indefinitely.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":0}"#, says: "Give up after this many seconds. Omit to wait indefinitely.")
+    pub timeout: Option<phux.Seconds>,
+    /// Override the action cwd. Relative paths resolve under plugin root.
+    @phux.Verb(flag: "--cwd", value: "PATH", complete: "files")
+    pub cwd: Option<str>,
+    /// Explicit target facts as a JSON object; never selects or dials a server.
+    @phux.Verb(flag: "--target-json", value: "JSON", tool: "action_target", says: "Host and selection facts passed to the action. They never select a server or grant credentials.",
+        schema: r#"{"type":"object","minLength":null,"maxLength":null,"additionalProperties":false,"properties":{"host":{"type":"string","description":"Serving host name, when observed. Not a socket path or URL."},"route":{"type":"string","description":"The adapter's configured route label, distinct from the serving host."},"transport":{"type":"string","description":"Transport family, never its credentials or dial parameters."},"satellite":{"type":"string","description":"Selected satellite route, if the resource is not on the serving host."},"authority":{"type":"string","description":"Durable organization authority, when observed."},"workspace":{"type":"string","description":"Durable workspace key, if the adapter knows it."},"session":{"type":"string","description":"Attached/selected session's durable key, when observed."},"session_handle":{"type":"integer","minimum":0,"description":"Connection-local session identifier, when observed."},"session_name":{"type":"string","description":"Observed session label; not an identifier."},"resource":{"type":"string","description":"Selected resource's durable key, when observed."},"resource_handle":{"type":"string","description":"Selected resource's connection-relative handle, including route."},"activation":{"type":"integer","minimum":0,"description":"Selected resource execution's activation, when observed."},"instance":{"type":"string","description":"Selected resource execution's instance, when observed."},"arrangement":{"type":"string","description":"Arrangement containing the selected view, when observed."},"group":{"type":"string","description":"The exact tab containing the visible entry."},"entry":{"type":"string","description":"Selected entry in the arrangement, when observed."}}}"#)
+    pub target_json: Option<str>,
+    /// Application-specific action input as JSON.
+    @phux.Verb(flag: "--input-json", value: "JSON", tool: "input", says: "Application-specific JSON input.", schema: r#"{"type":null}"#)
+    pub input_json: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<ActionDone>,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum ActionEnd { Completed, TimedOut }
+
+@derive(std.Json, std.JsonSchema)
+pub struct ActionDone {
+    pub schema_version: u16 = 1,
+    pub plugin_id: str,
+    pub action_id: str,
+    pub command: Vec<str>,
+    pub cwd: str,
+    pub outcome: ActionEnd,
+    pub exit_code: Option<i32>,
+    pub stdout: str,
+    pub stderr: str,
+    pub duration_ms: u64,
+}
+
+/// What an action may be told of where it was started, as `PHUX_ACTION_CONTEXT` has it. Those that count are numbers.
+priv const FACTS: [str; 16] = ["host", "route", "transport", "satellite", "authority", "workspace", "session", "session_handle", "session_name", "resource", "resource_handle", "activation", "instance", "arrangement", "group", "entry"]
+priv const COUNTS: [str; 2] = ["session_handle", "activation"]
+
+/// The phux that gave up waiting, as `phux run` does.
+priv const TOO_LATE: u8 = 125
+
+priv fn run_action(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if !out.socket.is_empty() { fail phux.refused("usage_error", "`phux config run` never dials a server, so --socket has no effect here; drop it", "run `phux --help` for usage", 2) }
+    let (target, input) = (facts(c.target_json ?? "{}")?, parsed(c.input_json ?? "null", "--input-json")?)
+    let context = std.json.object()
+    context.push("schema_version", phux.values.of("1"))
+    // The words of a tool come over standard input, and only they do.
+    context.push("source", phux.values.word(if std.os.args() == [phux.ON_STDIN] { "mcp" } else { "cli" }))
+    context.push("observed", phux.values.flag(false))
+    context.push("executor", phux.values.word("invoking_machine"))
+    context.push("target", target)
+    context.push("input", input)
+    let path = config.config_path()
+    let l = try { loaded()? } catch { e => fail no_action(plugin.NoAction { why: e.text() }) }
+    let within = if c.timeout is .Some(t) { std.num.max(t.ns, 1) } else { 0 }
+    let ask = plugin.ActionAsk { plugin: c.plugin.clone(), action: c.action.clone(), within, cwd: c.cwd.clone(), context: context.finish().encode() }
+    let done = try { plugin.run_action(plugin.configured(l.config, path, phux.VERSION), ask, place.state_dir())? } catch { no => fail no_action(no) }
+    let code: Option<u8> = if done.ran.how is .Ended(.Some(n)) { .Some(n) } else { .None }
+    let late = done.ran.how is .TooSlow
+    if out.json {
+        out.answer(ActionDone {
+            plugin_id: c.plugin.clone(), action_id: c.action.clone(), command: done.command.clone(), cwd: done.cwd.clone(), outcome: if late { .TimedOut } else { .Completed },
+            exit_code: if code is .Some(n) { .Some(n.to_i32()) } else { .None }, stdout: done.ran.out.clone(), stderr: done.ran.err.clone(), duration_ms: done.ran.ms,
+        })
+    } else {
+        out.write(done.ran.out)
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str(done.ran.err)) ?? {}
+    }
+    if late { TOO_LATE } else { code ?? 1 }
+}
+
+pub fn no_action(no: plugin.NoAction) -> phux.Refusal {
+    phux.refused(if no.is_elsewhere { "format_unsupported" } else { "registry" }, no.why, "invoke stdio-v1 through a supported invoking client; validate the configured plugin and action", 1)
+}
+
+priv fn parsed(text: str, option: str) -> std.json.Value fails { phux.Refusal } { std.json.Value.parse(text) catch { _ => fail bad_json(option, "it is not JSON") } }
+priv fn bad_json(option: str, why: str) -> phux.Refusal { phux.refused("invalid_config", "invalid ${option}: ${why}", "supply bounded valid JSON for --target-json and --input-json") }
+
+priv fn facts(text: str) -> std.json.Value fails { phux.Refusal } {
+    let v = parsed(text, "--target-json")?
+    let .Object { .. } = v else { fail bad_json("--target-json", "it is not an object") }
+    for key in phux.values.keys_of(v) {
+        if !FACTS.any({ f => f == key }) { fail bad_json("--target-json", "unknown field `${key}`, expected one of ${std.text.join(["`${f}`" for f in FACTS], ", ")}") }
+        let fits = match phux.values.at(v, key) {
+            .Null => true,
+            .Str { .. } => !COUNTS.any({ k => k == key }),
+            .Number { value } => COUNTS.any({ k => k == key }) && value.text.skip_bytes(0, { b => b >= '0' && b <= '9' }) == value.text.len(),
+            _ => false,
+        }
+        if !fits { fail bad_json("--target-json", "`${key}` is ${if COUNTS.any({ k => k == key }) { "a whole number" } else { "text" }}") }
+    }
+    phux.values.record([(key.clone(), phux.values.at(v, key)) for key in phux.values.keys_of(v) if !(phux.values.at(v, key) is .Null)])
+}

@@ -1,0 +1,119 @@
+/// `phux creator`: the programs of phux that make blocks which are no terminals.
+namespace phux.creator
+
+/// What they need beside the rest.
+pub bundle Starts = { terminal.Sys, tile.Session, std.tasks.Tasks, window.Mac, store.Sqlite }
+
+/// Run a creator as a program of its own
+@derive(phux.Family)
+@phux.Family(name: "creator", heading: "Scripting", hidden: true, examples: "phux creator run -- ./my-creator --config creator.json")
+pub enum Creator { Run(Run), Chat(Chat), Document(Document), Page(Page), Window(Window), Mission(Mission) }
+
+/// Hold the chats of the server
+///
+/// Opening a chat starts this. It goes on while there is one, also when the server is upgraded, and ends a minute after
+/// the last one was closed. What was said is in files beside the store of the server.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "chat")
+pub struct Chat {}
+
+/// Hold the texts and pictures that are tiles of the server
+///
+/// Showing one starts this. It goes on while there is one, also when the server is upgraded, and ends a minute after the
+/// last one was closed.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "document")
+pub struct Document {}
+
+/// Hold the browser pages of the server, each in a browser of its own
+///
+/// Opening a page starts this. It goes on while there is a page, also when the server is upgraded, and ends a minute after
+/// the last one was closed. To end it sooner, close the pages. When it ends, so do their browsers.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "page")
+pub struct Page {}
+
+/// Hold the programs with windows of the server, each on a screen of its own
+///
+/// Opening one starts this. It goes on while there is one, also when the server is upgraded, and ends a minute after the
+/// last one was closed. To end it sooner, close them.
+@derive(phux.Verb)
+@phux.Verb(name: "window")
+pub struct Window {
+    /// The folder of one screen, which this program then holds for the one that holds them all.
+    @phux.Verb(flag: "--holds", value: "FOLDER", hidden: true)
+    pub holds: Option<str>,
+    /// On a Mac: start the program that is asked for on the input, and end it with whoever asked.
+    @phux.Verb(flag: "--starts", hidden: true)
+    pub starts: bool,
+}
+
+/// Do what `phux mission` is asked, for the plugin of that name
+///
+/// It makes nothing that stays, and does all through the command line of phux.
+@derive(phux.Verb)
+@phux.Verb(name: "mission")
+pub struct Mission {
+    /// The action and its words, after `--`.
+    @phux.Verb(value: "WORD", greedy: true)
+    pub words: Vec<str>,
+}
+
+pub fn run(c: Creator, mut out: phux.Out) -> u8 needs { phux.Io, Starts } {
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+    let (name, ended) = match c {
+        .Run(r) => return run_program(r.program, socket),
+        .Mission(m) => return mission.run(m.words),
+        .Chat(_) => ("chat", provide { Chats(socket) } { try tile.run<chat.Chat>(socket) }),
+        .Document(_) => ("document", provide { tile.NoSetting } { try tile.run<document.Document>(socket) }),
+        .Window(w) => {
+            if w.holds is .Some(home) { window.hold(home); return 0 }
+            if w.starts { window.starts_one(); return 0 }
+            ("window", provide { Own(socket) } { try tile.run<window.Window>(socket) })
+        },
+        .Page(_) => ("page", provide { Browser } { try tile.run<page.Page>(socket) }),
+    }
+    if ended is .Err(no) { std.sys.Stdio.eprintln("phux: error: creator $name: ${no.why}"); return 1 }
+    0
+}
+
+/// Where chats are kept, what their owner is called, and the phux that brings their letters.
+priv layer Chats(socket: str): tile.Setting needs { phux.Io } {
+    fn says() -> Vec<str> fails { tile.NotRun } {
+        let phux = std.sys.Process.self_path() catch { why => fail tile.NotRun { why: "$why" } }
+        ["${place.store(socket)}/chats", std.sys.Env.var_non_empty("USER") ?? "owner", phux]
+    }
+}
+
+/// The program that holds one screen is this one too, and what runs there finds this server.
+priv layer Own(socket: str): tile.Setting needs { phux.Io } { fn says() -> Vec<str> fails { tile.NotRun } { [phux.tui.program(), socket.clone()] } }
+
+/// What shows web pages here, read again for each page.
+priv layer Browser: tile.Setting needs { phux.Io } {
+    fn says() -> Vec<str> fails { tile.NotRun } {
+        let settings = phux.cfg.in_use() catch { no => fail unreadable(no.message) }
+        let command = command_in(settings) catch { no => fail unreadable(no.why) }
+        page.found(command)?
+    }
+}
+
+/// Whoever sees the tile reads the answer, and `why` names files.
+priv fn unreadable(why: str) -> tile.NotRun needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("phux: error: config.toml: $why")
+    tile.NotRun { why: "the settings on this computer can't be read" }
+}
+
+/// The plugin that names this program (`plugins/browser`).
+priv const PLUGIN: str = "com.phux.browser"
+
+/// The plugin's own setting, or else the one from before it was a plugin.
+priv fn command_in(c: config.Config) -> Vec<str> fails { tile.NotRun } {
+    let own = c.plugin_settings.get(PLUGIN) ?? { return c.defaults.browser.clone() ?? [] }
+    for (key, _) in own.all { if key != "command" { fail tile.NotRun { why: "[plugin-settings.\"$PLUGIN\"]: unknown field `$key`" } } }
+    let said = own.get("command") ?? { return c.defaults.browser.clone() ?? [] }
+    let why = "[plugin-settings.\"$PLUGIN\"]: `command` has to be a list of texts"
+    let .Array { items } = said else { fail tile.NotRun { why } }
+    let command: Vec<str> = []
+    for item in items { if item is .Str { v } { command.push(v.clone()) } else { fail tile.NotRun { why: why.clone() } } }
+    command
+}

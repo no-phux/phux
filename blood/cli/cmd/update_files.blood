@@ -1,0 +1,90 @@
+/// The steps an update is made of. Each is on the disk before the next begins, and says what it was for when it fails.
+namespace phux.update
+
+/// Whether a file is at `path`, if behind a link.
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    met is .Some(s) && s.kind is .File
+}
+
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    met is .Some(s) && s.kind is .Dir
+}
+
+pub fn sync_directory(dir: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))? } catch { e => fail refusal(.Install, "could not make directory ${dir} durable: ${said(e)}") }
+}
+
+pub fn sync_file(path: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    try { flushed(path)? } catch { e => fail refusal(.Install, "could not make ${what} ${path} durable: ${said(e)}") }
+}
+
+priv fn flushed(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+/// `what` and how it failed is what is said then.
+pub fn moved(from: str, to: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    try { std.sys.Fs.rename(from, to)? } catch { e => fail refusal(.Install, "${what}: ${said(e)}") }
+}
+
+pub fn remove_dir(dir: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    try { std.sys.Fs.remove_tree(dir)? } catch { e => fail refusal(.Install, "could not ${what} ${dir}: ${said(e)}") }
+}
+
+/// The same file under another name too, with its mode, or a copy where the file system has no links.
+pub fn doubled(from: str, to: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(from), std.path.OsPath.from_str(to))
+    if linked is .Ok(_) { return }
+    try { let _ = std.sys.Fs.copy_file(from, to)? } catch { e => fail refusal(.Install, "${what}: ${said(e)}") }
+}
+
+pub fn set_mode(path: str, mode: u16) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.set_file_mode(fd, mode.to_u32())?
+}
+
+/// A new file with `text`, on the disk.
+pub fn write_new(path: str, text: str, mode: Option<u16>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close_quiet(move fd)
+    if mode is .Some(m) { std.sys.set_file_mode(fd, m.to_u32())? }
+    std.sys.Fs.write_all(fd, text)?
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+/// How the name of a folder for what is not ready starts.
+pub const STAGING: str = ".phux-update-"
+
+/// A new folder beside the programs in `bin`, so that what is made there gets to its place in one step. Who makes it
+/// sweeps it.
+pub fn staging(bin: str) -> str needs { std.sys.Fs } fails { phux.Refusal } {
+    let (pid, nonce) = std.sys.Fs.temp_seed(STAGING)
+    let path = "${bin}/${STAGING}${pid}-${nonce}"
+    try { std.sys.Fs.create_dir(path)? } catch {
+        e => fail refusal(.Install, "could not create a staging directory at ${path}: ${said(e)}\n${bin} must be writable by this user for phux to update in place"),
+    }
+    path
+}
+
+pub fn swept(dir: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree(dir) ?? {} }
+
+/// How a program ended, as Rust words it.
+pub fn ended(how: std.sys.Exit) -> str {
+    match how {
+        .Code { code } => "exit status: ${code}",
+        .Signal { number } => "signal: ${number}",
+        .Unknown => "unknown status",
+    }
+}
+
+/// The command of these words, with what it prints kept. `std.sys.argv_command` alone throws that away.
+pub fn reading(words: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.argv_command(words)
+    cmd.stdout = .Capture
+    cmd
+}

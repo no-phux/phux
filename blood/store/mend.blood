@@ -1,0 +1,283 @@
+/// Starting on damaged rows.
+///
+/// A row that can't be read, or that breaks a rule, must neither stop the server nor be lost. The original goes to
+/// `quarantine` byte for byte, and the records are brought back to their rules with the smallest change: what the row's
+/// columns still say stands in for it, and what pointed at something that is gone lets go. Nothing here runs on a
+/// healthy store.
+namespace store
+
+/// Rounds of repair before what is still broken is taken out, and as many again before the store gives up. Each round
+/// fixes everything it finds, and a fix can uncover at most what it touches.
+priv const ROUNDS: u64 = 8
+
+/// What becomes of a damaged row once it is set aside.
+priv enum Then {
+    /// It goes.
+    Drop,
+    /// This stands in for it, under the same key.
+    StandIn(Name),
+    /// It is what it was before the damage.
+    Write(Vec<Cell>),
+}
+
+/// A damaged row, and why.
+priv struct Finding { raw: RawRow, why: str, then: Then }
+
+/// What has been found wrong so far.
+priv struct Aside {
+    found: Vec<Finding> = [],
+    /// Requests whose receipts are among them.
+    claims: Vec<wire.OperationId> = [],
+}
+
+/// The records after putting the file right where it had to be.
+priv fn mended(db: Db, move rows: Rows, move aside: Aside) -> Rows needs { Sqlite } fails { Error } {
+    let before = rows.clone()
+    let stand_ins = std.BTreeSet.new<Name>()
+    for one in aside.found { if one.then is .StandIn(name) { stand_ins.insert(name.clone()) } }
+    let m = Mender { rows: move rows, stand_ins, reasons: std.BTreeMap.new(), now: db.now }
+    m.settle()?
+    if aside.found.is_empty() && m.reasons.is_empty() { return m.rows.clone() }
+    for one in aside.found {
+        db.shelve_raw(one.raw, one.why)?
+        match one.then {
+            .Drop => db.drop_raw(one.raw)?,
+            // Written over it below, so that columns that only a newer build knows stay.
+            .StandIn(_) => {},
+            .Write(cells) => db.rewrite(one.raw, cells)?,
+        }
+    }
+    for operation in aside.claims { db.claim(operation, db.now)? }
+    m.write(db, before.sessions, m.rows.sessions)?
+    m.write(db, before.tabs, m.rows.tabs)?
+    m.write(db, before.blocks, m.rows.blocks)?
+    m.write(db, before.closes, m.rows.closes)?
+    m.write(db, before.owed, m.rows.owed)?
+    m.write(db, before.stops, m.rows.stops)?
+    m.write(db, before.externals, m.rows.externals)?
+    if before.next_alias != m.rows.next_alias { db.put_next_alias(m.rows.next_alias)? }
+    m.rows.clone()
+}
+
+/// Brings rows back to the rules.
+priv struct Mender {
+    rows: Rows,
+    /// Records that only stand in for a damaged one.
+    stand_ins: std.BTreeSet<Name>,
+    /// Why each whole row was changed or taken out.
+    reasons: std.BTreeMap<Name, Vec<str>>,
+    now: wire.Stamp,
+}
+
+/// Brings one table from `before` to `after`.
+priv fn Mender.write<T: Row + wire.Part + Eq>(m: Mender, db: Db, before: Vec<T>, after: Vec<T>) needs { Sqlite } fails { Error } {
+    let (was, now) = (std.BTreeMap.new<Name, u64>(), std.BTreeMap.new<Name, u64>())
+    for i in 0..before.len() { was.insert(before[i].name(), i) }
+    for i in 0..after.len() { now.insert(after[i].name(), i) }
+    for row in before {
+        let name = row.name()
+        let at = now.get_cloned(name)
+        if at is .Some(i) { if after[i] == row { continue } }
+        if !m.stand_ins.contains(name) {
+            // One without a reason of its own changed to mend another.
+            let reasons = if m.reasons.get_cloned(name) is .Some(all) { std.text.join(all, "; ") } else { "changed with a damaged one" }
+            if db.one(Row.def<T>(), keys_of(row))? is .Some(raw) { db.shelve_raw(raw, reasons)? }
+        }
+        if at is .None { db.drop(Row.def<T>(), keys_of(row))? }
+    }
+    for row in after {
+        let name = row.name()
+        let same = if was.get_cloned(name) is .Some(i) { before[i] == row } else { false }
+        if !same || m.stand_ins.contains(name) { db.put_row(row)? }
+    }
+}
+
+priv fn Mender.settle(mut m: Mender) fails { Error } {
+    let broken: Vec<Broken> = []
+    for round in 0..2 * ROUNDS {
+        m.rows.sort()
+        broken = m.rows.check()
+        if broken.is_empty() { return }
+        for one in broken {
+            let why = one.rule.text()
+            let reasons = m.reasons.remove(one.name) ?? []
+            if !reasons.contains(why) { reasons.push(why) }
+            m.reasons.insert(one.name.clone(), move reasons)
+            if round < ROUNDS { m.fix(one) } else { m.take_out(one.name) }
+        }
+    }
+    fail damaged(std.text.join(broken.map { one => one.text() }, "; "))
+}
+
+/// By key, as the core has them.
+pub fn Rows.sort(mut rows: Rows) {
+    rows.sessions.sort_by { a, b => a.key.cmp(b.key) }
+    rows.tabs.sort_by { a, b => a.key.cmp(b.key) }
+    rows.blocks.sort_by { a, b => a.key.cmp(b.key) }
+    rows.closes.sort_by { a, b => a.close.cmp(b.close) }
+    rows.owed.sort_by { a, b => a.name().cmp(b.name()) }
+    rows.stops.sort_by { a, b => a.name().cmp(b.name()) }
+    rows.externals.sort_by { a, b => a.name().cmp(b.name()) }
+    rows.receipts.sort_by { a, b => a.operation.cmp(b.operation) }
+}
+
+priv fn Mender.fix(mut m: Mender, broken: Broken) {
+    match broken.name {
+        .Session(key) => m.fix_session(key, broken.rule),
+        .Tab(key) => m.fix_tab(key, broken.rule),
+        .Block(key) => m.fix_block(key, broken.rule),
+        .External { .. } => m.fix_external(broken.name, broken.rule),
+        .Host => if broken.rule is .IntakeMissing(key) { m.missing_session(key) },
+        _ => m.take_out(broken.name),
+    }
+}
+
+/// Something is in a session that has no row.
+priv fn Mender.missing_session(mut m: Mender, key: wire.SessionKey) {
+    if !m.rows.sessions.any({ one => one.key == key }) { m.rows.sessions.push(plain_session(key, m.now)) }
+}
+
+priv fn Mender.fix_session(mut m: Mender, key: wire.SessionKey, rule: Rule) {
+    let .Some(at) = m.rows.sessions.find_index({ one => one.key == key }) else { return }
+    match rule {
+        .OrdersOtherTab(_) | .OrdersTabTwice(_) => {
+            let own = std.BTreeSet.new<wire.TabKey>()
+            for tab in m.rows.tabs { if tab.session == key { own.insert(tab.key) } }
+            let order: Vec<wire.TabKey> = []
+            for tab in m.rows.sessions[at].tabs { if own.remove(tab) { order.push(tab) } }
+            m.rows.sessions[at].tabs = order
+        },
+        // An empty one is kept: that it should have ended is no reason to lose it now.
+        .IntakeEphemeral | .EphemeralEmpty => m.rows.sessions[at].lifetime = .Persistent,
+        .BadName | .NameTaken(_) => m.rows.sessions[at].name = "recovered ${key.text()}",
+        .RevisionZero => m.rows.sessions[at].revision = wire.Revision { n: 1 },
+        _ => {},
+    }
+}
+
+priv fn Mender.fix_tab(mut m: Mender, key: wire.TabKey, rule: Rule) {
+    let .Some(at) = m.rows.tabs.find_index({ one => one.key == key }) else { return }
+    match rule {
+        .NoSession(session) => m.missing_session(session),
+        .NotOrdered => {
+            let session = m.rows.tabs[at].session
+            if m.rows.sessions.find_index({ one => one.key == session }) is .Some(i) {
+                if !m.rows.sessions[i].tabs.contains(key) { m.rows.sessions[i].tabs.push(key) }
+            }
+        },
+        .HoldsMissing(block) | .HoldsForeign(block) => m.take_from(key, block, .None),
+        .BadName => m.rows.tabs[at].name = .None,
+        .RevisionZero => m.rows.tabs[at].revision = wire.Revision { n: 1 },
+        _ => m.take_out(.Tab(key)),
+    }
+}
+
+/// Takes a block out of a tab, every copy or all but the first, and the tab with it when nothing is left.
+priv fn Mender.take_from(mut m: Mender, tab: wire.TabKey, block: wire.BlockKey, first: Option<bool>) {
+    let .Some(at) = m.rows.tabs.find_index({ one => one.key == tab }) else { return }
+    let seen = first
+    let left = without(m.rows.tabs[at].layout, block, mut seen)
+    if left is .Some(layout) { m.rows.tabs[at].layout = layout.clone() } else { m.rows.tabs.retain { one => one.key != tab } }
+}
+
+priv fn Mender.fix_block(mut m: Mender, key: wire.BlockKey, rule: Rule) {
+    let .Some(at) = m.rows.blocks.find_index({ one => one.key == key }) else { return }
+    match rule {
+        .NoSession(session) => m.missing_session(session),
+        .AliasNotSpent(_) => {
+            let most: u32 = 0
+            for block in m.rows.blocks { most = std.num.max(most, block.alias.n) }
+            m.rows.next_alias = wire.Alias { n: one_more(most) }
+        },
+        .AliasTaken(_) => {
+            m.rows.blocks[at].alias = m.rows.next_alias
+            m.rows.next_alias = wire.Alias { n: one_more(m.rows.next_alias.n) }
+        },
+        .PlacedTwice(first) => m.place_once(key, first),
+        .NotPlaceable(tab) => {
+            m.take_from(tab, key, .None)
+            m.detach(at, .NoView)
+        },
+        .NoPlace | .ShownNowhere(_) => m.detach(at, .NotPlaced),
+        .PlacedAndDetached(_) => m.rows.blocks[at].detached = .None,
+        .BadName => m.rows.blocks[at].name = .None,
+        .RevisionZero => m.rows.blocks[at].revision = wire.Revision { n: 1 },
+        .BorrowedHere => m.rows.blocks[at].borrowed = false,
+        .HomeIsHere => m.rows.blocks[at].home = .Here,
+        .ExternalTaken(_) => m.rows.blocks[at].external = .None,
+        .ExternalNotRecorded => m.record_external(at),
+        .BoundToUnfit(parent) => if m.stand_ins.contains(.Block(parent)) { m.let_bind(parent) } else { m.rows.blocks[at].bound_to = .None },
+        .BoundToMissing(_) | .BoundApart(_) | .BoundLoop | .BoundTooDeep => m.rows.blocks[at].bound_to = .None,
+        .Unbound => m.rows.blocks[at].facts.needs_binding = false,
+        .ActsForLoop => m.rows.blocks[at].acts_for = .Known(.Unknown),
+        .RunZero | .RunDisagrees => if m.rows.blocks[at].run is .Some(run) { m.rows.blocks[at].run = .Some(lost(run)) },
+        // No rule left is about a block.
+        _ => {},
+    }
+}
+
+priv fn one_more(n: u32) -> u32 { if n == std.u32.MAX { n } else { n + 1 } }
+
+priv fn Mender.let_bind(mut m: Mender, key: wire.BlockKey) {
+    if m.rows.blocks.find_index({ one => one.key == key }) is .Some(at) { m.rows.blocks[at].facts.can_be_bound_to = true }
+}
+
+priv fn Mender.detach(mut m: Mender, at: u64, why: wire.Why) {
+    m.rows.blocks[at].detached = .Some(wire.Detached { why: .Known(why.clone()), since: m.now })
+}
+
+/// Keeps the first spot of a block, walking the tab that the rule names in reading order.
+priv fn Mender.place_once(mut m: Mender, key: wire.BlockKey, first: wire.TabKey) {
+    let others: Vec<wire.TabKey> = []
+    for tab in m.rows.tabs { if tab.key != first && blocks_in(tab.layout).contains(key) { others.push(tab.key) } }
+    for tab in others { m.take_from(tab, key, .None) }
+    m.take_from(first, key, .Some(false))
+}
+
+priv fn Mender.record_external(mut m: Mender, at: u64) {
+    let block = m.rows.blocks[at].clone()
+    let .Some(id) = block.external else { return }
+    // Nobody knows any more whether another host chose its key, and then it is never forgotten.
+    m.rows.externals.push(External { creator: block.made_by.creator.clone(), id: id.clone(), block: block.key, given: true })
+}
+
+/// A run that contradicts itself may still be going, and nobody here holds it.
+priv fn lost(run: wire.Run) -> wire.Run {
+    let was = run.clone()
+    was.id = wire.RunId { n: std.num.max(was.id.n, 1) }
+    was.state = .Lost
+    was.ended = .None
+    was.outcome = .None
+    was
+}
+
+priv fn Mender.fix_external(mut m: Mender, name: Name, rule: Rule) {
+    let .Some(at) = m.rows.externals.find_index({ one => one.name() == name }) else { return }
+    match rule {
+        .ExternalNotClosed(_) => m.rows.externals[at].closed = .None,
+        .ExternalNotLeft(_) => m.rows.externals[at].left = .None,
+        // Its block stands in for one that carried this id.
+        .ExternalElsewhere(key) => if m.stand_ins.contains(.Block(key)) { m.carry(key, at) } else { m.take_out(name) },
+        _ => m.take_out(name),
+    }
+}
+
+priv fn Mender.carry(mut m: Mender, key: wire.BlockKey, external: u64) {
+    let .Some(at) = m.rows.blocks.find_index({ one => one.key == key }) else { return }
+    let row = m.rows.externals[external].clone()
+    if m.rows.blocks[at].external is .None && m.rows.blocks[at].made_by.creator == row.creator { m.rows.blocks[at].external = .Some(row.id.clone()) }
+}
+
+/// Removes a record. What pointed at it is found broken in the next round.
+priv fn Mender.take_out(mut m: Mender, name: Name) {
+    match name {
+        .Session(_) => m.rows.sessions.retain { one => one.name() != name },
+        .Tab(_) => m.rows.tabs.retain { one => one.name() != name },
+        .Block(_) => m.rows.blocks.retain { one => one.name() != name },
+        .Close(_) => m.rows.closes.retain { one => one.name() != name },
+        .Owed { .. } => m.rows.owed.retain { one => one.name() != name },
+        .Stop { .. } => m.rows.stops.retain { one => one.name() != name },
+        .External { .. } => m.rows.externals.retain { one => one.name() != name },
+        .Host | .Receipt(_) => {},
+    }
+}

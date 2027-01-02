@@ -1,0 +1,141 @@
+/// Leaves out of a log what a crash quotes. Cutting a text in the middle of a character, for one, puts that text into
+/// the message, and it may be from a pane. The log itself keeps all of it.
+namespace phux.quotes
+
+/// What is said of a message that is left out: the first of these that it has.
+priv const KINDS: [str; 11] = [
+    "is not a char boundary", "out of bounds", "out of range", "called `Option::unwrap()` on a `None` value",
+    "called `Result::unwrap()` on an `Err` value", "already borrowed", "already mutably borrowed", "attempt to", "assertion",
+    "entered unreachable code", "capacity overflow",
+]
+
+priv enum At {
+    /// Before the first whole record: it may be the rest of a message.
+    Middle,
+    Record,
+    /// In a message, up to the backtrace.
+    Message(str),
+    Backtrace,
+}
+
+pub fn lines(text: str) -> Vec<str> {
+    let all = text.split("\n")
+    if all.len() > 0 && all[all.len() - 1].is_empty() { all = all.slice(0, all.len() - 1) }
+    [(l.strip_suffix("\r") ?? l).clone() for l in all]
+}
+
+/// `log` with only the time, the place, the kind and the functions of a crash.
+pub fn without(log: str) -> str {
+    let out = ""
+    let at: At = .Middle
+    for line in lines(log) {
+        if json(line) is .Some(record) { say(mut out, record); at = .Record; continue }
+        if panicked(line) is .Some(place) { say(mut out, place); at = .Message(""); continue }
+        if trapped(line) is .Some((place, rest)) { say(mut out, place); at = .Message("${rest}\n"); continue }
+        if line.starts_with("blood client ended at ") || line.starts_with("blood crash: ") { say(mut out, line); at = .Backtrace; continue }
+        if starts_record(line) { say(mut out, line); at = .Record; continue }
+        let next: Option<At> = .None
+        match at {
+            .Record => say(mut out, line),
+            .Backtrace => if is_frame(line) { say(mut out, line) },
+            .Middle => {},
+            .Message(said) => {
+                if backtrace(line) is .Some((message, first)) {
+                    say(mut out, left_out("${said}${message}"))
+                    if is_frame(first) { say(mut out, first) }
+                    next = .Some(.Backtrace)
+                } else { next = .Some(.Message("${said}${line}\n")) }
+            },
+        }
+        if next is .Some(n) { at = match n { .Message(said) => .Message(said.clone()), _ => .Backtrace } }
+    }
+    if at is .Message(said) { say(mut out, left_out(said)) }
+    out
+}
+
+priv fn say(mut out: str, line: str) { out.push(line); out.push("\n") }
+
+priv fn left_out(message: str) -> str {
+    for kind in KINDS { if message.contains(kind) { return "[message left out: ${kind}]" } }
+    "[message left out: no known kind]"
+}
+
+priv const SAYS: str = "panicked at "
+
+/// The line up to the place of a crash of a Rust program. Its message starts after the place.
+priv fn panicked(line: str) -> Option<str> {
+    let ours = starts_record(line) && line.contains("panic.message=") || line.starts_with("server panic (synchronous crash record)")
+    if !ours && !line.starts_with("thread '") { return .None }
+    let start = (line.find(SAYS) ?? { return .None }) + SAYS.len()
+    // `file:line:column:`
+    let end = start
+    for _ in 0..3 {
+        end = (line.find_from(":", end) ?? { return .Some(line[..start].clone()) }) + 1
+    }
+    .Some(line[..end - 1].clone())
+}
+
+/// `blood trap: bounds_check in f at a.blood:3: index 4 out of bounds`, in two after the place.
+priv fn trapped(line: str) -> Option<(str, str)> {
+    let trap = line.strip_prefix("blood trap: ") ?? { return .None }
+    // One that names no place may say anything.
+    let head = trap[..trap.find(": ") ?? trap.len()].clone()
+    let place: u64 = 0
+    let named: Option<u64> = try head.find(" at ")
+    if named is .Some(at) {
+        let digits = match try head.find_from(".blood:", at) { .Ok(n) => n + 7, .Err(_) => 0 }
+        place = head.skip_bytes(digits, { b => b >= '0' && b <= '9' })
+    }
+    let cut = 12 + place
+    .Some((line[..cut].clone(), line[cut..].clone()))
+}
+
+/// The two sides of the mark that ends a message.
+priv fn backtrace(line: str) -> Option<(str, str)> {
+    for mark in ["panic.backtrace=", " backtrace=", "stack backtrace:"] {
+        let found: Option<u64> = try line.find(mark)
+        if found is .Some(at) { return .Some((line[..at].clone(), line[at + mark.len()..].clone())) }
+    }
+    if line == "backtrace:" || line.starts_with("note: run with") { .Some(("", "")) } else { .None }
+}
+
+priv fn is_frame(line: str) -> bool {
+    let text = line.trim_start()
+    if phux.is_digits(text[..text.find(": ") ?? 0]) { return true }
+    // Blood's are `#0 bphux.main (0x…)`.
+    text.len() < line.len() && (text.starts_with("at ") || text.starts_with("#"))
+}
+
+priv const FORM: str = "0000-00-00T00:00:00"
+
+/// `2026-12-25T03:07:19.006983Z  INFO …`
+priv fn starts_record(line: str) -> bool {
+    if line.len() <= FORM.len() { return false }
+    for i in 0..FORM.len() {
+        let (want, is) = (FORM.byte(i), line.byte(i))
+        if if want == '0' { is < '0' || is > '9' } else { want != is } { return false }
+    }
+    true
+}
+
+/// A record of `PHUX_LOG_FORMAT=json`, which is a line whatever is in it.
+priv fn json(line: str) -> Option<str> {
+    let record = std.json.decode<std.json.Value>(line) ?? { return .None }
+    let .Object { keys, values } = record else { return .None }
+    let out = std.json.object()
+    let is_ours = false
+    for i in 0..keys.len() {
+        if keys[i] == "timestamp" { is_ours = true }
+        if keys[i] == "fields" { out.push(keys[i], fields(values[i])) } else { out.push(keys[i], values[i]) }
+    }
+    if is_ours { .Some(std.json.encode(std.json.ObjectBuilder.finish(move out))) } else { .None }
+}
+
+priv fn fields(v: std.json.Value) -> std.json.Value {
+    let .Object { keys, values } = v else { return v.clone() }
+    let out = std.json.object()
+    for i in 0..keys.len() {
+        if keys[i] == "panic.message" { out.push(keys[i], .Str { value: left_out(std.json.encode(values[i])) }) } else { out.push(keys[i], values[i]) }
+    }
+    std.json.ObjectBuilder.finish(move out)
+}

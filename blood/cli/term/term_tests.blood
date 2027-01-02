@@ -1,0 +1,54 @@
+namespace phux.keys
+
+priv fn keys_of(words: [str]) -> Vec<phux.events.Event> { events([w.clone() for w in words]) }
+
+priv fn why_not(word: str) -> str { match try check([word.clone()]) { .Ok(_) => "", .Err(no) => no.message.clone() } }
+
+test "a line before Enter goes as one paste" {
+    let e = keys_of(["ls -l", "Enter"])
+    assert e.len() == 2
+    assert e[0] == .Paste(std.bytes.of_str("ls -l"))
+    assert e[1] == .Key(phux.events.Key { code: phux.events.ENTER })
+}
+
+test "keys have their names and what is held with them" {
+    assert keys_of(["C-c"]) == [.Key(phux.events.Key { code: 22, mods: phux.events.CTRL, used: phux.events.CTRL, plain: .Some('c') })]
+    assert keys_of(["S-F3"]) == [.Key(phux.events.Key { code: phux.events.F1 + 2, mods: phux.events.SHIFT })]
+    assert keys_of(["Up"]) == keys_of(["up"])
+    assert keys_of(["BTab"]) == keys_of(["S-Tab"])
+    assert keys_of(["A"]) == [.Key(phux.events.Key { code: 20, mods: phux.events.SHIFT, used: phux.events.SHIFT, text: "A", plain: .Some('a') })]
+}
+
+test "the keys F1 to F12 are read as a terminal sends them" {
+    let (r, out): (phux.events.Reader, Vec<phux.events.Event>) = (phux.events.Reader.new(), [])
+    r.feed(b"\x1bOP\x1b[15~\x1b[17~\x1b[21~\x1b[23~\x1b[24~\x1b[15;5~\x1b[16~", mut out)
+    let f: fn(u32) -> phux.events.Event = { n => phux.events.Event.Key(phux.events.Key { code: phux.events.F1 + n - 1 }) }
+    assert out == [f(1), f(5), f(6), f(10), f(11), f(12), .Key(phux.events.Key { code: phux.events.F1 + 4, mods: phux.events.CTRL })]
+}
+
+test "a name with a letter wrong is no text" {
+    assert why_not("Entr").contains("one letter off `Enter`")
+    assert why_not("F25").contains("F1 to F24")
+    assert why_not("C-").contains("names no key")
+    assert why_not("--foo").contains("flags go before TARGET")
+    for word in ["Hello", "C", "-x", "two words", "é"] { assert why_not(word) == "" }
+}
+
+priv fn screen(rows: [str], on: [u32]) -> phux.screen.Screen {
+    phux.screen.Screen { lines: [r.clone() for r in rows], soft_wrap: .Some(phux.screen.Wrap { lines: [n for n in on] }), cursor: .Some(phux.screen.Cursor { x: 0, y: 1, visible: true }) }
+}
+
+test "rows that go on are one line" {
+    let s = screen(["aa", "bb", "cc", "", ""], [0])
+    assert s.text() == ["aabb", "cc", "", ""]
+    s.to_cursor()
+    assert s.lines.len() == 3
+}
+
+test "the code of a command is found behind its output" {
+    let rows: Vec<str> = ["$$ printf 'PHUXrun7BEGIN\\n'; ls; printf '\\nPHUXrun7RC=%d=END\\n'", "PHUXrun7BEGIN", "a", "", "PHUXrun7RC=3=END", "$$"]
+    assert phux.shell.result(rows, "7") == .Some((4, 3))
+    assert phux.shell.printed(rows, "7") == ("a", false)
+    assert phux.shell.printed(rows.slice(2, 6), "7") == ("a", true)
+    assert phux.shell.result(rows.slice(0, 2), "7") is .None
+}

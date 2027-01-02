@@ -1,0 +1,70 @@
+/// What a program may declare. What is not known here never gives more than was meant.
+namespace phuxd
+
+priv const BOARD: str = "{\"name\":\"acme.board\",\"version\":\"3\",\"contract\":1,\"flavors\":[{\"name\":\"wide\",\"title\":\"A wide board\",\"options_format\":\"acme.board/1\",\"outputs\":[{\"name\":\"events\",\"delivery\":\"log\",\"formats\":[\"acme.event/1\"],\"watch\":{\"verbs\":[\"observe\"]}}],\"input\":[\"text/plain\"],\"methods\":[{\"name\":\"wipe\",\"effect\":\"write\",\"need\":{\"verbs\":[\"signal\"]},\"timeout_ms\":1000}],\"events\":[{\"name\":\"rang\",\"need\":{\"verbs\":[\"observe\"]}}],\"facts\":{\"placeable\":true,\"needs_binding\":false,\"can_be_bound_to\":false,\"can_run_again\":false,\"controllable\":true,\"ends_with\":\"itself\",\"holds_server\":false,\"converses\":false}}],\"methods\":[{\"name\":\"list\",\"effect\":\"read\",\"need\":{\"verbs\":[\"observe\"]},\"timeout_ms\":1000}]}"
+priv const WIPES: str = "\"effect\":\"write\",\"need\":{\"verbs\":[\"signal\"]},\"timeout_ms\":1000"
+priv const ARRANGES: str = "{\"verbs\":[\"organize\"]}"
+priv const OF_WINDOWS: str = "{\"verbs\":[\"organize\"],\"class\":\"window\"}"
+
+/// The board with one thing in it written otherwise.
+priv fn board_with(was: str, now: str) -> Result<wire.Declaration, Turned> {
+    assert BOARD.split(was).len() == 2
+    try read_declaration(BOARD.replace(was, now))
+}
+
+priv fn faults(read: Result<wire.Declaration, Turned>) -> str { if read is .Err(no) { std.text.join(no.why, "; ") } else { "" } }
+
+test "a method with a word that is not known here is not there, and what is left unsaid is the strictest" {
+    for (was, now) in [
+        ("\"verbs\":[\"signal\"]", "\"verbs\":[\"signal\",\"launch-rockets\"]"), ("\"verbs\":[\"signal\"]", "\"verbs\":[\"signal\"],\"class\":\"galaxy\""),
+        ("\"effect\":\"write\"", "\"effect\":\"tickle\""), ("\"effect\":\"write\"", "\"effect\":\"write\",\"repeat\":\"sometimes\""),
+        ("\"effect\":\"write\"", "\"effect\":\"write\",\"names\":{\"arg\":\"block\",\"need\":{\"verbs\":[\"levitate\"]}}"),
+    ] {
+        let d = board_with(was, now)?
+        if !d.flavors[0].methods.is_empty() { std.test.assert_eq(now, "it is there", "") }
+        assert d.methods.len() == 1 && d.flavors[0].facts.controllable
+    }
+    let unsaid = board_with("\"effect\":\"write\",", "")?.flavors[0]
+    assert unsaid.methods[0].effect == .Known(.Dangerous) && unsaid.methods[0].repeat == .Known(.Once)
+    assert unsaid.open_need.verbs == [.Known(.Create)] && unsaid.input_need.verbs == [.Known(.Input)]
+    // Nor is what it sends, when nobody knows who may see that.
+    let sends = "\"formats\":[\"acme.event/1\"],\"watch\":{\"verbs\":[\"observe\"]}"
+    assert board_with(sends, "\"formats\":[\"acme.event/1\"],\"watch\":{\"verbs\":[\"gaze\"]}")?.flavors[0].outputs.is_empty()
+    assert board_with("\"name\":\"rang\",\"need\":{\"verbs\":[\"observe\"]}", "\"name\":\"rang\",\"need\":{\"verbs\":[\"gaze\"]}")?.flavors[0].events.is_empty()
+    for need in ["open_need", "input_need"] {
+        assert board_with("\"title\":\"A wide board\"", "\"title\":\"A wide board\",\"$need\":{\"verbs\":[\"create\",\"input\",\"gaze\"]}")?.flavors.is_empty()
+    }
+}
+
+test "a declaration that lets in more than it can mean is refused, and says where" {
+    for (was, now, at) in [
+        ("\"contract\":1", "\"contract\":2", "contract"), ("\"contract\":1", "\"contract\":1,\"requires\":[\"holograms\"]", "requires"),
+        ("\"title\":\"A wide board\"", "\"title\":\"A\",\"other_names\":[\"wide\"]", "flavors"),
+        ("\"controllable\":true", "\"controllable\":false", "flavors.0.facts.controllable"), ("\"input\":[\"text/plain\"]", "\"input\":[]", "flavors.0.facts.controllable"),
+        ("\"formats\":[\"acme.event/1\"]", "\"formats\":[]", "flavors.0.outputs.0.formats"),
+        ("\"formats\":[\"acme.event/1\"],\"watch\":{\"verbs\":[\"observe\"]}", "\"formats\":[\"acme.event/1\"],\"watch\":{\"verbs\":[]}", "flavors.0.outputs.0.watch"),
+        ("\"title\":\"A wide board\"", "\"title\":\"A\",\"open_need\":{\"verbs\":[\"observe\"]}", "flavors.0.open_need"),
+        ("\"title\":\"A wide board\"", "\"title\":\"A\",\"input_need\":{\"verbs\":[\"observe\"]}", "flavors.0.input_need"),
+        ("\"title\":\"A wide board\"", "\"title\":\"A\",\"options_schema\":\"{\"", "flavors.0.options_schema"),
+        ("\"verbs\":[\"signal\"]", "\"verbs\":[]", "flavors.0.methods.0.need"),
+        (WIPES, "\"effect\":\"read\",\"drives\":true,\"need\":{\"verbs\":[\"input\"]},\"timeout_ms\":1000", "flavors.0.methods.0.drives"),
+        (WIPES, "\"effect\":\"write\",\"need\":{\"verbs\":[\"signal\"]},\"timeout_ms\":0", "flavors.0.methods.0.timeout_ms"),
+        (WIPES, "\"effect\":\"write\",\"need\":{\"verbs\":[\"signal\"]},\"timeout_ms\":600001", "flavors.0.methods.0.timeout_ms"),
+        ("\"name\":\"wipe\"", "\"name\":\"phux.tell/1\"", "flavors.0.facts.converses"),
+        ("\"name\":\"list\"", "\"name\":\"list\",\"on_session\":true", "methods.0.on_session"),
+    ] {
+        let why = faults(board_with(was, now))
+        if !why.starts_with("$at: ") || why.contains("; ") { std.test.assert_eq(now, why, at) }
+    }
+    assert faults(board_with("\"contract\":1", "\"contract\":1,\"shine\":{\"colors\":3}")) == ""
+}
+
+test "a call ties two blocks only by the right to arrange both" {
+    for (effect, need, other, may) in [
+        ("write", ARRANGES, ARRANGES, true), ("write", ARRANGES, "{\"verbs\":[\"observe\"]}", false), ("write", ARRANGES, OF_WINDOWS, false), ("write", OF_WINDOWS, ARRANGES, false), ("read", ARRANGES, ARRANGES, false),
+    ] {
+        let now = "\"effect\":\"$effect\",\"need\":$need,\"names\":{\"arg\":\"block\",\"need\":$other,\"ties\":true}"
+        let why = faults(board_with("\"effect\":\"write\",\"need\":{\"verbs\":[\"signal\"]}", now))
+        std.test.assert_eq("$now: $why", why == "", may)
+    }
+}

@@ -1,0 +1,171 @@
+/// What a piece of Lua may reach outside of its own state. The file of a person and what they run by hand may do all that
+/// they can. A plugin gets what its manifest asked for, and no more:
+///
+///     [lua.capabilities]
+///     exec = ["git", "fzf"]        # programs that it may start; true for any
+///     read = ["~/notes"]           # files that it may read or load; true for any
+///     write = ["~/notes/inbox"]    # files that it may write, remove or rename; true for any
+///     network = false              # other servers, and addresses that are opened
+///
+/// What types into a terminal runs all that the shell there does, so that needs `exec = true`.
+namespace lua
+
+@derive(Eq)
+pub enum Grant { All, Only(Vec<str>) }
+
+@derive(Eq)
+pub struct Capabilities { pub exec: Grant = .Only([]), pub read: Grant = .Only([]), pub write: Grant = .Only([]), pub network: bool = false }
+
+/// Why something is not allowed. It names the grant that is missing.
+@derive(Eq)
+pub struct Denied { pub what: str, pub why: str }
+
+pub fn Denied.text(d: Denied) -> str { "capability denied: ${d.what}: ${d.why}" }
+
+pub fn Capabilities.all() -> Capabilities { Capabilities { exec: .All, read: .All, write: .All, network: true } }
+pub fn Capabilities.is_all(c: Capabilities) -> bool { c == Capabilities.all() }
+
+/// From the JSON that `phux lua script --capabilities` gets. What is not as it should be grants nothing: it fails.
+pub fn Capabilities.read_json(text: str) -> Capabilities fails { Trouble } {
+    let v = std.json.Value.parse(text) ?? { fail Trouble { why: "it is no JSON" } }
+    if !v.is_object() { fail Trouble { why: "it is no object" } }
+    for (key, _) in members(v) { if !["exec", "read", "write", "network"].any({ k => k == key }) { fail Trouble { why: "unknown field ${config.escaped(key)}" } } }
+    let network = if v.get_view("network") is .Some(said) { said.as_bool() ?? { fail Trouble { why: "network is neither true nor false" } } } else { false }
+    Capabilities { exec: grant_in(v, "exec")?, read: grant_in(v, "read")?, write: grant_in(v, "write")?, network }
+}
+
+priv fn grant_in(v: std.json.Value, name: str) -> Grant fails { Trouble } {
+    match v.get_view(name) ?? { return .Only([]) } {
+        .Bool { value } => if value { .All } else { .Only([]) },
+        .List { .. } => {
+            let all: Vec<str> = []
+            for one in items_in(v, name) { all.push(one.as_str() ?? { fail Trouble { why: "$name may only hold text" } }) }
+            .Only(all)
+        },
+        _ => fail Trouble { why: "$name is neither true, false nor a list" },
+    }
+}
+
+/// The folders as they are on the disk, for what is compared with them.
+pub fn Capabilities.resolved(c: Capabilities) -> Capabilities needs { std.sys.Fs, std.sys.Env } {
+    Capabilities { read: c.read.resolved(), write: c.write.resolved(), ..c.clone() }
+}
+
+pub fn Grant.resolved(g: Grant) -> Grant needs { std.sys.Fs, std.sys.Env } {
+    let .Only(paths) = g else { return .All }
+    let all: Vec<str> = []
+    for path in paths { if real(config.expand_home(path)) is .Some(at) { all.push(at) } }
+    .Only(all)
+}
+
+pub fn Capabilities.may_run(c: Capabilities, program: str) fails { Denied } {
+    if c.exec is .Only(all) { if !all.contains(program) {
+        let name = config.escaped(program)
+        fail Denied { what: "exec", why: "$name is not a program this Lua may run; grant it with exec = [$name]" }
+    } }
+}
+
+pub fn Capabilities.may_read(c: Capabilities, path: str) needs { std.sys.Fs } fails { Denied } { may_reach(c.read, path, "read")? }
+pub fn Capabilities.may_write(c: Capabilities, path: str) needs { std.sys.Fs } fails { Denied } { may_reach(c.write, path, "write")? }
+
+pub fn Capabilities.may_connect(c: Capabilities, what: str) fails { Denied } {
+    if !c.network { fail Denied { what: "network", why: "$what needs network = true" } }
+}
+
+pub fn Capabilities.may_be_native(c: Capabilities, what: str) fails { Denied } {
+    if !c.is_all() { fail Denied { what: "native", why: "$what runs outside every capability check, so it needs every capability" } }
+}
+
+priv fn Capabilities.may_type(c: Capabilities, what: str) fails { Denied } {
+    if c.exec is .Only(_) { fail Denied { what: "exec", why: "$what types into a terminal, whose shell runs it, so it needs exec = true" } }
+}
+
+/// What the server makes for a block of this flavor is a terminal.
+pub const TERMINAL: str = "com.superlogical.terminal"
+pub fn is_terminal(flavor: str) -> bool {
+    if !flavor.starts_with(TERMINAL) { return false }
+    let rest = flavor[TERMINAL.len()..]
+    rest.is_empty() || rest.starts_with("/") || (rest.starts_with(".") && !rest.contains("/"))
+}
+
+/// Whether it may call this method. What a call starts can stand anywhere in its arguments.
+pub fn Capabilities.may_call(c: Capabilities, name: str, args: std.json.Value) fails { Denied } {
+    if c.is_all() { return }
+    if !is_call(name) || ANYTHING.any({ one => one == name }) { fail reaches_anything(name) }
+    if DRIVES.any({ one => one == name }) { c.may_type(name)? }
+    if LISTS.any({ one => one == name }) && c.read is .Only(_) { fail Denied { what: "fs.read", why: "$name reads any folder, so it needs read = true" } }
+    c.may_pass(name, args)?
+}
+
+/// The same for what a client does: an action, or a method that changes what it shows. One of the file itself does no
+/// more than the file may.
+pub fn Capabilities.may_perform(c: Capabilities, name: str, args: std.json.Value) fails { Denied } {
+    if c.is_all() || !name.contains(".") { return }
+    if !is_action(name) { return c.may_call(name, args)? }
+    if name == "client.url.open" { c.may_connect(name)? }
+    if name == "pane.send_key" { c.may_type(name)? }
+    c.may_pass(name, args)?
+}
+
+/// An action of the person's file, which may do everything.
+pub fn Capabilities.may_invoke(c: Capabilities, name: str) fails { Denied } { if !c.is_all() { fail reaches_anything(name) } }
+
+priv fn Capabilities.may_pass(c: Capabilities, name: str, v: std.json.Value) fails { Denied } {
+    match v {
+        .Object { .. } => { c.may_launch(name, v)?; for (_, one) in members(v) { c.may_pass(name, one)? } },
+        .List { items } => for i in 0..items.len() { c.may_pass(name, items[i])? },
+        _ => {},
+    }
+}
+
+priv fn Capabilities.may_launch(c: Capabilities, name: str, options: std.json.Value) fails { Denied } {
+    if text_in(options, "flavor") is .Some(flavor) { if !is_terminal(flavor) { fail reaches_anything("$name with another flavor") } }
+    match options.get_view("command") ?? std.json.Value.Null {
+        .List { items } => if items.len() > 0 { if items[0].as_str() is .Some(program) { c.may_run(program)? } },
+        // A line goes through a shell, which could run anything.
+        .Str { value } => if !value.is_empty() { c.may_type("$name with a command line")? },
+        _ => {},
+    }
+    if text_in(options, "shell") is .Some(shell) { c.may_run(shell)? }
+    if text_in(options, "initial_input") is .Some(typed) { if !typed.is_empty() { c.may_type("$name with initial_input")? } }
+}
+
+priv fn reaches_anything(what: str) -> Denied { Denied { what: "exec", why: "$what can do more than what was granted, so it needs every capability" } }
+
+priv fn may_reach(grant: Grant, path: str, how: str) needs { std.sys.Fs } fails { Denied } {
+    // C reads a path up to a NUL, so what it opens would be another file than the one that is looked at here.
+    if std.bytes.of_str(path).contains(0) { fail Denied { what: "fs.$how", why: "a path can't hold a NUL byte" } }
+    let .Only(all) = grant else { return }
+    let at = real(path) ?? { fail Denied { what: "fs.$how", why: "${config.escaped(path)} goes through too many links" } }
+    if all.any({ root => at == root || root == "/" || at.starts_with("$root/") }) { return }
+    fail Denied { what: "fs.$how", why: "$at is outside what this Lua may $how; grant it with $how = [${config.escaped(at)}]" }
+}
+
+/// The path without links, walked as the system does it: `..` after a link leaves the folder that the link leads to, and a
+/// link to what is not there yet counts as well. So none in a folder that was granted leads out of it. `.None` when the
+/// links go on for too long.
+priv fn real(path: str) -> Option<str> needs { std.sys.Fs } {
+    let whole = if path.starts_with("/") { path.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "/", path) }
+    let (at, links) = ("/", 0u64)
+    let left: Vec<str> = []
+    goes_first(mut left, whole)
+    while (try left.pop()) is .Ok(name) {
+        if name.is_empty() || name == "." { continue }
+        if name == ".." { at = std.path.parent(at) ?? "/"; continue }
+        let next = std.path.join(at, name)
+        let .Ok(to) = try std.sys.Fs.read_link(next) else { at = next; continue }
+        links += 1
+        if links > MOST_LINKS { return .None }
+        if to.starts_with("/") { at = "/" }
+        goes_first(mut left, to)
+    }
+    .Some(at)
+}
+
+/// The next name of a path is the last of `left`.
+priv fn goes_first(mut left: Vec<str>, path: str) {
+    let names = path.split("/")
+    while (try names.pop()) is .Ok(name) { left.push(name) }
+}
+
+priv const MOST_LINKS: u64 = 40

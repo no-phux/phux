@@ -14,12 +14,14 @@ use phux_client::run::{
 use phux_client::send_keys::events_for;
 use phux_client::snapshot::ScreenState;
 use phux_client::wait::{DEFAULT_POLL_INTERVAL, MatchScope, Screens, has_semantic_marks, poll};
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, RunId};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 
+use super::asks::at_of;
 use super::refusals::has_ended;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
+use crate::commands::attach::far::as_written;
 use crate::commands::duration::DurationArg;
 use crate::commands::run::{patience, report, run_nonce};
 use crate::commands::wait::{NO_MARKS_NOTE, condition_for, missed, report_result};
@@ -32,7 +34,7 @@ pub(super) async fn wait(mut server: Server, args: WaitArgs) -> Done {
     );
     let target = args.session.clone();
     let found = server.block_to_read(target.as_deref()).await?;
-    let target = target.unwrap_or_else(|| format!("@{}", found.alias.0));
+    let target = target.map_or_else(|| at_of(found.alias.0), |target| as_written(&target));
     let scope = MatchScope {
         tail: args.tail,
         output_only: args.output_only,
@@ -46,6 +48,7 @@ pub(super) async fn wait(mut server: Server, args: WaitArgs) -> Done {
         }
     }
     let json = server.json;
+    server.waits = true;
     let result = poll(
         &condition,
         deadline,
@@ -62,6 +65,7 @@ pub(super) async fn wait(mut server: Server, args: WaitArgs) -> Done {
 
 pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
     let command = args.command.join(" ");
+    let target = as_written(&args.target);
     let deadline = Deadline::new(patience(args.timeout.map(DurationArg::secs_ceil)));
     let json = server.json;
     let ready = async {
@@ -76,7 +80,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
             Err(why) => return Err(why.into()),
         }
         if server.ended(key).is_some() {
-            return Err(has_ended(&args.target));
+            return Err(has_ended(&target));
         }
         let shell = if args.force {
             (None, ShellAvailability::Available)
@@ -92,7 +96,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
             Submission::NotSent,
             ScreenState::default(),
         );
-        return Ok(report(nothing, &args.target, json));
+        return Ok(report(nothing, &target, json));
     };
     let (found, key, (occupant, availability)) = ready?;
     if availability != ShellAvailability::Available {
@@ -100,7 +104,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
             command,
             availability,
         };
-        return Ok(report(refused, &args.target, json));
+        return Ok(report(refused, &target, json));
     }
     let shell = occupant.map(|one| one.foreground);
     let nonce = run_nonce();
@@ -115,10 +119,12 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
             Submission::Partial,
             ScreenState::default(),
         );
-        return Ok(report(unknown, &args.target, json));
+        return Ok(report(unknown, &target, json));
     };
     typed?;
+    server.waits = true;
     let mut shell = Shell {
+        run: server.run_in(&found),
         server,
         block: found,
         key,
@@ -126,6 +132,7 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
         last: ScreenState::default(),
     };
     let ended = match watch_for_end(&command, &nonce, deadline, &mut shell).await {
+        Err(_) if shell.is_replaced() => return Err(replaced(&target, &command)),
         Err(_) if shell.over => {
             // With `--force` it may have run in another shell than the block's.
             let code = if args.force {
@@ -133,12 +140,12 @@ pub(super) async fn run(mut server: Server, args: RunArgs) -> Done {
             } else {
                 shell.server.status(key).await
             };
-            let code = code.ok_or_else(|| shell_ended(&args.target, &command))?;
+            let code = code.ok_or_else(|| shell_ended(&target, &command))?;
             ended_its_shell(&command, &nonce, deadline, code, &shell.last)
         }
         ended => ended?,
     };
-    Ok(report(ended, &args.target, json))
+    Ok(report(ended, &target, json))
 }
 
 /// The shell went away under a command, and nothing says how that ended.
@@ -151,14 +158,35 @@ fn shell_ended(target: &str, command: &str) -> Refusal {
     Refusal::new(codes::OUTCOME_UNKNOWN, message, remedy, EXIT_FAILURE)
 }
 
+/// Another shell is there now, which knows nothing of the command.
+fn replaced(target: &str, command: &str) -> Refusal {
+    let message = format!(
+        "the shell in '{target}' was replaced while '{command}' ran, so its exit code is not known"
+    );
+    let remedy = "a restart of the phux server there ends what runs in it; look at how far it \
+                  got before you run it again";
+    Refusal::new(codes::OUTCOME_UNKNOWN, message, remedy, EXIT_FAILURE)
+}
+
 /// The shell that a command was typed in, until one of the two ends.
 struct Shell {
     server: Server,
     block: wire::Match,
     key: BlockKey,
+    run: Option<RunId>,
     /// It has ended, and the last read was of after that.
     over: bool,
     last: ScreenState,
+}
+
+impl Shell {
+    fn is_replaced(&self) -> bool {
+        self.server.is_after(&self.block, self.run)
+    }
+
+    fn is_over(&self) -> bool {
+        self.is_replaced() || self.server.ended(self.key).is_some()
+    }
 }
 
 impl Screens for &mut Shell {
@@ -167,16 +195,13 @@ impl Screens for &mut Shell {
     async fn read(&mut self, history: Option<u32>, cells: bool) -> Result<ScreenState, Refusal> {
         // A block that is kept still has its screen, which says nothing new.
         if self.over && history.is_none() {
-            return Err(shell_ended(
-                &format!("@{}", self.block.alias.0),
-                "a command",
-            ));
+            return Err(shell_ended(&at_of(self.block.alias.0), "a command"));
         }
-        let over = self.server.ended(self.key).is_some();
+        let over = self.is_over();
         let read = self.server.read(&self.block, history, cells).await;
         self.over = match &read {
             Ok(_) => over,
-            Err(why) => over || why.err.code == codes::NO_SUCH_TARGET,
+            Err(why) => self.is_over() || why.err.code == codes::NO_SUCH_TARGET,
         };
         let screen = read?;
         self.last = screen.clone();
@@ -204,8 +229,8 @@ impl Server {
         if self.without_screen(of).await?.is_none() {
             return Ok(());
         }
-        let at = of.alias.0;
-        let message = format!("@{at} has no screen of text, so nothing can be run in it");
+        let at = at_of(of.alias.0);
+        let message = format!("{at} has no screen of text, so nothing can be run in it");
         let remedy = "name a terminal; `phux ls --json` says of what kind each block is";
         Err(Refusal::new(
             codes::USAGE_ERROR,

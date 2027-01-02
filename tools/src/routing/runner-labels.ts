@@ -56,6 +56,8 @@ function matrixValue(row: Table, path: string): unknown {
 }
 
 function runnerProperty(value: unknown, key: string | number): unknown {
+  // Keep an unresolved container visible to the dynamic runner check in appleLegs.
+  if (str(value)?.includes("${{")) return value;
   // Actions coerces the index according to the container, regardless of quoting.
   if (Array.isArray(value)) return value[Math.floor(Number(key))];
   // Actions context dictionaries ignore case; preserve the original runner label.

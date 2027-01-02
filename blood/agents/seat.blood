@@ -1,0 +1,244 @@
+/// One terminal, as far as a known program in it goes: what is known of that, what it asks, and what is to be told of
+/// both. Whoever has the terminal says what happens there, and reads from it what to pass on.
+namespace agents
+
+/// The time of day, and a clock that never goes back.
+@derive(Copy)
+pub struct Now { pub at: wire.Stamp, pub ns: u64 }
+
+/// Whether a program typed there since it was seen what the agent does, and a hook spoke after that.
+@derive(Copy, Eq)
+pub enum Prompted { No, Yes, Answered }
+
+/// Who says its own name, and which process that is.
+priv struct Speaker { name: str, pgid: i32, started: Option<u64> }
+
+@derive(Copy, Eq, std.Json)
+pub struct Commands { pub over: u64 = 0, pub exit_code: Option<i32> = .None }
+
+/// The `detail` of its status. What is not known is left out.
+@derive(Eq, std.Json)
+pub struct Detail {
+    @std.Json(omit_empty) agent: Option<str> = .None,
+    @std.Json(omit_empty) agent_kind: Option<str> = .None,
+    @std.Json(omit_empty) occupant: Option<Occupant> = .None,
+    @std.Json(omit_empty) commands: Option<Commands> = .None,
+    @std.Json(omit_empty) said_again: Option<u32> = .None,
+}
+
+pub enum Tell { Ask(wire.Ask), Over(wire.AskId), Status, Note(str) }
+
+pub struct Seat {
+    pub question: Question,
+    finder: Finder,
+    d: Detail = Detail {},
+    /// What it was found to do, and what it says itself, which counts more.
+    does: wire.Activity = .Unknown,
+    priv says: Option<wire.Activity> = .None,
+    priv words: Vec<Word> = [],
+    priv speaker: Option<Speaker> = .None,
+    prompted: Prompted = .No,
+    priv has_session: bool = false,
+    /// A command of the shell runs. Its prompt says too that one is over, with the code of whatever ran last.
+    priv has_command: bool = false,
+    title: str = "",
+    pub is_frozen: bool = false,
+    pub is_over: bool = false,
+    done: Vec<Done> = [],
+    /// What to pass on. Whoever has the terminal takes it out.
+    pub tells: Vec<Tell> = [],
+}
+
+/// Room for an emoji of several parts.
+priv const ICON_BYTES: u64 = 32
+
+pub fn Seat.new(pace: Pace, now: Now) -> Seat { Seat { question: Question.new(now.at), finder: Finder.new(pace, now.ns) } }
+
+pub fn Seat.over(mut s: Seat, id: Option<wire.AskId>) { if id is .Some(id) { s.tells.push(.Over(id.clone())) } }
+
+pub fn Seat.turn(mut s: Seat, t: Turn) {
+    s.over(t.over)
+    if t.ask is .Some(ask) { s.tells.push(.Ask(ask.clone())) }
+}
+
+/// Whether it waits for a person.
+pub fn Seat.waits(s: Seat) -> bool { (s.says ?? s.does) == .NeedsYou }
+
+// ---- What is seen there ----
+
+/// Passes on what a look found.
+pub fn Seat.hears(mut s: Seat, book: Book, news: News) {
+    match news {
+        .Nothing => return,
+        .Another(kind) => { s.is(book, kind) },
+        .Gone => { s.d.agent = .None; s.d.agent_kind = .None; s.found(.Unknown) },
+        .Does(report) => { s.is(book, report.kind); s.found(activity_of(report.does)) },
+    }
+    s.tells.push(.Status)
+}
+
+priv fn Seat.is(mut s: Seat, book: Book, kind: str) {
+    s.d.agent = as_line(book.name_of(kind))
+    s.d.agent_kind = as_line(kind)
+}
+
+priv fn activity_of(does: Does) -> wire.Activity { match does { .Idle => .Idle, .Working => .Working, .Blocked => .NeedsYou, .Done => .Done } }
+
+priv fn Seat.found(mut s: Seat, does: wire.Activity) {
+    let is_same = s.does == does
+    if is_same && s.prompted == .Answered { s.d.said_again = .Some((s.d.said_again ?? 0) + 1) }
+    if !is_same || s.prompted == .Answered { s.prompted = .No }
+    s.does = does
+    s.heeds_words()
+    if s.says is .None { s.over(s.question.is_seen(does)) }
+}
+
+/// What it said counts no more once it is gone.
+priv fn Seat.heeds_words(mut s: Seat) {
+    s.says = .None
+    if !s.words.is_empty() { if !s.words[0].is_over(s.d.occupant) { s.says = .Some(s.words[0].does()) } }
+}
+
+/// Who has the terminal is somebody else now, or reads in another way.
+pub fn Seat.is_there(mut s: Seat, o: Occupant) {
+    let had = s.d.occupant.clone() ?? Occupant {}
+    let now = Occupant { icon: had.icon, command: had.command, exit: had.exit, branch: had.branch, ..o.clone() }
+    if s.d.occupant == Option.Some(now.clone()) { return }
+    s.d.occupant = .Some(now)
+    s.heeds_words()
+    s.tells.push(.Status)
+}
+
+/// The agent that was seen here, by its kind.
+pub fn Seat.agent(s: Seat) -> Option<str> { if s.d.agent is .Some(_) { s.d.agent_kind.clone() } else { .None } }
+
+pub fn Seat.occupant(s: Seat) -> Option<Occupant> { s.d.occupant.clone() }
+
+pub fn Seat.branch(s: Seat) -> Option<str> { if s.d.occupant is .Some(o) { o.branch.clone() } else { .None } }
+/// Its folder is in a checkout of this branch now, or in none.
+pub fn Seat.is_on(mut s: Seat, branch: Option<str>) { s.d.occupant = .Some(Occupant { branch: branch.clone(), ..s.d.occupant.clone() ?? Occupant {} }) }
+
+/// A program sets the icon of its terminal, or takes it back. One that could do something to the line it stands in is none.
+pub fn Seat.wears(mut s: Seat, icon: str) {
+    if icon.len() > ICON_BYTES || only(icon, is_drawn) != icon { return }
+    s.d.occupant = .Some(Occupant { icon: if icon.is_empty() { .None } else { .Some(icon.clone()) }, ..s.d.occupant.clone() ?? Occupant {} })
+    s.tells.push(.Status)
+}
+
+/// The shell runs this, or what it ran is over. A command that it does not name is one too, a bare Return is none.
+pub fn Seat.runs(mut s: Seat, command: Option<str>) {
+    if command == Option.Some("") { return }
+    let o = s.d.occupant.clone() ?? Occupant {}
+    s.has_command = true
+    s.d.occupant = .Some(Occupant { command: as_line(command ?? ""), exit: .None, ..o })
+    s.tells.push(.Status)
+}
+
+pub fn Seat.ran(mut s: Seat, code: Option<i32>) -> Commands {
+    let had = s.d.commands ?? Commands {}
+    let now = Commands { over: had.over + 1, exit_code: code }
+    s.d.commands = .Some(now)
+    if std.mem.replace(mut s.has_command, false) { s.d.occupant = .Some(Occupant { exit: code, ..s.d.occupant.clone() ?? Occupant {} }) }
+    s.tells.push(.Status)
+    now
+}
+
+/// What it says itself. `front` is who has the terminal as it says so, if that is no shell.
+pub fn Seat.speaks(mut s: Seat, said: Vec<(str, std.bytes.Bytes)>, front: Option<(i32, Option<u64>)>) {
+    let words = words_of(said)
+    if words == s.words { return }
+    s.words = words
+    s.speaker = .None
+    if !s.words.is_empty() { if s.words[0].app is .Some(name) { if front is .Some(f) { s.speaker = .Some(Speaker { name: name.clone(), pgid: f.0, started: f.1 }) } } }
+    s.heeds_words()
+    s.over(if s.says is .Some(does) { s.question.is_told(does) } else { s.question.is_seen(s.does) })
+    s.tells.push(.Status)
+}
+
+/// The screen does not say what it does while it says so itself.
+pub fn Seat.says_itself(s: Seat) -> bool { !s.words.is_empty() }
+
+/// Who reads there by that name: the known agent in front, if it takes keys, or the very one that says so itself.
+pub fn Seat.reader(s: Seat, book: Book, kind: Option<str>, front: Option<Front>) -> Option<str> {
+    let .Some(f) = front else { return .None }
+    if s.speaker is .Some(said) { if said.pgid == f.pgid && said.started == Option.Some(f.started) { return .Some(said.name.clone()) } }
+    if !f.reads_keys { return .None }
+    let kind = kind?
+    .Some(book.name_of(kind))
+}
+
+// ---- A question in its title ----
+
+/// `phux-ask[id]:question?s=one|other`. None for any other title.
+@derive(Eq)
+pub struct Marker { pub question: str, pub suggestions: Vec<str> }
+
+pub fn Marker.of(title: str) -> Option<Marker> {
+    if !title.starts_with("phux-ask") { return .None }
+    let rest = title[8..].clone()
+    if rest.starts_with("[") { rest = rest[(rest.find("]") ?? { return .None }) + 1..].clone() }
+    if !rest.starts_with(":") { return .None }
+    rest = rest[1..].clone()
+    let at = rest.find("?s=") ?? { return .Some(Marker { question: rest, suggestions: [] }) }
+    let all = rest[at + 3..].clone()
+    .Some(Marker { question: rest[..at].clone(), suggestions: [one.trim().clone() for one in all.split("|")] })
+}
+
+/// Whether this title asks something else than the last one. Then [`Seat.title_asks`] is next.
+pub fn Seat.is_titled(mut s: Seat, title: str) -> bool {
+    if title == s.title { return false }
+    let was = Marker.of(s.title)
+    s.title = title.clone()
+    Marker.of(title) != was
+}
+
+pub fn Seat.title_asks(mut s: Seat, front: Option<Front>, now: Now) {
+    let asks: Option<Asks> = if Marker.of(s.title) is .Some(m) { .Some(Asks { question: m.question, suggestions: m.suggestions }) } else { .None }
+    s.turn(s.question.asks(asks, front, now.at))
+}
+
+/// Whoever waited for an answer was not heard from for too long.
+pub fn Seat.looks_who_waits(mut s: Seat, now: u64) { s.over(s.question.lapse(now)) }
+
+/// Who asked is gone, and nobody would read the answer.
+pub fn Seat.asker_is_gone(mut s: Seat) { s.over(s.question.close()) }
+
+// ---- What is typed there ----
+
+pub fn Seat.was_typed_in(mut s: Seat) { let _ = s.finder.is_answered() }
+
+pub fn Seat.was_sent_to(mut s: Seat) { s.prompted = .Yes; s.finder.may_be_answered() }
+
+pub fn Seat.was_clicked(mut s: Seat) { s.finder.may_be_answered() }
+
+// ---- What is told of it ----
+
+/// Its status without what its terminal knows: the title and the folder.
+pub fn Seat.status(s: Seat, book: Book) -> wire.Status {
+    let detail = s.d.clone()
+    let status = wire.Status { activity: .Known(s.does), note: if s.is_frozen { .Some("frozen") } else { .None } }
+    // A session says what goes on in the conversation that a person sees. Of the others only one that waits counts then.
+    let said = s.words.find { w => w.id == "" || w.state == .Blocked || !s.has_session }
+    if said is .Some(w) { if !w.is_over(s.d.occupant) {
+        status.activity = .Known(w.does())
+        status.progress = if w.percent is .Some(done) { .Some(wire.Progress { done, total: .Some(100) }) } else { .None }
+        if status.note is .None { status.note = w.note.clone() }
+        if w.app is .Some(app) {
+            detail.agent = .Some(app.clone())
+            // In the word that is used for one that was seen, so that it is one kind whoever tells.
+            detail.agent_kind = if book.at(app) is .Some(_) { .Some(app.clone()) } else { .Some(book.kind_of(app) ?? app) }
+        }
+    } }
+    if detail != (Detail {}) { status.detail = try wire.Raw.from_json(std.json.encode(detail)) }
+    status
+}
+
+/// Its program is gone, and what it asked with it. What a command asked before can still be read.
+pub fn Seat.end(mut s: Seat) {
+    s.is_over = true
+    s.is_frozen = false
+    s.words.retain { w => w.state != .Working && w.state != .Blocked }
+    s.heeds_words()
+    s.over(s.question.close())
+    s.tells.push(.Status)
+}

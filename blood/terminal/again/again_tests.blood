@@ -1,0 +1,148 @@
+/// The cases of the server in Rust, which has them from the specification of OSC 7577.
+namespace terminal
+
+priv const DUMMY: str = "dummy-token-replace-me"
+priv const AT: u64 = 1_795_543_200
+
+priv fn mac_over(head: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str("$head:$DUMMY"))) }
+priv fn signed(head: str) -> str { "$head:mac=${mac_over(head)}" }
+priv fn says_then(body: str, now: u64, heard: Heard) -> Reported { report_of(std.bytes.of_str(body), DUMMY, now, heard) }
+priv fn says(body: str) -> Reported { says_then(body, AT, Heard {}) }
+priv fn wanted(argv: [str], cwd: Option<str> = .None) -> Reported { .Wants(Wanted { pid: 74877, time: AT, argv: argv.to_vec(), cwd: cwd.clone() }) }
+
+test "the examples of the specification are taken with their signatures" {
+    assert says("pid=74877:time=1795543200:argv=bnZpbQ==,LVM=,L2hvbWUvdXNlci8ubG9jYWwvc3RhdGUvbnZpbS9zZXNzaW9ucy84ZjJjMWQudmlt:mac=9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b")
+        == wanted(["nvim", "-S", "/home/user/.local/state/nvim/sessions/8f2c1d.vim"])
+    assert says("pid=74877:time=1795543200:clear=1:mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93") == Reported.Clears { pid: .Some(74877) }
+    assert says("pid=74877:time=1795543200:argv=bGF6eWdpdA==:cwd=L2hvbWUvdXNlci9zcmMvcHJvamVjdA==:mac=35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1")
+        == wanted(["lazygit"], .Some("/home/user/src/project"))
+}
+
+test "what is not proven is nothing, and what is wrong takes back" {
+    let good = "pid=74877:time=$AT:argv=bnZpbQ=="
+    assert says(signed(good)) == wanted(["nvim"]) && says(signed("pid=74877:time=$AT:argv=bnZpbQ")) == wanted(["nvim"])
+    for body in [
+        "?", "", "$good", "$good:mac=${"0".repeat(64)}", "$good:mac=${mac_over(good).upper()}", "mac=${mac_over(good)}:$good", "${signed(good)}:x=1",
+        signed("pid=74877:time=1000000000:argv=bnZpbQ=="), signed("pid=74877:argv=bnZpbQ=="), signed("$good:x=${"a".repeat(2000)}"),
+    ] { assert says(body) == .Ignored }
+    // Another terminal's token, and none.
+    assert report_of(std.bytes.of_str(signed(good)), "other", AT, Heard {}) == .Ignored && report_of(std.bytes.of_str(signed(good)), "", AT, Heard {}) == .Ignored
+    for wrong in [
+        "pid=74877:time=$AT:argv=Li9ydW4uc2g=", "$good:clear=1", "$good:cwd=cHJvamVjdA==", "$good:need=later", "$good:argv=bnZpbQ==", "$good:x", "$good:X=1",
+        "pid=74877:time=$AT", "pid=74877:time=$AT:argv=", "pid=74877:time=$AT:argv=bnZ=pbQ", "pid=74877:time=$AT:argv=G1s=", "pid=74877:time=$AT:argv=LXg=", "pid=74877:time=$AT:clear=2",
+    ] { assert says(signed(wrong)) == Reported.Clears { pid: .Some(74877) } }
+    for nobody in ["time=$AT:argv=bnZpbQ==", "pid=0:time=$AT:argv=bnZpbQ==", "pid=4294967296:time=$AT:argv=bnZpbQ=="] { assert says(signed(nobody)) == Reported.Clears { pid: .None } }
+}
+
+test "a report counts for a minute, and an older one of the same process never" {
+    let body = signed("pid=74877:time=$AT:argv=bnZpbQ==")
+    for now in [AT - 61, AT + 61] { assert says_then(body, now, Heard {}) == .Ignored }
+    for now in [AT - 60, AT + 60] { assert says_then(body, now, Heard {}) == wanted(["nvim"]) }
+    let heard = Heard {}
+    heard.note(74877, AT, AT)
+    assert says_then(signed("pid=74877:time=${AT - 1}:argv=bnZpbQ=="), AT, heard) == .Ignored
+    assert says_then(body, AT, heard) == wanted(["nvim"])
+    assert says_then(signed("pid=7:time=${AT - 1}:clear=1"), AT, heard) == Reported.Clears { pid: .Some(7) }
+    // It does not grow for ever.
+    for pid in 0..500 { heard.note(pid.to_u32(), AT, AT) }
+    heard.note(1, AT + 100, AT + 100)
+    assert heard.last.len() == 1
+}
+
+test "a report comes out of what a program writes, however it is cut" {
+    let report = std.bytes.of_str("\x1b]7577;pid=7:x\x07").view_of().to_vec()
+    for at in 0..report.len() {
+        let s = Screen.new(Size { cols: 20, rows: 2, cell_w: 8, cell_h: 16 }, Kept {})
+        s.write(report[..at])
+        s.write(report[at..])
+        assert s.said == [Said.Resumes { body: "pid=7:x" }]
+    }
+}
+
+test "a token of a program is told once and is in nothing that others see" {
+    let s = Screen.new(Size { cols: 20, rows: 2, cell_w: 8, cell_h: 16 }, Kept {})
+    s.write(b"\x1b]7501;state=idle:app=nvim:resume=a1\x07")
+    assert s.said.contains(Said.Token(.Some(Token { app: "nvim", token: "a1" })))
+    assert s.statuses.all({ one => !std.text.from_utf8_lossy(one.1.view_of()).contains("a1") })
+    s.said = []
+    s.write(b"\x1b]7501;state=idle:app=nvim:resume=\x07\x1b]7501;state=idle:resume=a2\x07\x1b]7501;state=idle:app=nvim:resume=-rf\x07")
+    assert s.said.filter({ one => one is .Token(_) }) == [Said.Token(.None)]
+}
+
+priv fn person(env: [str]) -> Settings {
+    let again = Again { hears: true, trust: ["ed"], env: env.to_vec(), programs: [("nvim", ["nvim", "-S", TOKEN])] }
+    Settings { env: std.sys.EnvMap.empty(), shell: "/opt/mysh", again }
+}
+
+priv fn ed(uid: u32) -> ProgramRun { ProgramRun { argv: ["ed", "--new"], cwd: .Some("/"), pid: 9, started: 5, uid, time: AT, trusted: true, env: [("A", "1"), ("LD_PRELOAD", "x")] } }
+
+priv fn is_asked(next: Next) -> bool { next is .Asks }
+
+test "only a shell starts without a word" {
+    provide { std.sys.Host, std.os.Libc } {
+        let s = person([])
+        for line in ["", "/opt/mysh", "mysh -l -i"] { assert s.next(Launch { argv: line.split_whitespace() }, .None, .None) is .Same }
+        for line in ["rm -rf x", "mysh -c ls", "sh2", "./mysh"] { assert is_asked(s.next(Launch { argv: line.split_whitespace() }, .None, .None)) }
+        assert is_asked(s.next(Launch { argv: ["mysh"], env: [("ENV", "/x")] }, .None, .None))
+        assert is_asked(s.next(Launch { restore: .Some([1]) }, .None, .None))
+    }
+}
+
+test "a program that is listed is tried once and leaves the shell" {
+    provide { std.sys.Host, std.os.Libc } {
+        let uid = std.os.current_euid().get()?
+        if uid == 0 { return }
+        let s = person(["A"])
+        let .This(next) = s.next(Launch { last_cwd: .Some("/tmp") }, .Some(ed(uid)), .None) else { assert(false); return }
+        assert next.argv == ["ed", "--new"] && next.env == [("A", "1")] && next.cwd == Option.Some("/") && next.last_cwd is .None
+        let p = program(s, next)?
+        assert p.argv == ["/bin/sh", "-mc", "$JOB -l", "/opt/mysh", "ed", "--new"] || p.argv[2] == JOB
+        assert folders(next, .Some("/usr"))[0] == "/"
+        // Another crash does not try it again, and its shell is there.
+        let .This(after) = s.next(next, .Some(ed(uid)), .None) else { assert(false); return }
+        assert after.argv.is_empty() && after.env.is_empty() && s.next(after, .Some(ed(uid)), .None) is .Same
+        // Its folder may be a link.
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let link = "${dir.path()}/link"
+        std.sys.Fs.symlink("/", link)?
+        assert s.next(Launch {}, .Some(ProgramRun { cwd: .Some(link), ..ed(uid) }), .None) is .This(_)
+        // Each of these is a reason not to.
+        let odd: Vec<ProgramRun> = [ProgramRun { trusted: false, ..ed(uid) }, ed(uid + 1), ProgramRun { argv: ["vi"], ..ed(uid) }, ProgramRun { cwd: .None, ..ed(uid) }, ProgramRun { cwd: .Some("/not/there"), ..ed(uid) }, ProgramRun { argv: ["ed", "\x1b"], ..ed(uid) }]
+        // One of 1.x has it in its launch, and no other record.
+        let came = s.next(Launch { program_resume: .Some(ed(uid)) }, .None, .None)
+        assert came is .This(l) && l.argv == ed(uid).argv
+        assert s.next(Launch { program_resume: .Some(ProgramRun { trusted: false, ..ed(uid) }) }, .None, .None) is .Same
+        for i in 0..odd.len() { assert s.next(Launch {}, .Some(odd[i].clone()), .None) is .Same }
+        s.again.hears = false
+        assert s.next(Launch {}, .Some(ed(uid)), .None) is .Same
+    }
+}
+
+test "a token starts only what the settings say" {
+    provide { std.sys.Host, std.os.Libc } {
+        let s = person([])
+        let .This(next) = s.next(Launch { argv: ["nvim", "x"] }, .None, .Some(Token { app: "nvim", token: "a1" })) else { assert(false); return }
+        assert next.argv == ["nvim", "-S", "a1"] && read_options(std.bytes.of_str(options_of(next)))?.argv == next.argv
+        for (app, token) in [("vi", "a1"), ("nvim", "-c"), ("nvim", "a b"), ("nvim", "")] { assert is_asked(s.next(Launch { argv: ["nvim"] }, .None, .Some(Token { app: app.clone(), token: token.clone() }))) }
+    }
+}
+
+test "the shell comes when a program that was tried is over, also one that stopped" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let argv = then_shell(["/bin/sh", "-i"], ["sh", "-c", "echo first; kill -STOP $$$$; echo second; exit 7"])
+        let n = b.ts.start(Command { argv, env: std.sys.Env.snapshot(), folders: ["/usr"] }, Size { cols: 80, rows: 24 }, std.sys.Clock.now())?
+        // The shell of a Mac says in between that it stopped.
+        b.sees("first\r\n")?
+        b.sees("second\r\n")?
+        b.type(n, "pwd; exit 3\r", 1)
+        b.sees("/usr\r\n")?
+        assert b.ends(n)? == .Exited(3)
+    }
+}
+
+test "each word of the shell's command stays one" {
+    assert then_shell(["/bin/sh", "-c", "echo 'it is'"], ["true"])[2].ends_with("exec \"$$0\" '-c' 'echo '\\''it is'\\'''")
+}

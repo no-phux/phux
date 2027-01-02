@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { typing } from "./typing.ts";
 
 /** A text field with the caret at its end, as far as `typing` uses one. */
@@ -23,7 +23,7 @@ const before = Object.getOwnPropertyDescriptor(globalThis, "document");
 const listening = globalThis.addEventListener;
 let touch: () => void;
 
-beforeEach(() => {
+const start = () => {
   [field, buttons, typed] = [new Field(), [], ""];
   Object.defineProperty(globalThis, "document", {
     configurable: true,
@@ -38,7 +38,8 @@ beforeEach(() => {
     row as unknown as HTMLElement,
     (bytes) => void (typed += bytes),
   );
-});
+};
+beforeEach(start);
 afterEach(() => {
   globalThis.addEventListener = listening;
   if (before === undefined) Reflect.deleteProperty(globalThis, "document");
@@ -206,4 +207,147 @@ test("a held Control goes with a Korean letter and with Backspace", () => {
   erase();
   expect(typed).toBe("\x1b[127;5u");
   expect(field.value).toBe(" ");
+});
+
+describe("on Android", () => {
+  const agent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  beforeEach(() => {
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { platform: "Linux aarch64", userAgent: "Mozilla/5.0 (Linux; Android 15)" },
+    });
+    start();
+  });
+  afterEach(() => {
+    if (agent !== undefined) Object.defineProperty(globalThis, "navigator", agent);
+  });
+  const moment = () => new Promise((then) => setTimeout(then, 5));
+  /** Composes a word, a letter at a time, as the keyboard does. */
+  const word = (...steps: string[]) => {
+    fire("compositionstart", { data: "" });
+    let was = "";
+    for (const now of steps) {
+      field.value = field.value.slice(0, field.value.length - was.length) + now;
+      fire("input", { data: now, isComposing: true });
+      was = now;
+    }
+    composed(was);
+  };
+
+  test("the field is put back after a letter, but not before its event is over", async () => {
+    const moves = field.moves;
+    insert("a");
+    insert("b");
+    expect([field.value, field.moves]).toEqual([" ab", moves]);
+    await moment();
+    expect([field.value, field.moves]).toEqual([" ", moves + 1]);
+    insert("c");
+    expect(typed).toBe("abc");
+  });
+
+  test("a letter and at once Hangul are each typed once", async () => {
+    insert("a");
+    // The keyboard writes 하 anew as 한, in compositions or without.
+    insert("하");
+    compose("한", "하");
+    composed("한");
+    expect(typed).toBe("a하\x7f한");
+    await moment();
+    expect(field.value).toBe(" 한");
+    word("ㄱ", "그", "글");
+    await moment();
+    expect(typed).toBe("a하\x7f한글");
+  });
+
+  test("a composition right after a letter keeps the field until it is done", async () => {
+    insert("a");
+    const moves = field.moves;
+    fire("compositionstart", { data: "" });
+    compose("ㅎ");
+    await moment();
+    expect([field.value, field.moves]).toEqual([" aㅎ", moves]);
+    field.value = " a한";
+    composed("한");
+    expect([field.value, field.moves]).toEqual([" a한", moves]);
+    await moment();
+    expect([field.value, typed]).toEqual([" 한", "a한"]);
+  });
+
+  test("a held Control puts nothing back inside the event, and a Backspace at once is typed once", async () => {
+    buttons[2]?.dispatchEvent(new Event("click"));
+    const moves = field.moves;
+    insert("ㅊ");
+    expect([field.value, field.moves]).toEqual([" ㅊ", moves]);
+    erase();
+    expect(typed).toBe("\x1b[12618;5u\x7f");
+    insert("ㅊ");
+    insert("하");
+    keydown("ArrowLeft");
+    await moment();
+    expect(field.value).toBe(" ");
+  });
+
+  test("a Backspace takes the kept space too, is typed once, and the space comes back later", async () => {
+    const back = () => {
+      if (keydown("Backspace", { keyCode: 8 })) erase();
+    };
+    back();
+    expect([field.value, typed]).toEqual(["", "\x7f"]);
+    // Before the space is back.
+    back();
+    insert(" ");
+    insert("a");
+    word("ㅎ", "하");
+    expect(typed).toBe("\x7f\x7f a하");
+    await moment();
+    expect(field.value).toBe(" 하");
+    back();
+    back();
+    await moment();
+    expect([field.value, typed]).toEqual([" ", "\x7f\x7f a하\x7f\x7f"]);
+  });
+
+  /** A clip as Gboard gives it: all in one `beforeinput`, and an `input` for each line and each break. */
+  const clip = (data: string) => {
+    if (!fire("beforeinput", { inputType: "insertText", data })) return;
+    field.value += data;
+    for (const part of data.split(/(\n)/))
+      if (part !== "")
+        fire("input", { inputType: "insertText", data: part === "\n" ? null : part });
+  };
+
+  test("a clip of several lines is a paste, and what is typed around it stays typed", async () => {
+    insert("a");
+    clip("echo ONE\necho TWO");
+    insert("b");
+    expect(typed).toBe("a\x1b[200~echo ONE\necho TWO\x1b[201~b");
+    await moment();
+    expect(field.value).toBe(" ");
+    typed = "";
+    insert("하");
+    clip("x\r\ny\n");
+    compose("ㄴ");
+    composed("ㄴ");
+    expect(typed).toBe("하\x1b[200~x\r\ny\n\x1b[201~ㄴ");
+  });
+
+  test("an Enter at the end of a word is an Enter", () => {
+    for (const [data, said] of [
+      ["word\n", "word\r"],
+      ["one line", "one line"],
+    ] as const) {
+      start();
+      clip(data);
+      expect(typed).toBe(said);
+    }
+  });
+
+  test("what was composed is no paste, whatever is in it", () => {
+    fire("compositionstart", { data: "" });
+    fire("beforeinput", { inputType: "insertCompositionText", data: "a\nb", isComposing: true });
+    field.value = " a\nb";
+    fire("input", { data: "a\nb", isComposing: true });
+    composed("a\nb");
+    expect(typed).toBe("a\rb");
+  });
 });

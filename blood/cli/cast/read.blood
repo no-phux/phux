@@ -1,0 +1,97 @@
+namespace phux.cast
+
+pub fn load(path: str) -> Cast needs { phux.Io } fails { Bad } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { why => fail Bad { why: "io: ${phux.line.in_words(why)}" } }
+    read(std.text.from_utf8(bytes) ?? { fail Bad { why: "io: stream did not contain valid UTF-8" } })?
+}
+
+pub fn read(text: str) -> Cast fails { Bad } {
+    let (header, version): (Option<Header>, u64) = (.None, 0)
+    let events: Vec<Event> = []
+    let clock: u64 = 0
+    for l in text.lines() {
+        let line = l.trim()
+        if line.is_empty() { continue }
+        if header is .None { let (h, v) = header_of(line)?; header = .Some(h); version = v; continue }
+        if line.starts_with("#") { continue }
+        let (at, letter, data) = event_of(line)?
+        // One that is not known still takes its time.
+        clock = if version != 3 { std.num.max(at, clock) } else if clock > std.u64.MAX - at { std.u64.MAX } else { clock + at }
+        if kind_of(letter) is .Some(kind) { events.push(Event { at: clock, kind, data }) }
+    }
+    Cast { header: header ?? { fail bad("input is empty") }, events }
+}
+
+priv fn parsed(line: str, what: str) -> std.json.Value fails { Bad } {
+    try { std.json.Value.parse(line)? } catch { why => fail bad("${what} is not JSON: expected ${why.expected} at column ${why.at + 1}") }
+}
+
+priv fn event_of(line: str) -> (u64, str, str) fails { Bad } {
+    let all = parsed(line, "event line")?
+    if !(all is .List { .. }) { fail bad("event line is not a JSON array") }
+    let items = phux.values.items_of(all)
+    let seconds = nth(items, 0).as_f64() ?? { fail bad("event line has no numeric time") }
+    let letter = nth(items, 1)
+    let data = nth(items, 2)
+    (millis(seconds), (letter.as_str() ?? { fail bad("event line has no string code") }).clone(), (data.as_str() ?? "").clone())
+}
+
+priv fn nth(items: Vec<std.json.Value>, i: u64) -> std.json.Value { if i < items.len() { items[i].clone() } else { .Null } }
+
+priv fn header_of(line: str) -> (Header, u64) fails { Bad } {
+    let raw = parsed(line, "header")?
+    let version = whole(raw, "version") ?? { fail bad("header has no numeric `version`") }
+    match version {
+        2 => (header(raw, raw, "", "width", "height")?, version),
+        3 => {
+            if !phux.values.has(raw, "term") { fail bad("v3 header has no `term` object") }
+            (header(raw, phux.values.at(raw, "term"), "term.", "cols", "rows")?, version)
+        },
+        1 => fail bad("asciicast v1 is not supported; re-record or convert with `asciinema convert`"),
+        other => fail bad("unknown asciicast version ${other}; this build reads v2 and v3"),
+    }
+}
+
+priv fn header(raw: std.json.Value, size: std.json.Value, prefix: str, cols: str, rows: str) -> Header fails { Bad } {
+    let env: Vec<(str, str)> = [(k.clone(), (phux.values.text(phux.values.at(raw, "env"), k) ?? "").clone()) for k in phux.values.keys_of(phux.values.at(raw, "env")) if phux.values.text(phux.values.at(raw, "env"), k) is .Some(_)]
+    env.sort_by_key({ e => e.0.clone() })
+    Header {
+        cols: side(size, prefix, cols)?, rows: side(size, prefix, rows)?, timestamp: whole(raw, "timestamp"),
+        idle: phux.values.at(raw, "idle_time_limit").as_f64(), command: owned(raw, "command"), title: owned(raw, "title"), env,
+        theme: theme(phux.values.at(size, "theme")),
+    }
+}
+
+priv fn owned(v: std.json.Value, key: str) -> Option<str> { if phux.values.text(v, key) is .Some(t) { .Some(t.clone()) } else { .None } }
+
+priv fn whole(v: std.json.Value, key: str) -> Option<u64> {
+    let .Number { value } = phux.values.at(v, key) else { return .None }
+    if !phux.is_digits(value.text) { return .None }
+    let n: Option<u64> = try std.num.parse_u64(value.text)
+    n
+}
+
+priv fn side(v: std.json.Value, prefix: str, key: str) -> u16 fails { Bad } {
+    let n = whole(v, key) ?? { fail bad("header has no numeric `${prefix}${key}`") }
+    if n > 65535 { fail bad("header `${prefix}${key}` = ${n} exceeds u16") }
+    n.to_u16()
+}
+
+/// `.None` also for one that makes no sense.
+priv fn theme(v: std.json.Value) -> Option<Theme> {
+    let all: Vec<str> = match phux.values.at(v, "palette") {
+        .Str { value } => [p.clone() for p in value.split(":")],
+        .List { items } => { let out: Vec<str> = []; for i in 0..items.len() { if items[i].as_str() is .Some(t) { out.push(t.clone()) } }; out },
+        _ => return .None,
+    }
+    let palette: Vec<Colour> = []
+    for p in all { if colour(p) is .Some(c) { palette.push(c) } }
+    if palette.len() != 8 && palette.len() != 16 { return .None }
+    .Some(Theme { fg: colour(phux.values.text(v, "fg")?)?, bg: colour(phux.values.text(v, "bg")?)?, palette })
+}
+
+/// `#rrggbb`, also without the `#`.
+priv fn colour(text: str) -> Option<Colour> {
+    let b = std.enc.hex_decode_vec(text.strip_prefix("#") ?? text) ?? []
+    if b.len() == 3 { .Some(Colour { r: b[0], g: b[1], b: b[2] }) } else { .None }
+}

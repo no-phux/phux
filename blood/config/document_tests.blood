@@ -1,0 +1,50 @@
+namespace config
+
+/// A phux that cargo has just built.
+priv layer Built: std.sys.Process {
+    fn self_path() -> str fails { std.sys.IoError } { "/src/phux/target/debug/phux" }
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { fail std.sys.IoError { kind: .NotFound, path: "" } }
+    fn pid() -> u32 { 1 }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } {}
+    fn ignore_sigpipe() {}
+    fn exit(code: u8) {}
+}
+
+priv const MINE: str = "[sidebar]\nwidth = 20\n"
+priv const ADDED: str = "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n"
+
+/// What is said when the program links a computer.
+priv fn links(path: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
+    let done = try {
+        let d = Document.open(path, .ProductionState)?
+        let text = "${d.text}${ADDED}"
+        d.save(text)?
+    }
+    match done { .Ok(_) => "", .Err(no) => no.message.clone() }
+}
+
+test "a program that was just built links no computer to the phux in use" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Live } {
+        // Its home is no scratch folder, as the one of a person is not, whatever TMPDIR says.
+        let dir = std.r#test.TempDir.new_in("/var/tmp", "config")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(std.r#test.TempDir.path(dir))?
+        std.sys.Env.Test.set("TMPDIR", root)
+        std.sys.Env.Test.set("HOME", "${root}/home")
+        let (path, link) = (config_path(), "${root}/link.toml")
+        assert path == "${root}/home/.config/phux/config.toml"
+        provide { Built } {
+            assert links(path).starts_with("refusing to touch production phux state ${path} (inside ${root}/home/.config/phux) from a development build\nhint: ")
+            assert !std.sys.Fs.exists("${root}/home")?
+            // Its plain settings are for every profile.
+            let _ = write_edit(path, "sidebar.width", .Set(.Int(20)))?
+            assert std.sys.Fs.read_text(path)? == MINE
+            std.sys.Fs.symlink(path, link)?
+            assert !links(path).is_empty() && !links(link).is_empty()
+            assert std.sys.Fs.read_text(path)? == MINE
+            assert links("${root}/tmp/config.toml") == ""
+        }
+        provide { std.sys.SystemProcess } { assert links(link) == "" }
+        assert std.sys.Fs.read_text(path)? == "${MINE}${ADDED}"
+    }
+}

@@ -1,0 +1,142 @@
+/// All that happens to one block, or on the whole server. First it listens and then it reads: what comes before an answer
+/// is in that answer, because the server tells everything in the order in which it happens.
+namespace phux.link
+
+pub struct Follow {
+    /// The one block, and the session that it is in.
+    priv only: Option<wire.BlockRef>,
+    priv sessions: Vec<wire.SessionKey>,
+    /// The server has been asked to tell.
+    priv listens: bool = false,
+}
+
+pub enum News {
+    /// From here on everything is read again. `Whole` ends that, and nobody has what was not read.
+    Begin,
+    Whole,
+    /// The sessions that there are.
+    Listed(Vec<wire.SessionKey>),
+    /// One of them went before it was read.
+    Gone(wire.SessionKey),
+    Read(wire.SessionView),
+    Event(server.EventSent),
+}
+
+pub fn Follow.one(of: Found) -> Follow { Follow { only: .Some(of.block), sessions: [of.session] } }
+pub fn Follow.all() -> Follow { Follow { only: .None, sessions: [] } }
+
+/// What happened next. `.None` when that is nothing until `until`, or when somebody pressed Ctrl-C.
+pub fn Follow.next(mut f: Follow, mut l: Link, until: Option<u64>) -> Option<Vec<News>> needs { phux.Io } fails { phux.line.Trouble } {
+    loop {
+        match try f.step(mut l, until) {
+            .Ok(news) => return news,
+            .Err(why) => {
+                if !why.is_lost() || !l.is_back() { fail why }
+                f.listens = false
+            },
+        }
+    }
+}
+
+/// The same with a server that stays.
+priv fn Follow.step(mut f: Follow, mut l: Link, until: Option<u64>) -> Option<Vec<News>> needs { phux.Io } fails { phux.line.Trouble } {
+    if !f.listens { return .Some(f.listen(mut l)?) }
+    loop {
+        let m = l.line.next(until)? ?? { return .None }
+        let .EventSent(e) = m else { continue }
+        let is_known = e.event.change is .Known(change) && !(change is .Missed)
+        if !is_known { f.listens = false; return .Some([]) }
+        if f.goes_to(e) is .Some(to) { f.sessions = [to]; f.listens = false }
+        return .Some([.Event(e)])
+    }
+}
+
+/// From now on `next` also ends with a signal that was held back.
+pub fn Link.stops_on(mut l: Link, signals: std.sys.SignalWatcher) needs { std.sys.Signals } {
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { l.line.stop = fd.raw_fd() }
+}
+
+/// Reaches the server that takes the place of the one that has just gone.
+pub fn Link.is_back(mut l: Link) -> bool needs { phux.Io } {
+    let (end, patience) = (l.line.until, l.line.patience)
+    let (until, pause) = l.patient(.None)
+    if end > 0 { until = std.num.min(until, end) }
+    while std.sys.Clock.now() < until {
+        if end > 0 { l.line.patience = patience; l.answers_by(until) }
+        match move (try l.dialed()) {
+            .Ok(line) => {
+                l.goes_on(line)
+                l.line.until = end
+                l.line.patience = patience
+                return true
+            },
+            .Err(no) => if !is_away(no) { return false },
+        }
+        if !l.pauses(pause) { return false }
+    }
+    false
+}
+
+/// The session that the one block goes on in, when that is what happened.
+priv fn Follow.goes_to(f: Follow, e: server.EventSent) -> Option<wire.SessionKey> {
+    let .Some(only) = f.only else { return .None }
+    let .Known(.BlockGone(gone)) = e.event.change else { return .None }
+    if gone.block != only.block { return .None }
+    moved_to(gone.left)
+}
+
+/// Where a block that left a session is now. Nothing when nobody here can see it.
+pub fn moved_to(left: Option<wire.Left>) -> Option<wire.SessionKey> {
+    let .Some(l) = left else { return .None }
+    if l.why is .Known(.Moved(m)) { m.to } else { .None }
+}
+
+priv fn Follow.listen(mut f: Follow, mut l: Link) -> Vec<News> needs { phux.Io } fails { phux.line.Trouble } {
+    let out: Vec<News> = [.Begin]
+    loop {
+        f.listens = true
+        let host = if f.only is .Some(b) { b.host } else { l.line.hello.host }
+        let id = l.number()
+        let on = if f.only is .Some(_) { [wire.SessionOn { host, session: s } for s in f.sessions] } else { [] }
+        l.send(client.Subscribe { request_id: id, to: wire.Subscription { host: false, every_session: f.only is .None, sessions: on, blocks: [] } })?
+        let later = f.read_all(mut l, mut out)?
+        let .Some(only) = f.only else { return ended(mut out, later) }
+        if out.any({ n => holds(n, only.block) }) { return ended(mut out, later) }
+        // It may have moved while nobody listened, and a server that was replaced since does not know from where.
+        let found = match try l.resolve("^${only.block.text()}") { .Ok(found) => found, .Err(.Refused(no)) if no.code is .NotFound => [], .Err(why) => fail why }
+        if found.is_empty() { return ended(mut out, later) }
+        f.sessions = [found[0].session]
+        out = [.Begin]
+    }
+}
+
+priv fn ended(mut out: Vec<News>, later: Vec<server.EventSent>) -> Vec<News> {
+    out.push(.Whole)
+    for e in later { out.push(.Event(e.clone())) }
+    out.clone()
+}
+
+priv fn holds(n: News, block: wire.BlockKey) -> bool { if n is .Read(s) { s.blocks.any({ b => b.block.key == block }) } else { false } }
+
+/// Reads the sessions. Returns what happened meanwhile and is in none of the answers.
+priv fn Follow.read_all(mut f: Follow, mut l: Link, mut out: Vec<News>) -> Vec<server.EventSent> needs { phux.Io } fails { phux.line.Trouble } {
+    if f.only is .None {
+        let host = l.read_host()?
+        f.sessions = [s.session.key for s in host.sessions if s.host == host.host]
+        out.push(.Listed(f.sessions.clone()))
+    }
+    let later: Vec<server.EventSent> = []
+    for key in f.sessions {
+        l.kept = .Some([])
+        let got = try l.read_session(key)
+        later.append_cloned(l.kept ?? [])
+        l.kept = .None
+        later = [e.clone() for e in later if e.session != .Some(key)]
+        match got {
+            .Ok(s) => out.push(.Read(s)),
+            .Err(.Refused(no)) if no.code is .NotFound => out.push(.Gone(key)),
+            .Err(why) => fail why,
+        }
+    }
+    later
+}

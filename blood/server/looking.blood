@@ -1,0 +1,123 @@
+/// Who has each terminal, and what a known program in it does: looked for now and then, and told as the block's status.
+namespace phuxd
+
+priv const LOOK_MS: u64 = 1_000_000
+/// Only so many files of a person's own are read, and only so large ones.
+priv const MOST_RULES: u64 = 64
+priv const LARGEST_RULES: u64 = 256 * 1024
+
+/// What tells programs apart: what comes with phux, and then what the person has in a folder.
+pub fn book_from(env: std.sys.EnvMap, mut notes: Vec<str>) -> agents.Book needs { std.sys.Fs } {
+    let book = agents.Book.new()
+    if env.get("PHUX_AGENT_DETECT") == Option.Some("0") { return book }
+    for text in shipped.manifests() { book.add(agents.Manifest.read(text) ?? { continue }) }
+    let dir = rules_dir(env) ?? { return book }
+    let names: Vec<str> = []
+    for one in std.sys.Fs.list(dir) ?? { return book } { if one.name.ends_with(".toml") { names.push(one.name.clone()) } }
+    names.sort()
+    names.truncate(MOST_RULES)
+    for name in names {
+        let path = "$dir/$name"
+        match try rules_at(path) {
+            .Ok(rules) => book.add(move rules),
+            .Err(no) => notes.push("the agent rules $path are left out: ${no.why}"),
+        }
+    }
+    book
+}
+
+priv fn rules_dir(env: std.sys.EnvMap) -> Option<str> {
+    if env.get("PHUX_AGENT_RULES_DIR") is .Some(dir) { if dir != "" { return .Some(dir) } }
+    if env.get("XDG_CONFIG_HOME") is .Some(dir) { if dir.starts_with("/") { return .Some("$dir/phux/agent-rules") } }
+    .Some("${env.get("HOME")?}/.config/phux/agent-rules")
+}
+
+priv fn rules_at(path: str) -> agents.Manifest needs { std.sys.Fs } fails { agents.Bad } {
+    let about = place.at_end(path) ?? { fail agents.Bad { why: "it can't be read" } }
+    if about.kind is .File && about.len <= LARGEST_RULES { } else { fail agents.Bad { why: "it is no file, or too large" } }
+    agents.Manifest.read(std.sys.Fs.read_text(path) ?? { fail agents.Bad { why: "it can't be read" } })?
+}
+
+/// How patient it is, which tests can change.
+pub fn pace_from(env: std.sys.EnvMap) -> agents.Pace {
+    let usual = agents.Pace {}
+    agents.Pace { again_ns: ms_from(env, "PHUX_AGENT_IDENTIFY_RECHECK_MS") ?? usual.again_ns, starts_ns: ms_from(env, "PHUX_AGENT_STARTUP_GRACE_MS") ?? usual.starts_ns }
+}
+
+priv fn ms_from(env: std.sys.EnvMap, name: str) -> Option<u64> { .Some((std.num.parse_u64(env.get(name)?) ?? { return .None }) * LOOK_MS) }
+
+/// Looks at each terminal where it is time.
+pub fn Shells.look(mut s: Shells) needs { Shelled } {
+    for i in 0..s.all.len() {
+        if s.all[i].is_over { continue }
+        if s.all[i].looks_at <= s.clock.ns { s.look_at(i) }
+        if s.all[i].leaves.until() is .Some(t) { if t <= s.clock.ns { s.look_at_leaves(i) } }
+    }
+}
+
+/// When the next look is due.
+pub fn Shells.looks_next(s: Shells) -> Option<u64> {
+    let next = s.lines_until()
+    if s.talks.until() is .Some(at) { next = .Some(std.num.min(next ?? at, at)) }
+    for one in s.all {
+        if one.is_over { continue }
+        let at = std.num.min(one.looks_at, one.leaves.until() ?? one.looks_at)
+        next = .Some(std.num.min(next ?? at, at))
+    }
+    next
+}
+
+priv fn Shells.look_at(mut s: Shells, i: u64) needs { Shelled } {
+    let (n, now) = (s.all[i].n, s.clock.ns)
+    let .Some((child, pgid)) = s.ts.processes(n) else { s.all[i].looks_at = now + 1000 * LOOK_MS; return }
+    s.finds_folder(i, child)
+    s.all[i].seat.looks_who_waits(now)
+    let read: Option<Option<agents.Group>> = .None
+    if s.all[i].seat.finder.wants_group(pgid, now) {
+        let group: Option<agents.Group> = if pgid is .Some(front) { group_in_front(child, front) } else { .None }
+        if group is .Some(g) { s.all[i].seat.is_there(s.reading(i, agents.occupant_of(g, child, s.book.kind_in(g.argv)))) }
+        read = .Some(group)
+    } else { s.hear_modes(i) }
+    let shows: Option<agents.Shows> = .None
+    if !s.all[i].seat.says_itself() && s.all[i].seat.finder.wants_screen(s.all[i].is_new) {
+        if s.ts.about(n) is .Some(about) { if s.ts.state(n, 0, false) is .Some(all) {
+            s.all[i].is_new = false
+            shows = .Some(agents.Shows { title: about.title, progress: about.progress, lines: all.screen.lines })
+        } }
+    }
+    let news = s.all[i].seat.finder.look(s.book, read, shows, now)
+    let had = s.all[i].seat.agent()
+    s.all[i].seat.hears(s.book, news)
+    let now_there = s.all[i].seat.agent()
+    if now_there is .Some(_) && now_there != had { s.ts.begins_here(n) }
+    s.all[i].looks_at = now + s.all[i].seat.finder.every()
+    s.tells(i)
+}
+
+/// With how it reads what is typed.
+priv fn Shells.reading(s: Shells, i: u64, o: agents.Occupant) -> agents.Occupant needs { Shelled } {
+    let .Some(how) = s.ts.reads(s.all[i].n) else { return o.clone() }
+    agents.Occupant { password: how.password, line_mode: how.lines, ..o.clone() }
+}
+
+/// A prompt for a password is known as soon as it is written, before the first key of it.
+pub fn Shells.hear_modes(mut s: Shells, i: u64) needs { Shelled } {
+    if s.all[i].seat.occupant() is .Some(there) { s.all[i].seat.is_there(s.reading(i, there)) }
+}
+
+/// Who has the terminal at this moment: a program that is surely known, and which that is.
+pub fn Shells.in_front(s: Shells, i: u64) -> (Option<str>, Option<agents.Front>) needs { Shelled } {
+    let none: (Option<str>, Option<agents.Front>) = (.None, .None)
+    let .Some((child, pgid)) = s.ts.processes(s.all[i].n) else { return none }
+    let .Some(front) = pgid else { return none }
+    let .Some(g) = group_in_front(child, front) else { return none }
+    let .Some(started) = g.started else { return none }
+    let reads_keys = if s.ts.reads(s.all[i].n) is .Some(how) { !how.lines } else { false }
+    (s.book.surely_in(g.argv), .Some(agents.Front { pgid: front, started, reads_keys }))
+}
+
+/// The same, if that is a known agent.
+pub fn Shells.agent_in_front(s: Shells, i: u64) -> Option<agents.Front> needs { Shelled } {
+    let (kind, front) = s.in_front(i)
+    if kind is .Some(_) { front } else { .None }
+}

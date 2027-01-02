@@ -1,0 +1,137 @@
+/// A session and the host, whole, as one viewer sees them now.
+namespace edge
+
+/// None if it is not there for this viewer.
+pub fn Live.session_view(l: Live, m: state.Model, instance: wire.InstanceId, key: wire.SessionKey, v: Viewer) -> Option<wire.SessionView> {
+    let .Some(session) = v.session(m, key) else { return .None }
+    let tabs: Vec<wire.Tab> = []
+    for tab in session.tabs { if v.tab(m, tab, key) is .Some(row) { tabs.push(row) } }
+    let blocks: Vec<wire.BlockView> = []
+    m.blocks.for_each { at, row => if row.session == key { if v.block(m, at, key) is .Some(block) { blocks.push(l.block_view(m, block, v)) } } }
+    .Some(wire.SessionView {
+        host: m.host, server: instance, r#view: session.r#view, live: l.count_of(key), session: session.clone(), tabs, blocks,
+        closes: v.closes(m, key), left: [left(d, v) for d in l.left_for(key, v)],
+    })
+}
+
+pub fn Live.block_view(l: Live, m: state.Model, block: wire.Block, v: Viewer) -> wire.BlockView {
+    let .Some(now) = l.blocks.get_view(block.key) else { return wire.BlockView { block: block.clone(), asks: [] } }
+    wire.BlockView {
+        block: block.clone(), down: now.down.clone(), status: now.status.clone(), size: now.size.clone(),
+        lease: if now.lease is .Some(lease) { .Some(v.lease(m, lease)) } else { .None },
+        asks: now.asks.clone(), unseen: if v.is_person { now.unseen.clone() } else { .None }, finished: now.finished,
+    }
+}
+
+pub fn Live.host_view(l: Live, m: state.Model, instance: wire.InstanceId, name: str, v: Viewer) -> wire.HostView {
+    let sessions: Vec<wire.SessionLine> = []
+    for key in m.sessions.keys_cloned() { if l.line(m, key, v) is .Some(line) { sessions.push(line) } }
+    let all = wire.HostView {
+        host: m.host, server: instance, name: name.clone(), intake: m.intake, live: l.count, sessions, hosts: [], clients: [], owed: [], stops: [],
+    }
+    if v.sees_all() {
+        l.links.for_each { _k, line => all.hosts.push(line.clone()) }
+        l.clients.for_each { _k, line => all.clients.push(line.clone()) }
+        m.owed.for_each { _k, row => all.owed.push(row.clone()) }
+        m.stops.for_each { _k, row => all.stops.push(row.clone()) }
+    }
+    all
+}
+
+priv fn is_counted(block: wire.Block) -> bool { block.notices != .Known(.Off) }
+
+/// A session in the list of the host.
+pub fn Live.line(l: Live, m: state.Model, key: wire.SessionKey, v: Viewer) -> Option<wire.SessionLine> {
+    let .Some(session) = v.session(m, key) else { return .None }
+    let blocks: u32 = 0
+    let (needs_you, unseen) = (std.BTreeSet.new<wire.BlockKey>(), std.BTreeSet.new<wire.BlockKey>())
+    m.blocks.for_each { at, block =>
+        if block.session == key && v.sees_row(block) {
+            blocks += 1
+            if l.blocks.get_view(at) is .Some(now) {
+                let whole = whole_of(m, at)
+                if !v.knows(m, whole) { whole = at }
+                let counts = if m.blocks.get_view(whole) is .Some(row) { is_counted(row) } else { false }
+                if counts && now.waits() { let _ = needs_you.insert(whole) }
+                if counts && v.is_person && now.calls() { let _ = unseen.insert(whole) }
+            }
+        }
+    }
+    .Some(wire.SessionLine { host: m.host, session: session.clone(), blocks, needs_you: needs_you.len().to_u32(), unseen: unseen.len().to_u32() })
+}
+
+/// Which session comes first to somebody who names none.
+@derive(Eq, Ord, Copy)
+priv struct Rank { is_intake: bool, ago: u64, is_hidden: bool, created: u64, key: wire.SessionKey }
+
+/// The session that a name means, or without one the session to begin with: the one looked at last, and not the intake
+/// if there is another.
+pub fn Live.meant(l: Live, m: state.Model, name: str, v: Viewer, shown: std.BTreeMap<wire.SessionKey, wire.Stamp>) -> Option<wire.SessionKey> {
+    let all: Vec<Rank> = []
+    let found: Option<wire.SessionKey> = .None
+    for key in m.sessions.keys_cloned() {
+        let .Some(one) = v.session(m, key) else { continue }
+        if !name.is_empty() { if one.name == name && found is .None { found = .Some(key) }; continue }
+        if one.tabs.is_empty() { continue }
+        let last = if shown.get_cloned(key) is .Some(at) { at.n } else { 0 }
+        let is_shown = false
+        if v.sees_all() { l.clients.for_each { _k, line => if line.session == Option.Some(key) { is_shown = true } } }
+        all.push(Rank { is_intake: key == m.intake, ago: std.u64.MAX - last, is_hidden: !is_shown, created: one.created.n, key })
+    }
+    all.sort()
+    if all.is_empty() { found } else { .Some(all[0].key) }
+}
+
+/// Blocks that wait for somebody, as a badge counts them, and blocks that are at work.
+pub fn Live.waiting(l: Live, m: state.Model) -> u64 { l.wholes(m, { n => n.waits() }, { b => b.notices != .Known(.UnreadOnly) && b.notices != .Known(.Off) }) }
+pub fn Live.working(l: Live, m: state.Model) -> u64 { l.wholes(m, { n => n.works() }, { b => is_counted(b) }) }
+
+/// Blocks that work, whoever wants to hear of them: a silent one keeps the computer awake too.
+pub fn Live.at_work(l: Live) -> u64 {
+    let all: u64 = 0
+    l.blocks.for_each { _, now => if now.works() { all += 1 } }
+    all
+}
+
+pub fn Live.wholes(l: Live, m: state.Model, is_so: Now -> bool, may: wire.Block -> bool) -> u64 {
+    let all = std.BTreeSet.new<wire.BlockKey>()
+    l.blocks.for_each { key, now =>
+        if m.blocks.contains(key) && is_so(now) {
+            let whole = whole_of(m, key)
+            if m.blocks.get_view(whole) is .Some(block) { if may(block) { let _ = all.insert(whole) } }
+        }
+    }
+    all.len()
+}
+
+/// A computer that is linked here is called so, and can be reached or not.
+pub fn Live.link(mut l: Live, line: wire.HostLine) -> News {
+    if l.links.get_cloned(line.host) == Option.Some(line.clone()) { return News.none() }
+    l.links.insert(line.host, line.clone())
+    l.own(.Host(line.clone()))
+}
+
+pub fn Live.link_gone(mut l: Live, host: wire.HostKey) -> News {
+    if l.links.remove(host) is .None { return News.none() }
+    l.own(.HostGone(wire.ChangeHostGone { host }))
+}
+
+pub fn Live.client(mut l: Live, line: wire.ClientLine) -> News {
+    if l.clients.get_cloned(line.client.id) == Option.Some(line.clone()) { return News.none() }
+    l.clients.insert(line.client.id, line.clone())
+    l.own(.Client(line.clone()))
+}
+
+/// What blocks say that they do, and who is here.
+pub fn Live.so_far(l: Live) -> Vec<wire.Change> {
+    let out: Vec<wire.Change> = []
+    l.blocks.for_each { block, now => if now.status is .Some(status) { out.push(.Status(wire.ChangeStatus { block, status: status.clone() })) } }
+    l.clients.for_each { _, line => out.push(.Client(line.clone())) }
+    out
+}
+
+pub fn Live.client_gone(mut l: Live, client: u32) -> News {
+    let _ = l.shown.remove(client)
+    if l.clients.remove(client) is .None { return News.none() }
+    l.own(.ClientGone(wire.ChangeClientGone { client }))
+}

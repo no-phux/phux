@@ -1,14 +1,13 @@
 ---
 group: customize
 order: 0.6
-nav: Phux Blood
+nav: Desktop app
 ---
 
-# Phux Blood, the new desktop app
+# The desktop app
 
-A new desktop app for phux, for Linux and for a Mac. It is written in Blood, and
-comes with every release. It shows the same sessions as the `phux` command
-and as the older desktop app, Phux, and you can have both.
+Phux, the app, is for Linux and for a Mac. It comes with every release and shows
+the same sessions as the `phux` command.
 
 ## Install
 
@@ -16,7 +15,18 @@ and as the older desktop app, Phux, and you can have both.
 curl -fsSL https://phux.sh/install | sh -s -- --app
 ```
 
-The same command does it when you have phux already. Open **Phux Blood** from your applications.
+The same command does it when you have phux already. Open **Phux** from your applications.
+
+On a Mac you can have it from Homebrew too. It brings `phux` along, and `brew upgrade` brings
+the newest of both:
+
+```sh
+brew install --cask no-phux/tap/phux
+```
+
+The app was called Phux Blood up to 2.1.0, and the next `phux update` gives it its name. The desktop app before it
+does not work with phux 2.0. It is put aside, and nothing of it is deleted:
+[what happens to it](./install-options.md#desktop-app).
 
 | | Needs |
 | --- | --- |
@@ -34,7 +44,7 @@ If an update is available, choose **Install** and then **Restart to Finish Updat
 Your sessions keep running. Checking manually leaves the daily check setting alone.
 Choose **Update channel** in General or the Software Update dialog to review a switch.
 **Switch and Install** brings phux and the app of that channel, and saves it for future updates.
-**Blood** and **Next** have the newest before a release does.
+**Next** has the newest before a release does.
 From a terminal, `phux update` brings the next version of both. Then quit the app and open it again.
 [Install options](./install-options.md) says where the files are and how to remove them.
 
@@ -131,7 +141,7 @@ previous section. To open a selector on its own, use **Find** and search for **C
 
 On Mac, `Terminal › Input › Hold a letter` defaults to **Repeat**. Choose **Accent menu**
 if you prefer holding a letter to pick an accented character. Quit with **Cmd+Q**
-and reopen Phux Blood after changing this setting. It affects only Phux Blood.
+and reopen Phux after changing this setting. It affects only Phux.
 macOS Keyboard settings control the repeat delay and speed.
 
 Use **−** and **+** or Left and Right to adjust text size, padding, scrollback, and motion smoothing.
@@ -160,13 +170,13 @@ key in **Settings › General › Quick terminal**: Ctrl+` at first, or write an
 quick-key = "ctrl-alt-t"
 ```
 
-The key you had in the other app is taken over. Phux Blood has to be running, so
+The key you had in the older app is taken over. Phux has to be running, so
 with this key it goes on, unseen, when you close it. Start it again to see it, or
 use **Quit** to end it.
 
 On Wayland no program can take such a key. Have your desktop run
 `phux-blood --quick` on a key of your choice instead. The same key closes the
-terminal again. Phux Blood has to be open for it.
+terminal again. Phux has to be open for it.
 
 - **GNOME:** Settings, **Keyboard**, **View and Customise Shortcuts**, **Custom
   Shortcuts**, **Add Shortcut**. Write `phux-blood --quick` as the command. If
@@ -194,8 +204,8 @@ The app loads your [Lua file](./lua.md), and again each time it is saved:
 
 - Under X11 the app does not open without a Vulkan driver. Wayland does without.
 - On Linux, no icon in the bar and no start at login.
-- `phux://` links go on opening the app that had them, until you choose **Open phux
-  Links with Phux Blood** in Find.
+- When another app has the `phux://` links, they go on opening it until you choose
+  **Open phux Links with Phux** in Find.
 - On a Mac the app is young: it is tested there by machines, and by few people.
 
 Something is wrong or missing? `phux doctor`, then

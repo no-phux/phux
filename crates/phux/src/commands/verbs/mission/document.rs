@@ -51,7 +51,7 @@ fn person(name: &str, principal: &Open<PrincipalId>) -> String {
 fn state(state: State) -> String {
     let word = state.word().replace('_', " ");
     let means = match state {
-        State::Open | State::Idle | State::Dropped => "quiet",
+        State::Open | State::Idle | State::Closing | State::Dropped => "quiet",
         State::Taken | State::Starting | State::Running | State::Working => "busy",
         State::AsksYou | State::SaysDone => "warn",
         State::Stopped | State::Away => "bad",
@@ -74,7 +74,7 @@ fn buttons(state: State, task: u32, agents: bool) -> String {
             .chain([take()])
             .collect::<Vec<_>>()
             .join(" "),
-        State::Stopped => start.unwrap_or_else(take),
+        State::Stopped | State::Closing => start.unwrap_or_else(take),
         State::Taken | State::Running | State::Idle | State::SaysDone => button("Done", DONE, task),
         State::Done | State::Dropped => button("Reopen", REOPEN, task),
         State::Starting | State::Working | State::AsksYou | State::Away => String::new(),

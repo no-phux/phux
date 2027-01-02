@@ -1,0 +1,69 @@
+/// Who comes from outside while the doors are still shut, with the loop itself.
+namespace phuxd
+
+/// A loop that has just started, with an edge and nobody connected. Its doors are shut until the host is back.
+priv fn starting(move outside: Outside, dir: str) -> Loop needs { Io } fails { std.sys.IoError, std.os.Errno } {
+    let notes: Vec<str> = []
+    let env = std.sys.Env.snapshot()
+    let phux = std.os.unix_listen_with_mode(std.path.join(dir, "s"), 1, 0o600) catch { why => { outside.close(); fail why } }
+    let poll = std.sys.Poll.open() catch { why => { outside.close(); std.os.close_quiet(move phux); fail why } }
+    let shells = Shells.new(Whose.Maker(0).token().raw, terminal.Settings { env: env.clone(), shell: "/bin/sh" }, agents.Now { at: wire.Stamp { n: 0 }, ns: 0 }, book_from(env, mut notes))
+    Loop { poll, doors: Doors { phux, aloud: .None }, conns: [], next: 1, shut_until: .Some(NEVER), alone_since: .None, ends: .None, shells, sessions: Sessions.new(1 << 20), outside, logs: Logs.new([]), upgrade: .None, lock: -1, inhibitor: Inhibitor {}, socket: "", shares: Shares.new(""), ports: Ports.new(), keys: Keys.open("", false, mut notes) }
+}
+
+test "who comes from outside before the doors are open is heard once they are, unless its record is gone by then" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
+        let b = new_bench()?
+        b.says_paired(.Some([]))
+        let block = b.block(b.ours)?
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let Pairs { o, words, hands } = pairs(mut b.h)?
+        defer { std.os.close_quiet(move words); std.os.close_quiet(move hands) }
+        let l = starting(move o, dir.path())?
+        defer { l.close() }
+        b.h.review_for_itself(block)
+        let first = come(words, hands, 1)?
+        defer std.os.close_quiet(move first)
+        let second = come(words, hands, 2)?
+        defer std.os.close_quiet(move second)
+        // It is long after they came, and nobody was heard or hung up on.
+        for now in [1u64, HELLO_NS, 3 * HELLO_NS] {
+            l.edges(mut b.h, now)
+            l.settle(mut b.h, now)?
+            assert l.conns.len() == 2 && !l.conns[0].is_watched && l.conns[0].rx.is_empty() && l.shut_until == Option.Some(NEVER)
+            assert conns_until(l.conns, b.h, now) == Option.Some(now + HELLO_NS)
+        }
+        let _ = std.os.send(words, std.bytes.of_str("{\"gone\":1,\"why\":\"revoked\"}\n"))?
+        // It is known who is paired, and then what the block runs.
+        for one in b.h.take_jobs() { b.h.stored(one.number, .Payload(.Some(with_rest()))) }
+        b.h.everybody_is(std.mem.take(mut b.h.edge.asks)[0].0, WhoIsPaired { all: .Some(Everybody {}) })
+        assert !b.h.is_back()
+        b.h.calls.all.clear()
+        let (now, before) = (3 * HELLO_NS + 1, b.h.clients.len())
+        l.edges(mut b.h, now)
+        l.settle(mut b.h, now)?
+        l.settle(mut b.h, now)?
+        assert l.shut_until is .None && l.conns.len() == 1 && l.conns[0].is_watched && !l.conns[0].is_late(now + HELLO_NS - 1)
+        l.conns[0].read(now)
+        l.conns[0].hear(mut b.h, now)
+        assert b.h.clients.len() == before + 1
+        // The other one is hung up on, with its hello unread.
+        let last = std.bytes.Bytes.new()
+        assert match try last.read_from_fd_upto(first, 64) { .Ok(n) => n == 0, .Err(why) => why.code == std.os.ECONNRESET }
+    }
+}
+
+/// A device that said hello at once, and the edge hands it over.
+priv fn come(words: std.os.Fd, hands: std.os.Fd, number: u64) -> std.os.Fd needs { terminal.Tty } fails { std.os.Errno, wire.Fault } {
+    let said = hello("phone", 2)?
+    let (mine, its) = std.os.unix_pair_nonblocking()?
+    let sent = try {
+        std.os.close_quiet(terminal.send_hand(hands, its, number)?)
+        let _ = std.os.send(mine, said.view_of())?
+        let _ = std.os.send(words, std.bytes.of_str("${comes(number, number, who())}\n"))?
+    }
+    std.os.close_quiet(move its)
+    if sent is .Err(why) { std.os.close_quiet(move mine); fail why }
+    mine
+}

@@ -7,6 +7,8 @@ use crate::line::Computer;
 use crate::server::until;
 
 mod devices;
+#[cfg(target_os = "linux")]
+mod rests;
 
 /// A chat in a session of its own, and what it is called: `@N`.
 fn made(host: &Host, name: &str) -> Tested<String> {
@@ -143,6 +145,32 @@ fn a_guest_has_the_chat_and_nothing_else() -> Tested {
     Ok(())
 }
 
+/// The link names the computer, which gets another name when one has that.
+#[test]
+fn a_guest_comes_in_with_the_link() -> Tested {
+    let host = Host::new()?;
+    let chat = made(&host, "talk")?;
+    let ana = Computer::new()?;
+    for (who, name) in [("Ana", "the-talk"), ("Bo", "the-talk-2")] {
+        let pair = host.asks_for_a_link(&["chat", "invite", "talk", who, "--json"]);
+        let link = host.link(&pair)?.replace("?url=", "?name=the%20talk&url=");
+        // There is no terminal to show it in.
+        let join = ana.phux(&["chat", "join", &link])?;
+        assert_ne!(join.code, Some(0), "{join:?}");
+        let there = format!("{name}/{chat}");
+        ana.does(&["chat", "send", &there, "-m", "I am in"])?;
+        let read = said(&host.here, "talk", 0)?;
+        let last = read.last().ok_or("nothing was said")?;
+        assert_eq!(
+            (&*last.1, &*last.2),
+            (&*format!("{who} (guest)"), "I am in")
+        );
+    }
+    let taken = ana.phux(&["chat", "join", "phux://connect?url=x", "--as", "the-talk"])?;
+    assert_ne!(taken.code, Some(0));
+    Ok(())
+}
+
 /// An agent gets what the others say, once, and answers by mail.
 #[test]
 fn an_agent_is_in_it_by_mail() -> Tested {
@@ -233,5 +261,24 @@ fn a_letter_to_two_chats_is_said_in_both() -> Tested {
         let texts: Vec<_> = said.iter().map(|(_, _, text)| &**text).collect();
         assert_eq!(texts, ["merged"], "{chat}");
     }
+    Ok(())
+}
+
+/// As a chat sends it that was told of by mail: both have it, and neither says
+/// it. Only phux in Blood has `--letter-only`.
+#[test]
+fn a_letter_only_is_stored_and_said_in_no_chat() -> Tested {
+    if std::env::var_os("PHUX_TEST_NO_RUST").is_none() {
+        return Ok(());
+    }
+    let host = Host::new()?;
+    let chat = made(&host, "letters")?;
+    let to = [&*chat, "@77", "-t", "chat", "-m", "merged"];
+    let only = [&["mail", "send", "--letter-only"][..], &to[..]].concat();
+    host.here.does(&only)?;
+    assert!(said(&host.here, &chat, 0)?.is_empty());
+    let read = ["mail", "read", "--as", "@77", "--json"];
+    let read = host.here.phux(&read)?;
+    assert!(read.out.contains("merged"), "{read:?}");
     Ok(())
 }

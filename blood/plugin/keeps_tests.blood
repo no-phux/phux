@@ -1,0 +1,13 @@
+namespace plugin
+
+test "a plugin says what it keeps with a session, also while it is off" {
+    provide { std.sys.SystemFs, Carried } {
+        let text = "id = \"a\"\nname = \"Board\"\nversion = \"1\"\nmin_phux_version = \"0.1\"\n"
+        let at = Place { shown: "/a/$FILE", real: "/a/$FILE" }
+        let m = read("${text}[[keeps]]\nkey = \" board \"\ntitle = \"a board\"\nline = \"board.line\"\n", at, "2.0.1")?
+        let all = keepers([Configured { at: "/a/$FILE", enabled: false, manifest: .Ok(m) }], "2.0.1")
+        assert all.len() == 1 && all[0].plugin == "Board" && all[0].keep.key == "board" && all[0].keep.line == .Some("board.line")
+        let one = "[[keeps]]\nkey = \"b\"\ntitle = \"t\"\n"
+        for wrong in ["[[keeps]]\nkey = \" \"\ntitle = \"t\"\n", "[[keeps]]\nkey = \"b\"\ntitle = \"\"\n", "$one$one"] { assert (try read("$text$wrong", at, "2.0.1")) is .Err(_) }
+    }
+}

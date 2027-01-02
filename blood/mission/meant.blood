@@ -1,0 +1,75 @@
+/// Which mission and which task is meant when nobody names it.
+namespace mission
+
+/// By its name, its key or a pane in it.
+pub fn World.session(w: World, name: str) -> (str, str) fails { No } {
+    let whole = "${w.prefix}$name"
+    let of = name.clone()
+    for b in w.blocks { if text(b, "at") == .Some(whole.clone()) { of = "^${text(b, "session") ?? ""}" } }
+    for (key, one) in w.sessions { if one == of || of == "^$key" { return (key.clone(), one.clone()) } }
+    fail no("no_such_target", "there is no session ${quoted(whole)}", "`phux ls` lists the sessions", 1)
+}
+
+/// All missions that this one may read.
+pub fn Phux.missions(p: Phux, w: World) -> Vec<Mission> needs { Io } fails { No } {
+    let out: Vec<Mission> = []
+    for (key, name) in w.sessions {
+        match try p.mission_at(key, name) {
+            .Ok(found) => if found is .Some(m) { out.push(m.clone()) },
+            // One may see that a session is there and no more. Or it has just gone.
+            .Err(why) => if why.code != "permission_denied" && why.code != "no_such_target" { fail why },
+        }
+    }
+    out
+}
+
+/// Of the named session, else of the one that this is typed in, else the one whose task this block does, else the only one.
+pub fn Phux.meant(p: Phux, w: World, named: Option<str>) -> Mission needs { Io } fails { No } {
+    if named is .Some(typed) {
+        let (key, name) = w.session(typed)?
+        return p.mission_at(key, name)? ?? { fail no("mission_not_found", "the session ${quoted(name)} has no mission", "`phux mission new GOAL -s SESSION` gives it one") }
+    }
+    let all = p.missions(w)?
+    if text(w.me.block, "id") is .Some(own) {
+        for m in all { if text(w.me.block, "session") == .Some(m.at.clone()) { return m.clone() } }
+        for m in all { if m.tasks.any({ one => one.1.is_open() && one.1.block() == .Some(own.clone()) }) { return m.clone() } }
+    }
+    if all.len() == 1 { return all[0].clone() }
+    if all.is_empty() { fail no("mission_not_found", "there is no mission yet", "`phux mission new GOAL` gives a session a goal") }
+    fail no("ambiguous_target", "there are several missions: ${std.text.join([quoted(m.session) for m in all], ", ")}", "say which with `-s SESSION`", 2)
+}
+
+/// The one with this number, else the one that this block does.
+pub fn World.task(w: World, m: Mission, n: Option<u64>) -> u64 fails { No } {
+    if n is .Some(one) { let _ = m.task(one)?; return one }
+    let .Some(own) = text(w.me.block, "id") else {
+        fail no("ambiguous_target", "this is typed in no pane, so say which task you mean", "`phux mission` lists them; `show N` or `-t N` names one", 2)
+    }
+    let mine = [one.0 for one in m.tasks if one.1.is_open() && one.1.block() == .Some(own.clone())]
+    match mine.len() {
+        1 => mine[0],
+        0 => fail no("ambiguous_target", "no open task is done by this pane, so say which you mean", "`show N` or `-t N` names one; `phux mission take N` gives it to this pane", 2),
+        _ => fail no("ambiguous_target", "this pane does the tasks ${mine[0]} and ${mine[1]}, and maybe more", "`show N` or `-t N` names one", 2),
+    }
+}
+
+/// The session that gets a goal: the named one, else the one that this is typed in, else the only one, if it is free.
+pub fn Phux.for_goal(p: Phux, w: World, named: Option<str>, goal: str) -> (str, str) needs { Io } fails { No } {
+    if named is .Some(name) { return w.session(name)? }
+    if text(w.me.block, "session") is .Some(own) { return w.session("^$own")? }
+    // The intake is there before anyone made a session.
+    let made = [(key.clone(), name.clone()) for (key, name) in w.sessions if name != "intake"]
+    if made.is_empty() { fail no("ambiguous_target", "there is no session to give a goal to", "`phux new NAME` makes one", 2) }
+    if made.len() > 1 { fail no("ambiguous_target", "there are several sessions: ${std.text.join([quoted(one.1) for one in made], ", ")}", "say which one gets the goal with `-s SESSION`", 2) }
+    let (key, name) = made[0].clone()
+    // Nobody named it, so what runs there is not to change.
+    if p.mission_at(key, name)? is .Some(m) {
+        // One that can't be read may be open.
+        let open = m.open() + m.unread.len()
+        if open > 0 || m.goal != goal {
+            fail no("ambiguous_target", "the session ${quoted(name)} has the mission ${quoted(m.goal)} already, with $open open ${if open == 1 { "task" } else { "tasks" }}",
+                "`phux mission new GOAL -s ${command_line([name])}` changes its goal and keeps the tasks", 2)
+        }
+    }
+    (key, name)
+}

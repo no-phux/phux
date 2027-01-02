@@ -1,0 +1,54 @@
+/// Which build this program is. Packaging writes it into the finished program, so that another commit with the same code
+/// is the same program under another name: tools/src/release/build-name.ts. A build that nobody named is a stable one.
+namespace phux.update
+
+priv const MARK: [u8; 32] = b"phux says which build it is here"
+/// For the channel, the commit and the 512 before it, a line each.
+priv const ROOM: u64 = 24 * 1024
+
+/// The mark, then the lines, then zeros.
+priv const WRITTEN: [u8; 24608] = unnamed()
+
+priv fn unnamed() -> [u8; 24608] {
+    let place: [u8; 24608] = [0; 24608]
+    for i in 0..32 { place[i] = MARK[i] }
+    place
+}
+
+@derive(Eq, Show)
+pub struct Name { pub channel: str = "", pub sha: str = "", pub ancestors: Vec<str> = [] }
+
+/// What was written into this program.
+pub fn own_name() -> Name {
+    let out: Vec<u8> = []
+    // It changes after the build, so the compiler must not know what is there.
+    let at = std.u64.black_box(32)
+    while at < 32 + ROOM && WRITTEN[at] != 0 { out.push(WRITTEN[at]); at = std.u64.black_box(at + 1) }
+    name_in(std.text.from_utf8(out) ?? "")
+}
+
+pub fn name_in(text: str) -> Name {
+    let lines = std.text.lines(text)
+    if lines.len() < 2 { return Name {} }
+    Name { channel: lines[0].clone(), sha: lines[1].clone(), ancestors: lines.slice(2, lines.len()) }
+}
+
+/// The channel that this program was published on.
+pub fn built_for() -> Channel { channel_named(own_name().channel) ?? .Stable }
+
+pub fn current_version() -> Version fails { phux.Refusal } {
+    version_of(phux.VERSION) ?? { fail refusal(.Install, "this build's version (`${phux.VERSION}`) is not a release version") }
+}
+
+pub fn own_build() -> Build fails { phux.Refusal } {
+    let (version, name) = (current_version()?, own_name())
+    if name.sha.is_empty() { .Numbered(version) } else { built_for().build(version, name.sha) }
+}
+
+/// The version with the build, as a server says it.
+pub fn own_label() -> str {
+    let .Some(version) = version_of(phux.VERSION) else { return phux.VERSION }
+    let name = own_name()
+    if name.sha.is_empty() { return phux.VERSION }
+    Build.Commit { of: built_for(), sha: name.sha }.label(version)
+}

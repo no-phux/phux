@@ -1,0 +1,223 @@
+/// SQLite, behind a few functions. Nothing outside this file knows that it is the C library.
+namespace store
+
+@repr(transparent) @derive(Copy)
+priv struct Handle { priv raw: u64 }
+@repr(transparent) @derive(Copy)
+priv struct Stmt { priv raw: u64 }
+
+/// A connection is used by one thread at a time.
+pub shareable extern service Sqlite {
+    fn open(path: std.ffi.CStr, mut db: u64, flags: i32, vfs: u64) -> i32 = "sqlite3_open_v2";
+    fn close(db: Handle) -> i32 = "sqlite3_close_v2";
+    fn busy_timeout(db: Handle, ms: i32) -> i32 = "sqlite3_busy_timeout";
+    fn db_config(db: Handle, what: i32, ...on: i32, out: u64) -> i32 = "sqlite3_db_config";
+    fn code(db: Handle) -> i32 = "sqlite3_extended_errcode";
+    fn message(db: Handle) -> Option<std.ffi.CStr> = "sqlite3_errmsg";
+    fn changes(db: Handle) -> i32 = "sqlite3_changes";
+    fn exec(db: Handle, sql: std.ffi.CStr, callback: u64, arg: u64, error: u64) -> i32 = "sqlite3_exec";
+    fn prepare(db: Handle, @ptr sql: [u8], len: i32, mut st: u64, tail: u64) -> i32 = "sqlite3_prepare_v2";
+    fn bind_null(st: Stmt, at: i32) -> i32 = "sqlite3_bind_null";
+    fn bind_int(st: Stmt, at: i32, v: i64) -> i32 = "sqlite3_bind_int64";
+    fn bind_real(st: Stmt, at: i32, v: f64) -> i32 = "sqlite3_bind_double";
+    fn bind_text(st: Stmt, at: i32, @ptr v: [u8], len: i32, free: i64) -> i32 = "sqlite3_bind_text";
+    fn bind_blob(st: Stmt, at: i32, @ptr v: [u8], len: i32, free: i64) -> i32 = "sqlite3_bind_blob";
+    fn step(st: Stmt) -> i32 = "sqlite3_step";
+    fn columns(st: Stmt) -> i32 = "sqlite3_column_count";
+    fn kind(st: Stmt, at: i32) -> i32 = "sqlite3_column_type";
+    fn int(st: Stmt, at: i32) -> i64 = "sqlite3_column_int64";
+    fn real(st: Stmt, at: i32) -> f64 = "sqlite3_column_double";
+    fn blob(st: Stmt, at: i32) -> Option<std.ffi.Ptr<u8>> = "sqlite3_column_blob";
+    fn bytes(st: Stmt, at: i32) -> i32 = "sqlite3_column_bytes";
+    fn finalize(st: Stmt) -> i32 = "sqlite3_finalize";
+    fn copy(@ptr mut to: [u8], from: std.ffi.Ptr<u8>, len: std.ffi.CSize) -> u64 = "memcpy";
+    fn copy_said(@ptr mut to: [u8], from: std.ffi.CStr, len: std.ffi.CSize) -> u64 = "memcpy";
+}
+
+priv const ROW: i32 = 100
+priv const DONE: i32 = 101
+/// SQLite makes a copy of what it is given.
+priv const COPY: i64 = -1
+priv const OPEN_READONLY: i32 = 0x1
+priv const OPEN_READWRITE: i32 = 0x2
+priv const OPEN_NOMUTEX: i32 = 0x8000
+priv const NO_CHECKPOINT_ON_CLOSE: i32 = 1006
+
+/// The first byte of a code says what kind it is.
+pub const SQLITE_BUSY: i32 = 5
+pub const SQLITE_LOCKED: i32 = 6
+pub const SQLITE_IOERR: i32 = 10
+pub const SQLITE_CORRUPT: i32 = 11
+pub const SQLITE_FULL: i32 = 13
+pub const SQLITE_CANTOPEN: i32 = 14
+pub const SQLITE_CONSTRAINT: i32 = 19
+pub const SQLITE_NOTADB: i32 = 26
+pub const SQLITE_IOERR_SHMOPEN: i32 = 4618
+pub const SQLITE_IOERR_SHMSIZE: i32 = 4874
+
+/// What SQLite says went wrong.
+@derive(Eq, Show)
+pub struct Fault { pub code: i32, pub text: str }
+
+pub fn Fault.kind(f: Fault) -> i32 { f.code & 0xFF }
+
+/// One value of a row.
+@derive(Eq)
+pub enum Value { Null, Integer(i64), Real(f64), Text(str), Blob(Vec<u8>) }
+
+/// Close it once. Nothing may use it then.
+@derive(Copy)
+pub struct Conn { priv db: Handle }
+
+@derive(Copy)
+pub enum Access { ReadOnly, ReadWrite }
+
+priv fn Handle.fault(db: Handle) -> Fault needs { Sqlite } {
+    let text = if Sqlite.message(db) is .Some(said) { said.to_str() ?? lossy(said) } else { "?" }
+    Fault { code: Sqlite.code(db), text }
+}
+
+/// It may name a thing in a damaged file.
+priv fn lossy(said: std.ffi.CStr) -> str needs { Sqlite } {
+    let all = Vec.zeroed_u8(said.len())
+    let _ = Sqlite.copy_said(mut all, said, std.ffi.CSize.from_u64(said.len()))
+    std.text.from_utf8_lossy(all)
+}
+
+/// The file must be there.
+pub fn Conn.open(path: str, access: Access) -> Conn needs { Sqlite } fails { Error } {
+    let raw: u64 = 0
+    let how = if access is .ReadOnly { OPEN_READONLY } else { OPEN_READWRITE }
+    let code: i32 = provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(path) ?? { fail .Sqlite(Fault { code: SQLITE_CANTOPEN, text: "the path holds a zero byte" }) }
+        Sqlite.open(name, mut raw, how | OPEN_NOMUTEX, 0)
+    }
+    if raw == 0 { fail .Sqlite(Fault { code, text: "out of memory" }) }
+    let db = Handle { raw }
+    if code != 0 {
+        let fault = db.fault()
+        let _ = Sqlite.close(db)
+        fail .Sqlite(fault)
+    }
+    Conn { db }
+}
+
+pub fn Conn.close(c: Conn) needs { Sqlite } { let _ = Sqlite.close(c.db) }
+
+/// How long it waits for another connection that is in its way.
+pub fn Conn.wait(c: Conn, ms: u32) needs { Sqlite } { let _ = Sqlite.busy_timeout(c.db, ms.to_i32()) }
+
+/// Whether closing leaves the write-ahead file as it is, as a refusal must.
+pub fn Conn.keep_as_it_is(c: Conn, keep: bool) needs { Sqlite } fails { Error } {
+    if Sqlite.db_config(c.db, NO_CHECKPOINT_ON_CLOSE, if keep { 1 } else { 0 }, 0) != 0 { fail .Sqlite(c.db.fault()) }
+}
+
+/// Several statements that give nothing.
+pub fn Conn.script(c: Conn, sql: str) needs { Sqlite } fails { Error } {
+    let code: i32 = provide { std.mem.Arena } {
+        Sqlite.exec(c.db, std.ffi.CStr.from_str(sql) ?? { fail .Sqlite(Fault { code: 1, text: "a zero byte in a statement" }) }, 0, 0, 0)
+    }
+    if code != 0 { fail .Sqlite(c.db.fault()) }
+}
+
+priv fn Conn.prepare(c: Conn, sql: str, values: [Value]) -> Stmt needs { Sqlite } fails { Error } {
+    let raw: u64 = 0
+    if Sqlite.prepare(c.db, std.bytes.of_str(sql), sql.len().to_i32(), mut raw, 0) != 0 { fail .Sqlite(c.db.fault()) }
+    let st = Stmt { raw }
+    for i in 0..values.len() {
+        if st.bind(i.to_i32() + 1, values[i]) != 0 {
+            let fault = c.db.fault()
+            let _ = Sqlite.finalize(st)
+            fail .Sqlite(fault)
+        }
+    }
+    st
+}
+
+/// An empty value needs an address too: without one SQLite takes it for NULL.
+priv const EMPTY: [u8; 1] = [0]
+
+priv fn Stmt.bind(st: Stmt, at: i32, value: Value) -> i32 needs { Sqlite } {
+    match value {
+        .Null => Sqlite.bind_null(st, at),
+        .Integer(n) => Sqlite.bind_int(st, at, n),
+        .Real(n) => Sqlite.bind_real(st, at, n),
+        .Text(text) => if text.is_empty() { Sqlite.bind_text(st, at, EMPTY, 0, COPY) } else {
+            Sqlite.bind_text(st, at, std.bytes.of_str(text), text.len().to_i32(), COPY)
+        },
+        .Blob(bytes) => if bytes.is_empty() { Sqlite.bind_blob(st, at, EMPTY, 0, COPY) } else {
+            Sqlite.bind_blob(st, at, bytes, bytes.len().to_i32(), COPY)
+        },
+    }
+}
+
+priv fn Stmt.copied(st: Stmt, at: i32) -> Vec<u8> needs { Sqlite } fails { Error } {
+    // In this order: the first call settles the form that the second one counts.
+    let from = Sqlite.blob(st, at)
+    let len = Sqlite.bytes(st, at).to_u64()
+    if len == 0 { return [] }
+    // Zeros in its place would look like what somebody wrote.
+    let .Some(p) = from else { fail .Sqlite(Fault { code: 7, text: "out of memory" }) }
+    let all = Vec.zeroed_u8(len)
+    let _ = Sqlite.copy(mut all, p, std.ffi.CSize.from_u64(len))
+    all
+}
+
+/// Text that is not UTF-8 was written by nobody; its bytes are kept.
+priv fn Stmt.value(st: Stmt, at: i32) -> Value needs { Sqlite } fails { Error } {
+    match Sqlite.kind(st, at) {
+        1 => .Integer(Sqlite.int(st, at)),
+        2 => .Real(Sqlite.real(st, at)),
+        3 => {
+            let bytes = st.copied(at)?
+            if (try std.text.from_utf8_slice(bytes)) is .Ok(text) { .Text(text) } else { .Blob(move bytes) }
+        },
+        4 => .Blob(st.copied(at)?),
+        _ => .Null,
+    }
+}
+
+/// The rows that a statement finds, one after the other. End it once.
+@derive(Copy)
+pub struct Query { priv db: Handle, priv st: Stmt }
+
+pub fn Conn.query(c: Conn, sql: str, values: [Value]) -> Query needs { Sqlite } fails { Error } {
+    Query { db: c.db, st: c.prepare(sql, values)? }
+}
+
+pub fn Query.next(q: Query) -> Option<Vec<Value>> needs { Sqlite } fails { Error } {
+    let code = Sqlite.step(q.st)
+    if code == DONE { return .None }
+    if code != ROW { fail .Sqlite(q.db.fault()) }
+    let row: Vec<Value> = []
+    for i in 0..Sqlite.columns(q.st) { row.push(q.st.value(i)?) }
+    .Some(move row)
+}
+
+pub fn Query.end(q: Query) needs { Sqlite } { let _ = Sqlite.finalize(q.st) }
+
+pub fn Conn.rows(c: Conn, sql: str, values: [Value]) -> Vec<Vec<Value>> needs { Sqlite } fails { Error } {
+    let q = c.query(sql, values)?
+    defer q.end()
+    let all: Vec<Vec<Value>> = []
+    while q.next()? is .Some(row) { all.push(move row) }
+    all
+}
+
+/// The first value of the first row.
+pub fn Conn.ask(c: Conn, sql: str, values: [Value]) -> Value needs { Sqlite } fails { Error } {
+    let rows = c.rows(sql, values)?
+    if rows.is_empty() || rows[0].is_empty() { return .Null }
+    rows[0][0].clone()
+}
+
+/// The same when it is a whole number. Anything else counts as 0.
+pub fn Conn.count(c: Conn, sql: str, values: [Value]) -> i64 needs { Sqlite } fails { Error } {
+    if c.ask(sql, values)? is .Integer(n) { n } else { 0 }
+}
+
+/// Carries out one statement. How many rows it changed.
+pub fn Conn.run(c: Conn, sql: str, values: [Value]) -> u64 needs { Sqlite } fails { Error } {
+    let _ = c.rows(sql, values)?
+    Sqlite.changes(c.db).to_u64()
+}

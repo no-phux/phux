@@ -1,0 +1,239 @@
+/// What has to get into the signed log. It is kept here until the process that writes the log says that it has it. Where
+/// there is no room for it, it is counted, and the log says how much is missing.
+namespace phuxd
+
+/// Who did something, as the log has it. Nobody is this server itself.
+@derive(Eq, std.Json)
+pub struct LogActor {
+    pub credential: Option<str> = .None,
+    pub principal: Option<str> = .None,
+    pub subject: Option<str> = .None,
+    pub on_behalf_of: Option<str> = .None,
+    pub transport: str = "local",
+}
+
+/// `detail` is JSON. What was typed, copied or answered is never in there.
+pub struct LogEntry { pub kind: str, pub actor: LogActor = LogActor {}, pub action: str, pub target: Option<str> = .None, pub outcome: str = "allowed", pub detail: str = "{}" }
+
+pub fn LogEntry.text(e: LogEntry) -> str {
+    "{\"kind\":${std.json.encode(e.kind)},\"actor\":${std.json.encode(e.actor)},\"action\":${std.json.encode(e.action)},\"target\":${std.json.encode(e.target)},\"outcome\":${std.json.encode(e.outcome)},\"detail\":${e.detail}}"
+}
+
+/// A line, and what goes into its place when there is no room for it. One that only says what is missing is counted.
+@derive(std.Json)
+priv struct LogLine { n: u64, from: u64, to: u64, count: u64 = 1, is_gap: bool = false, text: str = "" }
+
+/// So many that are not in the log.
+@derive(Copy)
+priv struct LogGap { count: u64, from: u64, to: u64 }
+
+/// The longest line, its end included.
+pub const LONGEST_LOGGED: u64 = 131072
+priv const MOST_LOGGED: u64 = 8388608
+/// More than a line that says what is missing has.
+priv const LONGEST_GAP: u64 = 256
+priv const MOST_LINES: u64 = 65536
+
+pub struct LogBook {
+    /// Whether there is a program that writes it.
+    pub has_writer: bool = false,
+    /// A writer has confirmed something, or could not.
+    priv is_tried: bool = false,
+    /// How many that happened are not in it.
+    priv lost: u64 = 0,
+    /// The last writer ended before it had everything, and none has said anything since.
+    priv is_behind: bool = false,
+    /// The number of the last line.
+    priv last: u64 = 0,
+    /// What the writer was not told yet, what it was told and has not confirmed, and the same without its text.
+    priv waits: std.VecDeque<LogLine>,
+    priv told: std.VecDeque<LogLine>,
+    priv forgotten: std.VecDeque<LogLine>,
+    /// What the writer has only counted so far, and how many of those there was no room for.
+    priv counted: std.VecDeque<LogLine>,
+    priv bare: Option<LogLine> = .None,
+    priv bytes: u64 = 0,
+    priv gap: Option<LogGap> = .None,
+    /// All up to this number is in the log.
+    priv done: u64 = 0,
+    /// The last line that an answer waits for.
+    priv wanted: u64 = 0,
+    /// Nobody writes now, so no answer waits. Each line is told all the same as soon as somebody does.
+    priv gives_way: bool = false,
+}
+
+pub fn LogBook.new() -> LogBook { LogBook { waits: std.VecDeque.new(), told: std.VecDeque.new(), forgotten: std.VecDeque.new(), counted: std.VecDeque.new() } }
+
+priv fn gap_line(n: u64, gap: LogGap) -> LogLine {
+    LogLine { n, from: gap.from, to: gap.to, count: gap.count, is_gap: true, text: "{\"missing\":{\"n\":$n,\"count\":${gap.count},\"from\":${gap.from},\"to\":${gap.to}}}" }
+}
+
+/// Makes room by forgetting what the writer was told already. It counts only if that one ends before it confirms it.
+priv fn LogBook.has_room(mut b: LogBook, len: u64) -> bool {
+    while b.bytes + len > MOST_LOGGED || b.waits.len() + b.told.len() + b.counted.len() >= MOST_LINES {
+        if b.counted.pop_front() is .Some(one) { b.bytes -= one.text.len(); b.is_bare(one); continue }
+        let one = b.told.pop_front() ?? { return false }
+        b.bytes -= one.text.len()
+        b.forgotten.push_back(LogLine { text: "", ..one })
+        if b.forgotten.len() > MOST_LINES { b.joins_two() }
+    }
+    true
+}
+
+/// Two that were forgotten become one.
+priv fn LogBook.joins_two(mut b: LogBook) {
+    let one = b.forgotten.pop_front() ?? { return }
+    let next = b.forgotten.pop_front() ?? { return }
+    b.forgotten.push_front(LogLine { n: next.n, from: one.from, to: next.to, count: one.count + next.count, is_gap: one.is_gap && next.is_gap })
+}
+
+priv fn LogBook.misses(mut b: LogBook, at: u64) {
+    b.lost += 1
+    b.gap = .Some(if b.gap is .Some(gap) { LogGap { count: gap.count + 1, to: at, ..gap } } else { LogGap { count: 1, from: at, to: at } })
+}
+
+/// Says how many are missing. There is always room for that.
+priv fn LogBook.says_gap(mut b: LogBook) {
+    let gap = b.gap ?? { return }
+    b.gap = .None
+    b.waits_for(gap_line(b.last + 1, gap))
+}
+
+priv fn LogBook.waits_for(mut b: LogBook, line: LogLine) {
+    b.last = line.n
+    b.bytes += line.text.len()
+    b.waits.push_back(line.clone())
+}
+
+/// `entry` is JSON. With `folds` it changed nothing, and the log may only count it, with the others of that client.
+pub fn LogBook.add(mut b: LogBook, at: u64, client: Option<str>, folds: bool, entry: str) {
+    if !b.has_writer { b.lost += 1; return }
+    // What is missing so far comes before it, and only with it: else each that is left out would have a line of its own.
+    let n = b.last + if b.gap is .Some(_) { 2 } else { 1 }
+    let text = "{\"record\":{\"n\":$n,\"at\":$at,\"client\":${std.json.encode(client)},\"folds\":$folds,\"entry\":$entry}}"
+    if text.len() >= LONGEST_LOGGED || !b.has_room(text.len() + LONGEST_GAP) { return b.misses(at) }
+    b.says_gap()
+    b.waits_for(LogLine { n, from: at, to: at, text })
+}
+
+/// The next line for the writer that runs now. It is told each of them once.
+pub fn LogBook.next(mut b: LogBook) -> Option<str> {
+    if b.waits.is_empty() { b.says_gap() }
+    let one = b.waits.pop_front()?
+    b.told.push_back(one.clone())
+    .Some(one.text)
+}
+
+/// Nothing up to that number is needed again but what it has `counted`. With `settled` those that were counted before this
+/// word are written now.
+pub fn LogBook.wrote(mut b: LogBook, n: u64, counted: [u64] = [], settled: bool = false) {
+    b.is_behind = false
+    b.is_tried = true
+    b.gives_way = false
+    b.done = std.num.max(b.done, n)
+    if settled {
+        while b.counted.pop_front() is .Some(one) { b.bytes -= one.text.len() }
+        b.bare = .None
+    }
+    let at = 0
+    while b.forgotten.get(0).cloned() is .Some(one) {
+        if one.n > n { break }
+        let _ = b.forgotten.pop_front() ?? { break }
+        // It can stand for more than one.
+        let first = at
+        while at < counted.len() && counted[at] <= one.n { at += 1 }
+        if at > first { b.is_bare(LogLine { count: std.num.min(at - first, one.count), ..one }) }
+    }
+    while b.told.get(0).cloned() is .Some(one) {
+        if one.n > n { return }
+        let _ = b.told.pop_front() ?? { return }
+        while at < counted.len() && counted[at] < one.n { at += 1 }
+        if at < counted.len() && counted[at] == one.n { b.counted.push_back(one) } else { b.bytes -= one.text.len() }
+    }
+}
+
+/// It is only counted, and its text is gone. It matters only if the writer ends before it writes the sum.
+priv fn LogBook.is_bare(mut b: LogBook, one: LogLine) {
+    b.bare = .Some(if b.bare is .Some(had) {
+        LogLine { n: had.n, from: std.num.min(had.from, one.from), to: std.num.max(had.to, one.to), count: had.count + one.count, is_gap: had.is_gap && one.is_gap }
+    } else { LogLine { n: one.n, from: one.from, to: one.to, count: one.count, is_gap: one.is_gap } })
+}
+
+/// A line in place of some whose text is gone.
+priv fn LogBook.stands_for(mut b: LogBook, one: LogLine) -> LogLine {
+    if !one.is_gap { b.lost += one.count }
+    let line = gap_line(one.n, LogGap { count: one.count, from: one.from, to: one.to })
+    b.bytes += line.text.len()
+    line
+}
+
+/// A new writer has to be told all that the one before did not confirm, or had only counted, in the order of the numbers.
+/// One that `ended` because it was told to says nothing of how the next one will do.
+pub fn LogBook.begins_again(mut b: LogBook, ended: bool = false) {
+    let all: std.VecDeque<LogLine> = std.VecDeque.new()
+    while b.forgotten.len() > 1 { b.joins_two() }
+    let bare = std.mem.take(mut b.bare)
+    while b.counted.pop_front() is .Some(one) {
+        if bare is .Some(first) { if first.n < one.n { all.push_back(b.stands_for(first)); bare = .None } }
+        all.push_back(one)
+    }
+    if bare is .Some(one) { all.push_back(b.stands_for(one)) }
+    if b.forgotten.pop_front() is .Some(one) { all.push_back(b.stands_for(one)) }
+    while b.told.pop_front() is .Some(one) { all.push_back(one) }
+    while b.waits.pop_front() is .Some(one) { all.push_back(one) }
+    b.waits = all
+    b.is_behind = !ended || !b.waits.is_empty()
+    b.is_tried = b.is_behind
+}
+
+/// An answer waits for the last line. This is its number.
+pub fn LogBook.wants_last(mut b: LogBook) -> u64 { b.wanted = b.last; b.last }
+
+/// Up to which line answers go out.
+pub fn LogBook.passed(b: LogBook) -> u64 { if b.has_writer && !b.gives_way { b.done } else { std.u64.MAX } }
+pub fn LogBook.is_waited_for(b: LogBook) -> bool { b.wanted > b.passed() }
+
+/// It can't be written, or nobody knows whether it is: what happened is answered as it would be without a log.
+pub fn LogBook.holds_nobody(mut b: LogBook) { b.gives_way = true; b.is_tried = true; b.is_behind = b.is_behind || !b.is_written() }
+
+/// Whether the writer has confirmed everything.
+pub fn LogBook.is_written(b: LogBook) -> bool { b.waits.is_empty() && b.told.is_empty() && b.forgotten.is_empty() && b.counted.is_empty() && b.bare is .None && b.gap is .None }
+/// Whether it was told everything.
+pub fn LogBook.is_told(b: LogBook) -> bool { b.waits.is_empty() && b.gap is .None }
+
+/// Whether nobody knows yet if any of it gets there.
+pub fn LogBook.is_unsure(b: LogBook) -> bool { b.has_writer && !b.is_tried && !b.is_written() }
+
+priv fn missing(lines: std.VecDeque<LogLine>) -> u64 {
+    let all: u64 = 0
+    for n in 0..lines.len() { if lines.get(n).cloned() is .Some(one) { if !one.is_gap { all += one.count } } }
+    all
+}
+
+/// How many are not in the log: those that never get there, and those that the last writer could not take.
+pub fn LogBook.failures(b: LogBook) -> u64 {
+    if !b.is_behind { return b.lost }
+    b.lost + missing(b.waits) + missing(b.told)
+}
+
+// ---- For the next server ----
+
+/// What no writer has confirmed. There is none any more.
+pub fn LogBook.left(b: LogBook) -> str {
+    let all: Vec<str> = []
+    for n in 0..b.waits.len() { if b.waits.get(n).cloned() is .Some(one) { all.push(std.json.encode(one)) } }
+    let gap = if b.gap is .Some(gap) { "[${gap.count},${gap.from},${gap.to}]" } else { "null" }
+    "{\"last\":${b.last},\"lost\":${b.lost},\"gap\":$gap,\"lines\":[${std.text.join(all, ",")}]}"
+}
+
+@derive(std.Json)
+priv struct LogLeft { last: u64, lost: u64, gap: Option<(u64, u64, u64)>, lines: Vec<LogLine> }
+
+/// Goes on with what the server before left.
+pub fn LogBook.goes_on(mut b: LogBook, left: std.json.Value) {
+    let .Ok(all) = try std.json.decode<LogLeft>(left.encode()) else { return }
+    b.last = all.last
+    b.lost = all.lost
+    if all.gap is .Some(gap) { b.gap = .Some(LogGap { count: gap.0, from: gap.1, to: gap.2 }) }
+    for one in all.lines { b.bytes += one.text.len(); b.waits.push_back(one.clone()) }
+}

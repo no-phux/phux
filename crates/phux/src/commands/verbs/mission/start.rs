@@ -42,6 +42,7 @@ pub(super) async fn start(
     let title = task.title.clone();
     let board = server.board(mission.clone()).await?;
     let (doer, left) = (board.who_is_at(number), board.left_by(number));
+    let killed = board.closing(number);
     launch
         .extra
         .push(first_words(number, &mission.session, seen));
@@ -111,10 +112,13 @@ pub(super) async fn start(
     };
     server.change_task(mission.at, number, change).await?;
     // Only now, so that one is there to be read when this start is refused.
-    for block in left {
-        let close = Request::close_if_empty(CloseTarget::Block(block));
+    let left = left.into_iter().map(CloseTarget::Block);
+    let left = left.map(Request::close_if_empty);
+    // Undoing that kill would give the task a second agent.
+    let killed = killed.map(|block| Request::close(CloseTarget::Block(block), 0));
+    for close in left.chain(killed) {
         if let Err(why) = server.done(&close).await {
-            tracing::debug!(why = why.err.message, "an agent that ended stays");
+            tracing::debug!(why = why.err.message, "the block before stays");
         }
     }
     // Says so when its program did not start.

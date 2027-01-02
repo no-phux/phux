@@ -1,0 +1,78 @@
+/// `ASK_ANSWER`: who answers what a block asks, and what became of that.
+namespace phuxd
+
+/// How long its creator may take to say so.
+priv const JUDGES_NS: u64 = 10_000_000_000
+
+pub fn Host.answer(mut h: Host, i: u64, ask: client.AskAnswer) fails { edge.No } {
+    let row = h.seen_block(i, ask.block)?
+    let waiter = agents.Waiter { client: h.clients[i].id, request: ask.request_id }
+    let of = agents.Of { block: row.key, ask: ask.ask.clone(), revision: ask.revision }
+    match h.answers.ask(ask.operation, of, waiter) {
+        .OnItsWay => return,
+        .Judged(said) => return h.say_judged(waiter, ask.operation, said),
+        .Other => fail edge.No.new(.InvalidCommand, "id_used", "another answer had this id"),
+        .New => {},
+    }
+    // An answer is typed, or as good as that.
+    if h.held_from(h.leased_as(row.key), waiter.client) is .Some(no) { fail no }
+    match try h.give_answer(i, row, ask) {
+        .Err(said) => h.say_judged(waiter, ask.operation, said),
+        .Ok(given) => {
+            if !h.answers.give(ask.operation, of, .Some(given.1.run), h.makers[given.0].id, waiter) { fail edge.No.new(.ResourceExhausted, "busy", "too many answers wait for a verdict") }
+            h.makers[given.0].told.push(.AnswerGiven(given.1))
+            h.timer(JUDGES_NS, .Answer(ask.operation))
+        },
+    }
+}
+
+priv fn no_answer(why: str) -> agents.Said { agents.Said { verdict: .Refused, why: .Some(why.clone()) } }
+
+/// What its creator is told, and which one that is, or the verdict if it is told nothing.
+priv fn Host.give_answer(h: Host, i: u64, row: wire.Block, ask: client.AskAnswer) -> (u64, creator.AnswerGiven) fails { agents.Said } {
+    let late = agents.Said { verdict: .TooLate }
+    let now = h.live.blocks.get_cloned(row.key) ?? { fail late }
+    let open = (now.asks.find { one => one.id == ask.ask && one.revision == ask.revision }) ?? { fail late }
+    if agents.is_over(open, h.at) { fail late }
+    let run = row.run ?? { fail late }
+    if h.answers.is_answered(agents.Of { block: row.key, ask: ask.ask.clone(), revision: ask.revision }, .Some(run.id)) { fail no_answer("another answer to this is on its way") }
+    // A word that is not known here is of a person too.
+    if open.answer_by != .Known(.Anyone) { if h.clients[i].is_no_owner() is .Some(why) { fail no_answer(why) } }
+    agents.accepts(open, ask.reply, h.at) catch { no => fail no_answer(no.why) }
+    let maker = h.maker_of(row) ?? { fail no_answer("its creator is away") }
+    let generation = h.makers[maker].generation ?? { fail no_answer(h.makers[maker].why) }
+    (maker, creator.AnswerGiven { generation, block: row.key, run: run.id, ask: ask.ask.clone(), revision: ask.revision, operation: ask.operation, by: h.clients[i].caller.attribution(), reply: ask.reply.clone() })
+}
+
+/// Why this is not surely the owner, in person. A program in a block is not, as an agent could answer itself then.
+pub fn Client.is_no_owner(c: Client) -> Option<str> {
+    let doubt = c.doubt()
+    if c.viewer.rights.is_owners && c.viewer.is_person && !c.viewer.rights.only_looks && c.caller.block is .None && doubt is .None { return .None }
+    if c.is_an_old_phone() is .Some(what) { return .Some(what) }
+    let how = if c.caller.block is .None { doubt ?? "whoever may type can answer in the block itself" } else { "whoever may type can answer in the block itself" }
+    .Some("only the owner may answer it here; $how")
+}
+
+priv fn Host.say_judged(mut h: Host, to: agents.Waiter, operation: wire.OperationId, said: agents.Said) {
+    h.say(to.client, server.Answered { request_id: to.request, verdict: said.verdict, why: said.why.clone(), operation: .Some(operation) })
+}
+
+/// Its creator took too long. Nobody can say what became of it.
+pub fn Host.answer_is_late(mut h: Host, operation: wire.OperationId) { for to in h.answers.late(operation) { h.say_judged(to, operation, agents.Said.unknown()) } }
+
+/// The creator `by` says what became of it.
+pub fn Host.answer_taken(mut h: Host, by: u64, m: creator.AnswerTaken) {
+    if !h.answers.is_for(m.operation, m.block, m.run, m.ask, by) { return }
+    let of = h.answers.revision_of(m.operation)
+    if m.verdict == .Taken && h.runs_now(m.block, m.run) { if h.live.blocks.get_cloned(m.block) is .Some(now) {
+        // The same name may be asked again meanwhile.
+        if now.asks.any({ one => one.id == m.ask && Option.Some(one.revision) == of }) { let news = h.live.ask_over(h.m, m.block, m.ask, h.at); h.announce(news) }
+    } }
+    let said = agents.Said { verdict: m.verdict, why: m.why.clone() }
+    for to in h.answers.judge(m.operation, said) { h.say_judged(to, m.operation, said) }
+}
+
+/// Who should have said so is gone.
+pub fn Host.answers_are_lost(mut h: Host, maker: u64) {
+    for operation in h.answers.lost(maker) { for to in h.answers.judge(operation, agents.Said.unknown()) { h.say_judged(to, operation, agents.Said.unknown()) } }
+}

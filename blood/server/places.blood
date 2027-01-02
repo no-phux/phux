@@ -1,0 +1,86 @@
+/// What people have on their screens, and where each session was left.
+namespace phuxd
+
+/// Each person by `store.shown_key`. Nobody is told what another one was looking at.
+pub struct Places { of: std.BTreeMap<str, WasIn> }
+
+/// When somebody was shown each session last, and where in it they were.
+priv struct WasIn { shown: std.BTreeMap<wire.SessionKey, wire.Stamp>, places: std.BTreeMap<wire.SessionKey, store.Place> }
+
+priv fn WasIn.new() -> WasIn { WasIn { shown: std.BTreeMap.new(), places: std.BTreeMap.new() } }
+
+pub fn Places.new() -> Places { Places { of: std.BTreeMap.new() } }
+
+pub fn Places.was(mut p: Places, person: str, session: wire.SessionKey, at: Option<wire.Stamp>, place: Option<store.Place>) {
+    let was = p.of.get_cloned(person) ?? WasIn.new()
+    if at is .Some(at) { was.shown.insert(session, at) }
+    if place is .Some(place) { was.places.insert(session, place) }
+    p.of.insert(person.clone(), was)
+}
+
+/// The store lets go of it with the session too. What it has of a person stays, also when they are let in no more.
+pub fn Places.forget(mut p: Places, session: wire.SessionKey) {
+    for person in p.of.keys_cloned() {
+        let was = p.of.get_cloned(person) ?? { continue }
+        let _ = (was.shown.remove(session), was.places.remove(session))
+        p.of.insert(person.clone(), was)
+    }
+}
+
+priv fn Host.was_in(h: Host, i: u64) -> WasIn { h.places.of.get_cloned(h.clients[i].person()) ?? WasIn.new() }
+priv fn Client.person(c: Client) -> str { store.shown_key(c.caller.actor.principal) }
+
+/// When whoever is at this client was shown which session.
+pub fn Host.shown_to(h: Host, i: u64) -> std.BTreeMap<wire.SessionKey, wire.Stamp> { h.was_in(i).shown }
+
+/// A client says what it shows.
+pub fn Host.showing(mut h: Host, i: u64, now: client.Showing) {
+    let (id, block): (u32, Option<wire.BlockRef>) = (h.clients[i].id, .None)
+    if now.block is .Some(key) { block = .Some(wire.BlockRef { host: h.m.host, block: key }) }
+    let news = h.live.client(wire.ClientLine { session: now.session, tab: now.tab, block, zoomed: now.zoomed, ..h.clients[i].line() })
+    h.announce(news)
+    h.keep_place(i, now)
+    if !h.clients[i].viewer.rights.has(.Bind, .Host) { return }
+    let news = h.live.showing(h.m, id, h.clients[i].viewer.is_person, now.visible.clone() ?? [])
+    h.announce(news)
+}
+
+/// Whether nothing of it is to be seen, as when a window is minimized.
+priv fn is_unseen(s: client.Showing) -> bool { if s.visible is .Some(v) { v.is_empty() } else { false } }
+
+priv fn place_in(s: client.Showing) -> Option<store.Place> { .Some(store.Place { tab: s.tab?, block: s.block }) }
+
+pub fn Client.keeps_its_place(c: Client) -> bool { c.viewer.is_person && c.viewer.rights.has(.Bind, .Host) }
+
+pub fn Host.keep_place(mut h: Host, i: u64, now: client.Showing) {
+    let was = h.clients[i].shown.clone()
+    let .Some(session) = now.session else { return }
+    if is_unseen(now) { h.clients[i].shown.visible = .Some([]); return }
+    if was.session != now.session { h.shows_no_more(i) }
+    h.clients[i].shown = now.clone()
+    if was == now || !h.clients[i].keeps_its_place() || !h.m.sessions.contains(session) { return }
+    let place: Option<store.Place> = .None
+    if is_unseen(was) || was.tab != now.tab || was.session != now.session { if place_in(now) is .Some(p) { place = .Some(p) } }
+    h.places.was(h.clients[i].person(), session, .Some(h.at), place)
+    h.places_it(.Show { person: h.clients[i].caller.actor.principal.clone(), session, place })
+}
+
+/// The block that it had in front is the one to come back to, unless another client went on to another tab.
+pub fn Host.shows_no_more(mut h: Host, i: u64) {
+    let .Some(session) = h.clients[i].shown.session else { return }
+    let .Some(place) = place_in(h.clients[i].shown) else { return }
+    if !h.clients[i].keeps_its_place() { return }
+    let .Some(was) = h.was_in(i).places.get_cloned(session) else { return }
+    if was.tab != place.tab { return }
+    h.places.was(h.clients[i].person(), session, .None, .Some(place))
+    h.places_it(.PutPlace { person: h.clients[i].caller.actor.principal.clone(), session, place })
+}
+
+/// Where the person at this client left the session, if that is still there.
+pub fn Host.last_shown(h: Host, i: u64, session: wire.SessionKey, all: wire.SessionView) -> Option<wire.Shown> {
+    let was = h.was_in(i).places.get_cloned(session)?
+    let tab = all.tabs.find({ t => t.key == was.tab })?
+    let block: Option<wire.BlockKey> = .None
+    if was.block is .Some(key) { if state.blocks_of(tab.layout).contains(key) && all.blocks.any({ b => b.block.key == key }) { block = .Some(key) } }
+    .Some(wire.Shown { tab: was.tab, block })
+}

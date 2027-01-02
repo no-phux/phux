@@ -1,0 +1,171 @@
+/// What an update did, for people and for scripts.
+namespace phux.update
+
+@derive(Copy, Eq, Show)
+pub enum Action { Checked, UpToDate, Planned, Installed, RolledBack }
+
+pub fn Action.name(a: Action) -> str {
+    match a { .Checked => "checked", .UpToDate => "up-to-date", .Planned => "planned", .Installed => "installed", .RolledBack => "rolled-back" }
+}
+
+pub struct Outcome {
+    pub action: Action,
+    pub plan: Plan,
+    pub artifact: Option<Asset> = .None,
+    /// The digest, once the download had it.
+    pub digest: Option<str> = .None,
+    /// The programs that changed, or would.
+    pub programs: Vec<str> = [],
+    pub backup: Option<str> = .None,
+    pub servers: Vec<phux.upgrade.Served> = [],
+    pub desktop: Option<Desktop> = .None,
+    /// The name that the install had for its channel, when that has another now.
+    pub channel_was: Option<Channel> = .None,
+    /// Whether the file of the channel has the new name from this run on, which is said once. What a way back brings has
+    /// its own name for the channel.
+    pub renamed: bool = false,
+    /// What was done so that the app has its name, for a person.
+    pub app_notes: Vec<str> = [],
+}
+
+pub fn about_the_app(note: str) -> str { "desktop:  ${note}" }
+
+/// What is installed is not what serves, if a server went back.
+pub fn Outcome.exit(o: Outcome) -> u8 { if o.servers.any({ s => s.went is .WentBack(_) }) { 2 } else { 0 } }
+
+/// What `--json` says. A new field is no new version of it.
+@derive(std.Json, std.JsonSchema)
+pub struct Report {
+    pub schema_version: u32 = 2,
+    pub action: str,
+    pub channel: str,
+    pub channel_was: Option<str>,
+    pub current_version: str,
+    pub current_sha: Option<str>,
+    pub current_label: str,
+    pub target_label: str,
+    pub from: str,
+    pub to: str,
+    pub latest_version: str,
+    pub latest_sha: Option<str>,
+    pub target_version: str,
+    pub update_available: bool,
+    pub install: InstallRow,
+    pub platform: Platform,
+    pub protocol: Protocols,
+    pub artifact: Option<Artifact>,
+    pub binaries: Vec<str>,
+    pub backup: Option<str>,
+    pub server_handoff: Option<HandOff>,
+    pub servers: Vec<phux.upgrade.ServedRow>,
+    pub desktop: Option<DesktopRow>,
+    pub desktop_notes: Vec<str>,
+    pub path_shadowed_by: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct InstallRow { pub source: str, pub executable: str, pub mutable: bool, pub native_command: Option<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Platform { pub target: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Protocols { pub current: str, pub target: Option<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Artifact { pub archive: str, pub archive_url: str, pub checksum_url: str, pub signature_url: str, pub sha256: Option<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct HandOff { pub result: str, pub detail: Option<str> }
+
+/// The protocol as the manifests count it: `PROTOCOL_VERSION` of crates/phux-protocol, which they are made from.
+priv const PROTOCOL: str = "1.0"
+
+pub fn Outcome.report(o: Outcome, shadow: Option<str>) -> Report {
+    let (p, i) = (o.plan.clone(), o.plan.install.clone())
+    let from = o.current()
+    let vouched = p.vouched()
+    let protocol: Option<str> = if vouched is .Some(e) { .Some(e.protocol.clone()) } else { .None }
+    let (latest_tag, latest_sha) = if p.latest is .Some(e) { (e.build.tag(), e.build.commit()) } else { (p.target.tag(), Option<str>.None) }
+    let artifact: Option<Artifact> = if o.artifact is .Some(a) {
+        .Some(Artifact { archive: a.name.clone(), archive_url: a.url.clone(), checksum_url: a.sidecar(), signature_url: a.signature(), sha256: o.digest.clone() })
+    } else { .None }
+    Report {
+        action: o.action.name(), channel: p.channel.name(), channel_was: if o.channel_was is .Some(c) { .Some(c.name()) } else { .None }, current_version: p.current.text(), current_sha: p.installed.commit(),
+        current_label: from.clone(), target_label: p.target_label(), from, to: o.installed(), latest_version: latest_tag, latest_sha,
+        target_version: p.target.tag(), update_available: p.change is .Upgrade,
+        install: InstallRow { source: i.source.name(), executable: i.program.clone(), mutable: i.is_ours(), native_command: i.native() },
+        platform: Platform { target: p.computer.clone() },
+        protocol: Protocols { current: PROTOCOL, target: protocol },
+        artifact, binaries: o.programs.clone(), backup: o.backup.clone(), server_handoff: o.asked(),
+        servers: [s.row() for s in o.servers], desktop: if o.desktop is .Some(d) { .Some(d.row()) } else { .None }, desktop_notes: o.app_notes.clone(), path_shadowed_by: shadow.clone(),
+    }
+}
+
+/// The one server that was asked to go on with another phux, or would have been: the usual one, or else the first.
+priv fn Outcome.asked(o: Outcome) -> Option<HandOff> {
+    for s in o.servers {
+        if s.went is .Current | .Behind(_) | .Elsewhere(_) { continue }
+        return .Some(HandOff { result: s.went.name(), detail: s.went.detail() })
+    }
+    .None
+}
+
+priv fn Outcome.current(o: Outcome) -> str { o.plan.installed.label(o.plan.current) }
+
+/// What is there when it is over.
+priv fn Outcome.installed(o: Outcome) -> str { if o.action is .Installed | .RolledBack { o.plan.target_label() } else { o.current() } }
+
+pub fn Outcome.lines(o: Outcome) -> Vec<str> needs { phux.Io } {
+    let latest = if o.plan.latest is .Some(e) { published_label(e.build, .Some(e.version)) } else { "not checked" }
+    let out: Vec<str> = [
+        "current:  ${o.current()}", "latest:   ${latest}", "channel:  ${o.plan.channel.name()}",
+        "source:   ${o.plan.install.source.name()} (${o.plan.install.program})",
+    ]
+    out.append_cloned(o.action_lines())
+    for s in o.servers { if s.line(o.plan.goes_to_one()) is .Some(line) { out.push(line) } }
+    if o.desktop is .Some(d) { out.push(d.line()) }
+    if o.renamed && o.channel_was is .Some(old) { out.push(new_name(old)) }
+    for note in o.app_notes { out.push(about_the_app(note)) }
+    out
+}
+
+pub fn Outcome.action_lines(o: Outcome) -> Vec<str> {
+    let (target, programs) = (o.plan.target_label(), std.text.join(o.programs, ", "))
+    let digest = (o.digest ?? "").clone()
+    match o.action {
+        .Checked => o.checked(),
+        .UpToDate => ["already on ${target}"],
+        .Planned => ["verified: ${if o.artifact is .Some(a) { a.name } else { "" }}", "sha256:   ${digest}", "dry run: would install ${target} and replace ${programs}"],
+        .Installed => [
+            "sha256:   ${digest} (verified)", "updated ${o.current()} -> ${target}: ${programs}",
+            "previous binaries saved in ${o.backup ?? ""} (`phux update --rollback` restores them)",
+        ],
+        .RolledBack => ["rolled back ${o.current()} -> ${target}: ${programs}"],
+    }
+}
+
+priv fn Outcome.checked(o: Outcome) -> Vec<str> {
+    let out: Vec<str> = [o.summary()]
+    let p = o.plan.clone()
+    if left_to_others(p.install) is .Some(no) {
+        out.push(no.message.clone())
+        for line in std.text.lines(no.remedy) { out.push("  ${line}") }
+        return out
+    }
+    if p.change is .Upgrade || p.pinned && !(p.change is .Same) {
+        out.push("run `phux update --channel ${p.channel.name()}${if p.pinned { " --version ${p.target.tag()}" } else { "" }}` to install it")
+    }
+    // Both ways, whichever channel this one is on.
+    out.push("switch:   `phux channel next` follows green main; `phux channel latest` returns to numbered releases")
+    out
+}
+
+priv fn Outcome.summary(o: Outcome) -> str {
+    let (current, target, pinned) = (o.current(), o.plan.target_label(), o.plan.pinned)
+    match o.plan.change {
+        .Same => if pinned { "already on the requested release ${target}" } else { "already on the latest release" },
+        .Other => if pinned { "requested downgrade: ${current} -> ${target}" } else { "${target} is older than ${current}; not downgrading" },
+        .Upgrade => if o.plan.installed.channel().follows() != o.plan.target.channel().follows() { "channel switch: ${current} -> ${target}" } else { "an update is available: ${current} -> ${target}" },
+    }
+}

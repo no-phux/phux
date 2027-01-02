@@ -19,6 +19,7 @@ use super::terminal::{BELL, Terminals};
 use super::{before, same};
 use crate::creators::{Committed, News};
 use crate::edge::{self, Commit};
+use crate::keep_awake;
 
 impl Server {
     /// Tell everything the registry said since the last time. What that leads
@@ -165,7 +166,11 @@ impl Server {
     fn stirred(&mut self, block: BlockKey, now: Stamp) {
         let status = self.registry.status(block);
         let status = same::status(&status).into();
+        let worked = self.live.working();
         let news = self.live.status(&self.known, block, status, now);
+        if self.live.working() > worked {
+            keep_awake::nudge();
+        }
         self.announce(&news);
         self.tell_host(block);
         let asks = self.registry.asks(block);
@@ -223,7 +228,7 @@ impl Server {
 
     /// One whose program runs needs whoever holds that. For another, also one
     /// that says itself that its run was lost, its creator is enough.
-    fn can_be_used(&self, block: &Block) -> bool {
+    pub(super) fn can_be_used(&self, block: &Block) -> bool {
         let state = block.run.as_ref().map(|run| run.state);
         let runs = state.is_some_and(RunState::may_be_running);
         if runs && state != Some(RunState::Lost) {

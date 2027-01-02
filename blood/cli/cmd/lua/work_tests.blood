@@ -1,0 +1,61 @@
+namespace phux.rex
+
+test "the command `rex` runs this phux, and is written again only when it changed" {
+    provide { std.sys.Host, std.os.Libc, lua.Library } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let bin = std.path.join(dir.path(), "rex-bin")
+        assert rex_in(bin, "/opt/it's/phux")? == bin
+        let path = std.path.join(bin, "rex")
+        let text = std.sys.Fs.read_text(path)?
+        assert text.contains("PHUX='/opt/it'\\''s/phux'\n") && !text.contains(lua.COMMAND_RUNS)
+        let first = std.sys.Fs.lstat(path)?
+        assert first.mode & 0o777 == 0o755
+        assert rex_in(bin, "/opt/it's/phux")? == bin && std.sys.Fs.lstat(path)?.modified == first.modified
+        assert std.sys.Fs.list(bin)?.len() == 2
+    }
+}
+
+test "a plugin may read its own folder and nothing else by default" {
+    assert granted(.None, "/plugins/acme")? == lua.Capabilities { read: .Only(["/plugins/acme"]) }
+    let some = granted(.Some(r#"{"exec":["say"],"read":["~/notes"],"write":false,"network":true}"#), "/p")?
+    assert some == lua.Capabilities { exec: .Only(["say"]), read: .Only(["~/notes", "/p"]), network: true }
+    assert granted(.Some(r#"{"exec":true,"read":true,"write":true,"network":true}"#), "/p")?.is_all()
+}
+
+test "a grant that is nonsense is a mistake and not a wider one" {
+    let why = try { granted(.Some(r#"{"exec":"yes"}"#), "/p")?; "" } catch { no => no.why }
+    assert why.starts_with("--capabilities: ")
+}
+
+test "a script without every grant keeps to its own values" {
+    let own = "acme/"
+    only_own(own, "phux.data.get", lua.object([("key", lua.text("acme/x"))]))?
+    only_own(own, "phux.data.list", lua.object([("prefix", lua.text("acme/"))]))?
+    assert (try only_own(own, "phux.data.get", lua.object([("key", lua.text("acme2/x"))]))) is .Err(_)
+    // Another field beside the one that counts says nothing.
+    assert (try only_own(own, "phux.data.list", lua.object([("prefix", lua.text("")), ("key", lua.text("acme/x"))]))) is .Err(_)
+    assert (try only_own(own, "phux.data.set", lua.object([]))) is .Err(_)
+}
+
+test "what somebody types is an id of Rex" {
+    for typed in ["7", "@7", "block:7"] { assert rex_id("block", typed) == "block:7" }
+    assert rex_id("session", "work") == "session:work"
+}
+
+test "the code of a script is that of the process when it can be" {
+    let all: [(f64, u8); 4] = [(0.0, 0), (7.0, 7), (256.0, 1), (-1.0, 1)]
+    for (code, exit) in all { assert exit_of(lua.object([("code", lua.number(code))])) == exit }
+}
+
+test "a question where nobody can be asked says why it has no answer" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, lua.Library, inside.Place, inside.Own } {
+        let rt = move lua.Runtime.open(lua.Options { is_script: true })?
+        defer (move rt).close()
+        let h = move Host.of(phux.calls.Calls { socket: "/nowhere" }, .None)
+        defer (move h).close()
+        rt.run_text("eval", "return { select(2, rex.ui.input{ title = 'x' }) }")
+        let out = phux.Out.silent()
+        assert h.run(mut rt, mut out)?.encode() == "{\"code\":0,\"result\":[\"no_client\"]}"
+    }
+}

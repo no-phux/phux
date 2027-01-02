@@ -7,6 +7,8 @@ pub const PLUGINS: str = "plugin-list"
 
 pub struct Plugins {
     pub all: Vec<bphux.state.Plugin> = [],
+    /// What they may keep with a session, also those that are off.
+    keepers: Vec<bphux.state.Keeper> = [],
     /// Those that are off or not in order too, for the person to see.
     every: Vec<desk.base.PluginInfo> = [],
     /// What they open links with.
@@ -33,7 +35,7 @@ pub struct Plugins {
 }
 
 /// The dialogue of an action on that line, or a question of the Lua by its number.
-@derive(Eq)
+@derive(Eq, Show)
 pub enum Asking { Talk { line: desk.base.LineId, talk: u64 }, Lua { computer: str, id: i64 } }
 
 /// One that asks this often in a row after a no gets no more answers.
@@ -63,6 +65,7 @@ pub fn App.heard_plugins(mut a: App, news: desk.base.News) {
     if status != .Some(0) { return }
     let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(out)) else { return }
     a.plugins.all = move all
+    a.plugins.keepers = bphux.state.read_keepers(std.bytes.of_str(out))
     a.plugins.every = every_of(out)
     a.plugins.openers = []
     let v = std.json.decode<std.json.Value>(out) ?? { return }
@@ -89,11 +92,50 @@ pub fn Plugins.commands(p: Plugins, mac: bool, had: [desk.base.Command]) -> Vec<
     out
 }
 
+/// Facts for a session dropped onto another computer.
+pub struct SessionDrop {
+    pub from_computer: str,
+    pub from_line: desk.base.LineId,
+    pub session: str,
+    pub session_key: str,
+    pub to_computer: str,
+}
+
+/// First enabled plugin action registered for cross-host session drops.
+pub fn Plugins.drop_handler(p: Plugins) -> Option<(str, str)> {
+    for x in p.all {
+        for a in x.actions {
+            if a.contexts.any({ c => c == "session-drop" }) { return .Some((x.id.clone(), a.id.clone())) }
+        }
+    }
+    .None
+}
+
+/// Invokes the registered `session-drop` plugin action with structured target and input JSON.
+pub fn App.drop_session(mut a: App, drop: SessionDrop) {
+    let .Some((plugin, action)) = a.plugins.drop_handler() else { return }
+    let n = a.line(drop.from_line) ?? { return }
+    if a.lines[n].core.is_talking() {
+        a.lines[n].say("A plugin action is already running on this computer.")
+        return
+    }
+    if a.lines[n].listed != a.plugins.listed {
+        a.lines[n].listed = a.plugins.listed
+        a.lines[n].core.client.plugins = a.plugins.all.clone()
+        a.lines[n].core.client.keepers = a.plugins.keepers.clone()
+        a.lines[n].core.state_dir = a.plugins.dir.clone()
+    }
+    let host_part = if drop.from_computer.is_empty() { "" } else { "\"host\":${std.json.encode(drop.from_computer)}," }
+    let target = "{${host_part}\"session\":${std.json.encode(drop.session_key)},\"session_name\":${std.json.encode(drop.session)}}"
+    let input = "{\"event\":\"session-drop\",\"source_host\":${std.json.encode(drop.from_computer)},\"source_local\":${drop.from_computer.is_empty()},\"source_session\":${std.json.encode(drop.session)},\"source_session_key\":${std.json.encode(drop.session_key)},\"target_host\":${std.json.encode(drop.to_computer)},\"target_local\":${drop.to_computer.is_empty()}}"
+    let _ = a.lines[n].core.run_plugin_input(bphux.state.PluginCall { plugin, action, target, input, anchored: false, host_access: true })
+}
+
 /// Tells the connections which plugins there are, and starts what they were asked to run.
 pub fn App.settle_plugins(mut a: App) {
     let runs: Vec<(desk.base.LineId, bphux.state.PluginRun)> = []
     for l in mut a.lines {
-        if l.listed != a.plugins.listed { l.listed = a.plugins.listed; l.core.client.plugins = a.plugins.all.clone(); l.core.state_dir = a.plugins.dir.clone() }
+        if l.listed != a.plugins.listed { l.listed = a.plugins.listed; l.core.client.plugins = a.plugins.all.clone(); l.core.client.keepers = a.plugins.keepers.clone(); l.core.state_dir = a.plugins.dir.clone() }
         for r in std.mem.take(mut l.core.running) { runs.push((l.id, r.clone())) }
         for f in std.mem.take(mut l.acting.failed) {
             a.plugins.fails(f.run.plugin, .Some(Failure { name: a.plugins.title_of(f.run), how: f.how.clone(), said: f.said.clone() }))
@@ -140,7 +182,8 @@ priv fn App.run_again(mut a: App, line: desk.base.LineId, run: bphux.state.Plugi
         there = if run.on is .Some(p) { panes.contains(p) } else { true }
         if there {
             if run.on is .Some(p) { a.lines[n].core.act(.FocusPane { pane: p.clone() }) }
-            a.lines[n].core.act(.RunPlugin { plugin: run.plugin.clone(), action: run.action.clone(), from: .Palette })
+            let next = a.lines[n].core.replay_plugin(run)
+            a.lines[n].core.running.push(next)
         }
     }
     if !there { a.say_in_front("The pane that ${a.plugins.title_of(run)} was for is gone. Run it from another one.") }
@@ -149,7 +192,8 @@ priv fn App.run_again(mut a: App, line: desk.base.LineId, run: bphux.state.Plugi
 pub fn App.say_in_front(mut a: App, text: str) { if a.front() is .Some(w) { if a.showing(w) is .Some(n) { a.lines[n].say(text) } } }
 
 /// The person lets the plugin, or runs again what failed. No puts the card away.
-pub fn App.answer_card(mut a: App, yes: bool, mut out: desk.base.Out) {
+pub fn App.answer_card(mut a: App, yes: bool, asked: str, mut out: desk.base.Out) {
+    if a.plugins.shown() is .Some(c) { if c.asked() != asked { return } } else { return }
     if !yes { a.refuse_card(); a.plugins.card = std.mem.take(mut a.plugins.later); return }
     let card = std.mem.take(mut a.plugins.card) ?? { return }
     a.plugins.card = std.mem.take(mut a.plugins.later)
@@ -179,7 +223,10 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     let all = a.askings()
     let i = if had is .Some(h) { all.find_index({ x => x.0 == h }) ?? 0 } else { 0 }
     let ask: Option<desk.base.PluginAsk> = .None
-    if i < all.len() { a.plugins.asking = .Some(all[i].0.clone()); ask = .Some(all[i].1.clone()) }
+    if i < all.len() {
+        a.plugins.asking = .Some(all[i].0.clone())
+        ask = .Some(desk.base.PluginAsk { of: "${all[i].0}", ..all[i].1.clone() })
+    }
     let other = a.plugins.asking != had
     let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
     let shows = ask is .Some(_)
@@ -191,7 +238,7 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     a.windows[w].facts.plugin_card = move card
     a.windows[w].facts.plugin_ask = move ask
     a.windows[w].facts.plugins = move infos
-    if shows && (other || !open) { desk.plugins.begin(mut a.windows[w].areas.plugins, a.windows[w].facts) }
+    if shows && (other || !open) { desk.plugins.begin(mut a.windows[w].areas.plugins, open, a.windows[w].facts) }
     if shows == open { return news || shows && other }
     if shows {
         a.windows[w].facts.over.push(desk.base.Over { area: "plugins", what: "ask", keys: desk.base.TYPED.clone() })
@@ -294,7 +341,7 @@ priv fn asked(l: desk.line.Line) -> Option<desk.base.PluginAsk> {
 priv fn Plugins.shown(p: Plugins) -> Option<desk.base.PluginCard> {
     match p.card {
         .None => .None,
-        .Some(.Asks { run, wants, .. }) => .Some(.May { name: p.name_of(run.plugin), wants: [in_words(w) for w in wants] }),
+        .Some(.Asks { run, wants, .. }) => .Some(.May { of: "${run.plugin} ${run.action}", name: p.name_of(run.plugin), wants: [in_words(w) for w in wants] }),
         .Some(.Failed { of, .. }) => .Some(.Failed { name: "${p.name_of(of.run.plugin)}: ${p.title_of(of.run)}", how: of.how.clone(), said: of.said.clone(), again: "Run Again" }),
         .Some(.Lua { name, how, said, run }) => .Some(.Failed { name: name.clone(), how: how.clone(), said: said.clone(), again: if run is .Some(_) { "Run Again" } else { "Load Again" } }),
         .Some(.Failure(x)) => .Some(.Failed { name: x.name.clone(), how: x.how.clone(), said: x.said.clone(), again: "" }),

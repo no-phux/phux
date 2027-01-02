@@ -1,0 +1,34 @@
+namespace phux.pattern
+
+// Each answer is what Rust's `regex` 1.13 gives.
+test "a pattern says what Rust's regex would" {
+    let cases = [
+        ("a", "bab", true), ("^a", "ba", false), ("a$", "ba", true), ("test result: (ok|FAILED)", "test result: FAILED. 1", true),
+        ("a+b", "caab", true), ("a{2,3}b", "ab", false), ("a{2,3}b", "aab", true), ("^a{2}$", "aaa", false), ("x*", "", true),
+        ("\\d+ passed", "12 passed", true), ("\\bok\\b", "book", false), ("\\bok\\b", "is ok.", true), ("[^a-c]z", "az", false), ("[\\D]", "1", false),
+        ("(?i)DONE", "done", true), ("(?i:D)one", "dONE", false), ("(?P<n>a)b", "ab", true), ("[[:digit:]]x", "3x", true), ("\\$ $", "user$ ", true),
+        ("(a|b)*c", "ababc", true), ("\u{00e9}.", "\u{00e9}a", true), ("\\x41", "A", true), ("[a-z&&[^aeiou]]", "a", false),
+        ("\\p{Greek}", "\u{03b1}", true), ("(?i)stra\u{00df}e", "STRASSE", false), ("(?x) a b # c", "ab", true), ("\\b{start}ab", "ab", true), ("a\\z", "ba", true),
+    ]
+    let wrong: Vec<str> = []
+    for (pattern, line, is_in) in cases { if read(pattern)?.is_in(line) != is_in { wrong.push(pattern.clone()) } }
+    assert wrong == []
+}
+
+test "no pattern takes longer on a longer line than it must" {
+    let line = "z${"a".repeat(20000)}"
+    for pattern in ["(a*)*b", "(a+a+)+b", "(a?){500}a{500}b", "(.*a){20}z", "(a|b)*a(a|b){20}c"] { assert !read(pattern)?.is_in(line) }
+    assert why("((a{100}){100}){100}") == "Compiled regex exceeds size limit"
+}
+
+test "what is no pattern is refused, with a mark under it" {
+    let cases = [
+        ("(a", "^", "unclosed group"), ("a)", " ^", "unopened group"), ("a{", " ^", "unclosed counted repetition"), ("*a", "^", "repetition operator missing expression"),
+        ("[a", "^", "unclosed character class"), ("\u{00e9}\\q", " ^^", "unrecognized escape sequence"), ("(?=a)", "^^^", LOOKS), ("a(?!b)", " ^^^", LOOKS),
+    ]
+    for (pattern, mark, what) in cases {
+        assert why(pattern) == "regex parse error:\n    ${pattern}\n    ${mark}\nerror: ${what}"
+    }
+}
+
+priv fn why(pattern: str) -> str { match try read(pattern) { .Ok(_) => "", .Err(no) => no.detail } }

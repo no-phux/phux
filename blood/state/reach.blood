@@ -1,0 +1,64 @@
+/// All that a change names or takes with it. The owner says yes to that and to nothing else.
+namespace state
+
+@derive(Eq, Show)
+pub struct Reach {
+    pub sessions: std.BTreeSet<wire.SessionKey>,
+    pub tabs: std.BTreeSet<wire.TabKey>,
+    /// With the run that each has.
+    pub blocks: std.BTreeMap<wire.BlockKey, Option<wire.RunId>>,
+    /// The closes that it undoes.
+    pub undone: std.BTreeSet<wire.OperationId>,
+}
+
+pub fn Reach.new() -> Reach { Reach { sessions: std.BTreeSet.new(), tabs: std.BTreeSet.new(), blocks: std.BTreeMap.new(), undone: std.BTreeSet.new() } }
+
+pub fn Reach.block(mut r: Reach, m: Model, key: wire.BlockKey) {
+    let Option.Some(row) = m.blocks.get_cloned(key) else { return }
+    r.blocks.insert(key, if row.run is .Some(run) { Option<wire.RunId>.Some(run.id) } else { .None })
+}
+
+priv fn Reach.tab(mut r: Reach, m: Model, key: wire.TabKey) {
+    let Option.Some(row) = m.tabs.get_cloned(key) else { return }
+    r.tabs.insert(key)
+    for block in blocks_of(row.layout) { r.block(m, block) }
+}
+
+priv fn Reach.session(mut r: Reach, m: Model, key: wire.SessionKey) {
+    r.sessions.insert(key)
+    for tab in m.tabs_of(key) { r.tab(m, tab) }
+    for block in m.members_of(key) { r.block(m, block) }
+}
+
+/// A close that can be undone names only its target. What is bound to that goes with it when the time is up.
+priv fn Reach.close(mut r: Reach, m: Model, target: wire.CloseTarget) {
+    match target { .Session(key) => r.session(m, key), .Tab(key) => r.tab(m, key), .Block(_) => {} }
+    for key in m.closed_by(target) { r.block(m, key) }
+}
+
+priv fn Reach.change(mut r: Reach, m: Model, delta: store.Delta) {
+    match delta {
+        .DropSession(key) => r.session(m, key),
+        .PutTab(row) => if m.tabs.contains(row.key) { let _ = r.tabs.insert(row.key) },
+        .DropTab(key) => r.tab(m, key),
+        .PutBlock(row) => r.block(m, row.key),
+        .DropBlock(key) => r.block(m, key),
+        .PutClose(close) => r.close(m, close.target),
+        .DropClose(key) => {
+            r.undone.insert(key)
+            if m.closes.get_cloned(key) is .Some(close) { r.close(m, close.target) }
+        },
+        _ => {},
+    }
+}
+
+/// What these changes touch of what is there before them.
+pub fn reach_of(m: Model, deltas: Vec<store.Delta>) -> Reach {
+    let r = Reach.new()
+    for delta in deltas { r.change(m, delta) }
+    // A session is written anew whenever something in it changes. Only when nothing else does is the change about it.
+    if r.sessions.is_empty() && r.blocks.is_empty() {
+        for delta in deltas { if delta is .PutSession(row) { if m.sessions.contains(row.key) { r.sessions.insert(row.key) } } }
+    }
+    r
+}

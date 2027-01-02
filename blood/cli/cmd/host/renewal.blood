@@ -1,0 +1,101 @@
+/// A renewal of a key that broke off: `NAME.renewal` beside the keys, with the id of the old key and of the new one.
+/// Whoever renews holds its lock, and so does who renames or removes that computer. The edge makes the keys.
+/// crates/phux/src/commands/enroll/renewal.rs is the reference.
+namespace phux.host
+
+pub linear struct Waiting { file: std.os.Fd, name: str }
+
+/// Lets nobody renew `name` for now. `.None` where nothing can wait.
+priv fn hold_renewal(name: str) -> Option<Waiting> needs { phux.Io } fails { phux.Refusal } {
+    // What has no such name is never renewed, and without the folder nobody has a key.
+    if !is_remote_name(name) || !(std.sys.Fs.exists(keys_dir()) ?? false) { return .None }
+    .Some(begin(name) catch { e => fail registry_failure("the renewal of ${phux.quoted(name)} can't be read: ${phux.line.in_words(e)}") })
+}
+
+priv fn begin(name: str) -> Waiting needs { phux.Io } fails { std.sys.IoError } { Waiting { file: locked(waits_at(name))?, name: name.clone() } }
+
+/// The file at `path`, which nobody else has for now.
+priv fn locked(path: str) -> std.os.Fd needs { phux.Io } fails { std.sys.IoError } {
+    loop {
+        let file = open_private(path, .ReadWriteCreate)?
+        std.sys.Fs.lock(file, .Exclusive) catch { e => { std.sys.Fs.close_quiet(move file); fail e } }
+        // Whoever had it before may have finished, and removed it.
+        if (std.sys.Fs.stat_fd(file) catch { e => { std.sys.Fs.close_quiet(move file); fail e } }).nlink > 0 { return file }
+        std.sys.Fs.close_quiet(move file)
+    }
+}
+
+/// Others may have it now. One that says nothing is removed.
+priv fn let_go(move file: std.os.Fd, path: str) needs { phux.Io } {
+    if (try std.sys.Fs.stat_fd(file)) is .Ok(s) && s.len == 0 { std.sys.Fs.remove(path) ?? {} }
+    std.sys.Fs.close_quiet(move file)
+}
+
+priv fn open_private(path: str, how: std.sys.OpenHow) -> std.os.Fd needs { phux.Io } fails { std.sys.IoError } {
+    std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), how, 0o600)?
+}
+
+priv fn keys_dir() -> str needs { phux.Io } { "${place.state_dir()}/remotes" }
+priv fn waits_at(name: str) -> str needs { phux.Io } { "${keys_dir()}/${name}.renewal" }
+
+/// The old key and the new one, if one waits.
+priv fn Waiting.ids(w: Waiting) -> Option<(str, str)> needs { phux.Io } { waiting_ids(w.name) }
+
+priv fn waiting_ids(name: str) -> Option<(str, str)> needs { phux.Io } {
+    let text = std.sys.Fs.read_text(waits_at(name)) ?? { return .None }
+    let parts = text.trim_end().split("\n")
+    if parts.len() == 2 && is_id(parts[0]) && is_id(parts[1]) { .Some((parts[0].clone(), parts[1].clone())) } else { .None }
+}
+
+priv fn is_id(text: str) -> bool {
+    let hex = text.strip_prefix("sha256:") ?? { return false }
+    hex.len() == 64 && hex.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) == 64
+}
+
+/// The files of the key `id`.
+priv fn files_of(name: str, id: str) -> [str; 2] needs { phux.Io } {
+    let stem = "${keys_dir()}/${name}.client.${id["sha256:".len().."sha256:".len() + 16]}"
+    ["${stem}.pem", "${stem}.key"]
+}
+
+/// Others may renew it now.
+pub fn Waiting.ends(move w: Waiting) needs { phux.Io } {
+    let Waiting { file, name } = move w
+    let_go(move file, waits_at(name))
+}
+
+/// Removes it with the files of the key that waits, and gives the id of that one.
+pub fn Waiting.forget(move w: Waiting) -> Option<str> needs { phux.Io } {
+    let ids = w.ids()
+    if ids is .Some((_, new)) {
+        for path in files_of(w.name, new) { std.sys.Fs.remove(path) ?? {} }
+        std.sys.Fs.truncate(w.file, 0) ?? {}
+    }
+    w.ends()
+    if ids is .Some((_, new)) { .Some(new) } else { .None }
+}
+
+/// The same for the name `to`, with files of its own. Both are there until one is forgotten. `.None` where the two names
+/// are one file, as `Box` and `box` are on most Macs: to begin that one would wait for this one for ever.
+pub fn Waiting.also_as(w: Waiting, to: str) -> Option<Waiting> needs { phux.Io } fails { std.sys.IoError } {
+    let held = std.sys.Fs.stat_fd(w.file)?
+    if (try std.sys.Fs.lstat(waits_at(to))) is .Ok(there) && there.dev == held.dev && there.inode == held.inode { return .None }
+    let other = begin(to)?
+    if w.ids() is .Some((old, new)) {
+        copied(files_of(w.name, new), files_of(to, new), other.file, "${old}\n${new}\n") catch { e => { let _ = other.forget(); fail e } }
+    }
+    .Some(other)
+}
+
+priv fn copied(from: [str; 2], to: [str; 2], file: std.os.Fd, ids: str) needs { phux.Io } fails { std.sys.IoError } {
+    // Said first: what breaks off here is then found by its name.
+    std.sys.Fs.truncate(file, 0)?
+    std.sys.Fs.write_all(file, ids)?
+    for i in 0..2u64 {
+        // One that is lost already keeps nobody from the new name.
+        let bytes = std.sys.Fs.read(from[i]) ?? { continue }
+        let fd = open_private(to[i], .CreateNew)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, bytes.view_of())?
+    }
+}

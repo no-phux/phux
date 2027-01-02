@@ -1,0 +1,80 @@
+/// A share, and what it is asked.
+namespace phux.shares
+
+/// The share that `target` means. A session of the same name is not meant.
+priv fn shared(mut l: phux.link.Link, target: str) -> phux.link.Found needs { phux.Io } fails { phux.Refusal } {
+    let found = [m.clone() for m in l.called(target)? if m.made_by.creator.text() == CREATOR]
+    if found.is_empty() {
+        let no = phux.refused("no_such_target", "there is no share called ${target}", "`phux ls shares` lists them, and `phux share create` makes one", 2)
+        no.is_not_here = true
+        fail no
+    }
+    l.one(phux.link.read(target)?, found)?
+}
+
+priv fn as_json<T: std.Json>(value: T) -> wire.Opaque { phux.link.json_args(std.json.encode(value)) }
+
+/// Something that changes nothing.
+priv fn asked(mut l: phux.link.Link, target: str, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    let of = shared(mut l, target)?
+    match try l.read(of.block, method, args) { .Ok(said) => said, .Err(no) => fail or_ended(mut l, of, no) }
+}
+
+/// Why a share did not do it: `why`, unless it is not served at all, as when its folder was away while the server
+/// started.
+priv fn or_ended(mut l: phux.link.Link, of: phux.link.Found, why: phux.Refusal) -> phux.Refusal needs { phux.Io } {
+    if why.code == "server_disconnected" { return why.clone() }
+    let .Ok(s) = try l.session(of.session) else { return why.clone() }
+    let .Some(b) = phux.link.view_of(s, of.block.block) else { return why.clone() }
+    let row = l.row(s, b)
+    if row.state != "ended" { return why.clone() }
+    phux.refused("no_such_target", "${row.title} is not shared at the moment", "`phux relaunch` shares it again, once its folder is there", 1)
+}
+
+/// What a file is after a change. It has no version when it is gone.
+@derive(std.Json)
+priv struct Changed {
+    schema_version: u32 = 1,
+    path: str,
+    @std.Json(omit_empty: true)
+    version: Option<str>,
+    @std.Json(omit_empty: true)
+    size: Option<u64>,
+}
+
+/// One of the two is there.
+@derive(std.Json)
+priv struct Became { done: Option<std.json.Value> = .None, changed: Option<share.Version> = .None }
+
+/// A change of a file. `did` begins the sentence that a person reads.
+priv struct ToChange { path: str, did: str, method: str, args: wire.Opaque, named: Option<wire.OperationId> = .None }
+
+/// Changes something, and says what became of it. When the connection breaks it is asked again under the same name, so it
+/// is never done twice.
+priv fn change(target: str, c: ToChange, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, name) = phux.link.of(mut out, target)?
+    let of = shared(mut l, name)?
+    let operation = if c.named is .Some(own) { own } else { phux.link.operation()? }
+    let answer = match try l.call_as(operation, of.block, c.method, c.args) { .Ok(said) => said, .Err(no) => fail or_ended(mut l, of, no) }
+    let said = phux.link.read_json<std.json.Value>(answer)?
+    let now = said_of(said, "done")?
+    if !phux.values.has(said, "done") { fail differs(c.path, said_of(said, "changed")?) }
+    if out.json {
+        out.answer(Changed { path: c.path.clone(), version: if now is .Some(v) { .Some(v.version.clone()) } else { .None }, size: if now is .Some(v) { .Some(v.size) } else { .None } })
+    } else { out.say(.Ok, "${c.did} ${c.path}") }
+    0
+}
+
+priv fn said_of(said: std.json.Value, key: str) -> Option<share.Version> fails { phux.Refusal } {
+    let one = phux.values.at(said, key)
+    if one is .Null { return .None }
+    .Some(std.json.decode<share.Version>(one.encode()) ?? { fail phux.refused("cli_error", "the server answered something else", "", 1) })
+}
+
+/// Somebody else changed the file, so nothing was done.
+priv fn differs(path: str, there: Option<share.Version>) -> phux.Refusal {
+    let is = if there is .Some(v) { "it is version ${v.version} now" } else { "it is not there now" }
+    let no = phux.refused("usage_error", "nothing was changed, for ${path} is not what you expected: ${is}", "read it again, and give its version with `--base`", 1)
+    no.cause = "version_differs"
+    no
+}

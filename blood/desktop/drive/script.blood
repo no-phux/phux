@@ -28,6 +28,8 @@ pub enum Step {
     /// Goes on once this is to be seen, or is not any more. Fails after five seconds.
     Wait { text: str, gone: bool },
     Sleep { ms: u64 },
+    /// The app waits that long without a turn, and the step after it ends the wait, as a key does for a person.
+    Still { ms: u64 },
     /// Files that another app drops there.
     Give { x: i32, y: i32, items: Vec<str> },
     Shot { path: str },
@@ -115,6 +117,7 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "tree" { return [.Tree { path: rest }] }
     if verb == "screen" { return [.Screen { path: rest }] }
     if verb == "sleep" && n.len() == 1 { return [.Sleep { ms: n[0].to_u64() }] }
+    if verb == "still" && n.len() == 1 { return [.Still { ms: n[0].to_u64() }] }
     if verb == "files" { return given(rest) }
     if verb == "size" && n.len() == 2 { return [.Size { w: n[0].to_u32(), h: n[1].to_u32() }] }
     if verb == "phone" && n.len() >= 2 { return [.Hand { top: n[0].to_f32(), foot: n[1].to_f32(), keys: n.len() == 3 }] }

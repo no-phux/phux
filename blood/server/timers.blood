@@ -1,0 +1,129 @@
+/// What is due later, if nothing else happens.
+namespace phuxd
+
+@derive(Copy, Eq)
+pub enum Due {
+    /// A picture should have been drawn by now.
+    Drawn { at: At, asked: u64 },
+    /// What a picture has in it should have come by now.
+    Early { at: At, asked: u64 },
+    Lease { block: wire.BlockKey, number: u64 },
+    /// Nobody said what became of an input.
+    Sent(wire.OperationId),
+    /// Nobody said what became of an answer.
+    Answer(wire.OperationId),
+    /// The owner did not decide, and nothing changed for who listens to what waits for them.
+    Approval(wire.OperationId),
+    Listens(u32),
+    /// Nobody said who is paired.
+    Who(u32),
+    /// The doors wait for that no longer.
+    Opens,
+    /// A creator did not answer.
+    Call(u32),
+    /// Nobody asked for a clipboard, or the person's client did not answer.
+    Clipboard(u32),
+    /// What devices that are away show is compared with what is so.
+    Counts,
+    /// Whether the computer stays awake is decided again.
+    Awake,
+    /// What this computer was asked for was not found in time.
+    Look(u32),
+    /// A checkout that somebody waits for is looked at again, or does not answer.
+    Stamps,
+    Unanswered(u32),
+    /// Receipts that are past their time go. The store drops its own.
+    Prune,
+    /// The programs that a request waits for.
+    Comes(u32),
+    /// The program of a block that somebody asked something of.
+    Returns(u32),
+    ComeBack,
+    /// Phux's own programs that ended again and again.
+    OwnAgain,
+    /// What the store could not take is tried again.
+    Store,
+    /// The store has to have a copy of each day.
+    Copy,
+    /// Programs were asked to stop what ends with this server.
+    Leaves,
+    /// The writer of the log did not say yet whether it can.
+    Logged,
+}
+
+@derive(Copy)
+pub struct Timer { pub at: u64, pub due: Due }
+
+pub fn Host.timer(mut h: Host, after_ns: u64, due: Due) { h.timers.push(Timer { at: h.now + after_ns, due }) }
+
+priv const MS: u64 = 1_000_000
+/// Nothing is waited for longer than that in one go.
+priv const DAY_MS: u64 = 86_400_000
+
+/// When something is due next.
+pub fn Host.until(h: Host) -> Option<u64> {
+    let next: Option<u64> = .None
+    for one in h.timers { next = .Some(std.num.min(next ?? one.at, one.at)) }
+    if h.guests_until() is .Some(at) { next = .Some(std.num.min(next ?? at, at)) }
+    // Programs say that time, so it may be any number.
+    if h.live.asks_end is .Some(end) { let at = h.now + std.num.min(end.n.saturating_sub(h.at.n), DAY_MS) * MS; next = .Some(std.num.min(next ?? at, at)) }
+    if h.is_busy() || h.upgrading.withholds { return next }
+    h.m.closes.for_each { _k, close =>
+        // One that could not end is tried again after a while.
+        let left = std.num.max(close.until.n.saturating_sub(h.at.n) * MS, if h.closes_again > h.now { h.closes_again - h.now } else { 0 })
+        next = .Some(std.num.min(next ?? h.now + left, h.now + left))
+    }
+    next
+}
+
+priv const PRUNE_EVERY_NS: u64 = 3600 * 1000 * MS
+
+pub fn Host.prunes(mut h: Host) { h.m.prune(h.at); h.timer(PRUNE_EVERY_NS, .Prune) }
+
+/// Does what is due now.
+pub fn Host.step(mut h: Host) {
+    let (now, due): (u64, Vec<Due>) = (h.now, [])
+    let rest: Vec<Timer> = []
+    for one in h.timers { if one.at <= now { due.push(one.due) } else { rest.push(one) } }
+    h.timers = rest
+    h.sends_away()
+    h.judges_who_left()
+    h.settles_clipboards()
+    for news in h.live.end_asks(h.m, h.at) { h.announce(news) }
+    for one in due {
+        match one {
+            .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),
+            .Early { at, asked } => h.waited(at, asked),
+            .Lease { block, number } => h.lease_is_over(block, number),
+            .Sent(operation) => h.input_became(operation, .None, .Unknown, .None),
+            .Answer(operation) => h.answer_is_late(operation),
+            .Approval(id) => h.approval_expired(id),
+            .Listens(number) => h.answer_listeners(.Some(number)),
+            .Who(number) => h.who_is_late(number),
+            .Opens => h.opens_anyway(),
+            .Call(number) => h.call_is_due(number),
+            .Clipboard(number) => h.clipboard_late(number),
+            .Counts => h.counts_again(),
+            .Awake => h.awake_again(),
+            .Look(number) => h.looks_too_long(number),
+            .Stamps => h.stamps(),
+            .Unanswered(number) => h.no_stamp(number),
+            .Prune => h.prunes(),
+            .Copy => h.copies(),
+            .Store => h.is_time_for_store(),
+            .Comes(number) => h.did_not_come(number),
+            .Returns(number) => h.did_not_return(number),
+            .ComeBack => h.programs_come_back(),
+            .OwnAgain => h.own_go_on(),
+            .Leaves => h.leaves_over(),
+            .Logged => h.knows_unlogged(),
+        }
+    }
+    // What is on its way to the next server is closed by that one, which would miss it otherwise.
+    if h.is_busy() || h.upgrading.withholds || h.closes_again > now { return }
+    let over: Vec<wire.OperationId> = []
+    h.m.closes.for_each { _k, close => if close.until.n <= h.at.n { over.push(close.close) } }
+    if over.is_empty() { return }
+    h.closes_again = now + 1000 * MS
+    for close in over { h.later(.Own(.CloseExpired(close))) }
+}

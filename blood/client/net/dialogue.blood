@@ -3,6 +3,8 @@
 namespace bphux.net
 
 priv const TALK_NS: u64 = 120000000000
+/// Longer deadline for host-access actions such as cross-host session transfers.
+priv const LONG_TALK_NS: u64 = 600000000000
 
 /// One dialogue: `number` is what `Core` calls it, `place` the directory that is its own.
 pub struct Dialogue {
@@ -26,7 +28,7 @@ pub fn Acting.start_talk(mut a: Acting, r: bphux.state.PluginRun, number: u64, t
     let made = try { std.os.mkdir(place, 0o700)?; true } catch { std.os.Errno { .. } => false }
     let task = action_task(r, core.state_dir, tag, place, a.phux)
     task.listens = true
-    task.limit_ns = TALK_NS
+    task.limit_ns = if r.host_access { LONG_TALK_NS } else { TALK_NS }
     // A little more than its longest line.
     task.most = 70000
     if !made || !jobs.start(task, core.now_ns) {

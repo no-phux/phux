@@ -1,0 +1,219 @@
+/// What nobody stores: what a person has not seen yet, and what waits for them or works, as lists count it.
+namespace edge
+
+priv struct Desk { m: state.Model, live: Live, n: u64 = 0 }
+
+priv fn desk() -> Desk {
+    Desk { m: state.Model.new(wire.HostKey { hi: 9, lo: 9 }, wire.SessionKey { hi: 1, lo: 1 }, wire.Stamp { n: 1 }), live: Live.new() }
+}
+
+/// The owner asks, and nothing stands in the way.
+pub fn Desk.does(mut d: Desk, move ask: state.Ask, is_part: bool = false) fails { wire.Fault, state.Refusal } {
+    d.n += 1
+    let now = wire.Stamp { n: 1_000 + d.n }
+    let caller = state.Caller.server()
+    let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
+    creators.insert(wire.CreatorName.new("phux.terminal")?, [wire.CreatorGeneration { n: 1 }])
+    let filled: Vec<state.Filled> = [state.Filled { facts: wire.Facts { placeable: !is_part, ..facts() }, started_by: caller.attribution() } for _ in ask.new_blocks()]
+    let given = state.Given { server: wire.InstanceId { hi: 5, lo: 5 }, now, creators, filled, rights: state.Rights.owner(), seed: std.crypto.sha256(std.bytes.of_str("${d.n}")), whole_before: true }
+    let done = d.m.apply(wire.OperationId { hi: 1, lo: d.n }, ask, given, caller)?
+    let _ = d.live.follow(Commit { done, ask, at: now, after: d.m })
+}
+
+pub fn Desk.opens(mut d: Desk, move at: wire.PlaceAt, reach: wire.Reach = .Granted, bound_to: Option<wire.BlockKey> = .None) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+    let was = d.m.blocks.keys_cloned()
+    d.does(.Op(.Open(wire.OpOpen { block: wire.NewBlock { bound_to, on_end: .Keep, ..shell(reach, "b${d.n}")? }, at })), bound_to is .Some(_))?
+    d.m.blocks.keys_cloned().find({ key => !was.contains(key) }) ?? hidden()
+}
+
+pub fn Desk.block(mut d: Desk, reach: wire.Reach = .Granted) -> wire.BlockKey fails { wire.Fault, state.Refusal } { d.opens(.NewTab(wire.PlaceAtNewTab { session: d.m.intake }), reach)? }
+/// A part of that block, without a place of its own.
+pub fn Desk.part(mut d: Desk, of: wire.BlockKey) -> wire.BlockKey fails { wire.Fault, state.Refusal } { d.opens(.Detached(wire.PlaceAtDetached { session: d.m.intake, why: .NoView }), .Granted, .Some(of))? }
+
+pub fn Desk.says(mut d: Desk, block: wire.BlockKey, activity: wire.Activity, at: u64) -> News { d.live.status(d.m, block, wire.Status { activity: .Known(activity) }, wire.Stamp { n: at }) }
+pub fn Desk.rings(mut d: Desk, block: wire.BlockKey, at: u64) -> News { d.live.happened(d.m, block, .Bell, wire.Stamp { n: at }) }
+
+/// A person, or a program, says at `now` that it saw all until then.
+pub fn Desk.looks(mut d: Desk, block: wire.BlockKey, up_to: u64, now: u64, is_person: bool = true) -> News {
+    let at = wire.LookedAt { block: wire.BlockRef { host: d.m.host, block }, up_to: wire.Stamp { n: up_to } }
+    d.live.seen(d.m, is_person, wire.Looked { blocks: [at] }, wire.Stamp { n: now })
+}
+
+priv fn program() -> Viewer { Viewer { is_person: false, ..Viewer.owner() } }
+/// Who sees what anybody was given, and no more.
+priv fn stranger(m: state.Model) -> Viewer { restricted([state.Clause { on: .Everything, verbs: [.Inventory, .Observe] }], m) }
+
+pub fn Desk.row(d: Desk, block: wire.BlockKey, v: Viewer = Viewer.owner()) -> wire.BlockView fails { wire.Fault } {
+    if d.live.session_view(d.m, wire.InstanceId { hi: 5, lo: 5 }, d.m.intake, v) is .Some(all) { for one in all.blocks { if one.block.key == block { return one.clone() } } }
+    fail wire.Fault.Short("the block")
+}
+pub fn Desk.unseen(d: Desk, block: wire.BlockKey, v: Viewer = Viewer.owner()) -> Option<wire.UnseenWhat> fails { wire.Fault } { if d.row(block, v)?.unseen is .Some(one) { if one.what is .Known(what) { return .Some(what) } }; .None }
+
+/// How many wait for somebody, and how many have something new, in the list of sessions.
+pub fn Desk.counts(d: Desk, v: Viewer = Viewer.owner()) -> (u32, u32) { if d.live.line(d.m, d.m.intake, v) is .Some(line) { (line.needs_you, line.unseen) } else { (99, 99) } }
+
+pub fn Desk.told(d: Desk, news: News, v: Viewer = Viewer.owner()) -> Vec<wire.Change> {
+    let out: Vec<wire.Change> = []
+    for one in news.events(d.m, d.live, v, .None) { if one.event.change is .Known(change) { out.push(change.clone()) } }
+    out
+}
+
+/// Looking on one device clears it on all, and everybody hears of it.
+test "a phone and a desktop share what is unseen" {
+    let d = desk()
+    let block = d.block()?
+    let news = d.rings(block, 10)
+    assert d.told(news)[0] is .Unseen(one) && one.unseen is .Some(_)
+    assert d.counts() == (0, 1)
+    // The phone (2) shows it, and the desktop (1) shows nothing.
+    let _ = d.live.showing(d.m, 1, true, [])
+    let cleared = d.live.showing(d.m, 2, true, [block])
+    assert d.told(cleared)[0] is .Unseen(one) && one.unseen is .None
+    assert d.unseen(block)? is .None && d.counts() == (0, 0)
+    // While it is on that screen, nothing in it is unseen.
+    let news = d.rings(block, 20)
+    assert d.told(news).is_empty()
+    let _ = d.live.showing(d.m, 2, true, [])
+    let _ = d.rings(block, 30)
+    assert d.unseen(block)? == Option.Some(.Bell)
+    // A phone that is gone shows nothing any more.
+    let _ = d.live.showing(d.m, 2, true, [block])
+    let _ = d.live.client_gone(2)
+    let _ = d.rings(block, 40)
+    assert d.unseen(block)? == Option.Some(.Bell)
+}
+
+test "an agent looking clears nothing" {
+    let d = desk()
+    let block = d.block()?
+    let news = d.rings(block, 10)
+    // It has none of its own, and still gets the number.
+    assert d.told(news, program())[0] is .Other
+    assert d.unseen(block, program())? is .None && d.counts(program()) == (0, 0)
+    let _ = d.live.showing(d.m, 5, false, [block])
+    let _ = d.looks(block, 99, 99, false)
+    assert d.unseen(block)? == Option.Some(.Bell)
+    let _ = d.looks(block, 99, 99)
+    assert d.unseen(block)? is .None
+    // Nor does what it shows count as seen.
+    let _ = d.rings(block, 100)
+    assert d.unseen(block)? == Option.Some(.Bell)
+}
+
+test "seen in the future clears only until now" {
+    let d = desk()
+    let block = d.block()?
+    let _ = d.rings(block, 50)
+    // What they saw was older than the last one, and then a clock that runs ahead: it happened after the server's own now.
+    for (up_to, now) in [(49u64, 60u64), (9_999, 49)] {
+        let _ = d.looks(block, up_to, now)
+        assert d.unseen(block)? == Option.Some(.Bell)
+    }
+    let _ = d.looks(block, 9_999, 50)
+    assert d.unseen(block)? is .None
+    let _ = d.rings(block, 51)
+    assert d.unseen(block)? == Option.Some(.Bell)
+}
+
+test "a weaker thing never hides a stronger one" {
+    let d = desk()
+    let block = d.block()?
+    let _ = d.says(block, .Working, 1)
+    let _ = d.says(block, .Done, 2)
+    let _ = d.rings(block, 3)
+    assert d.row(block)?.unseen == Option.Some(wire.Unseen { what: .Known(.Finished), since: wire.Stamp { n: 2 } })
+}
+
+/// Only what the server saw at work can finish.
+test "what a creator says first is not a finish" {
+    let d = desk()
+    let block = d.block()?
+    let _ = d.says(block, .Done, 1)
+    assert d.row(block)?.finished is .None && d.unseen(block)? is .None
+    let _ = d.says(block, .NeedsYou, 2)
+    assert d.counts() == (1, 0)
+    let news = d.says(block, .Done, 3)
+    assert d.row(block)?.finished == Option.Some(wire.Stamp { n: 3 })
+    assert d.told(news, program()).any({ one => one is .Finished(_) })
+    assert d.counts() == (0, 1)
+    // Another run starts over: it says nothing yet, and asks nothing.
+    let _ = d.says(block, .Working, 4)
+    let _ = d.live.ask(d.m, block, wire.Ask { id: wire.AskId.new("q")?, revision: 1, title: "Go?", form: .Known(.Confirm), answerable: true, answer_by: .Known(.Anyone), exact: false }, wire.Stamp { n: 5 })
+    assert d.row(block)?.asks.len() == 1
+    let run = d.row(block)?.block.run ?? { fail wire.Fault.Short("a run") }
+    d.does(.RunEnded { block, run: run.id, outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None })?
+    assert d.row(block)?.asks.is_empty()
+    d.does(.Op(.RunAgain(wire.OpRunAgain { block, expected: d.row(block)?.block.revision })))?
+    let _ = d.says(block, .Done, 9)
+    assert d.row(block)?.finished == Option.Some(wire.Stamp { n: 3 })
+}
+
+/// The lists count what is not `off`. A phone that is away is called by less: a new number there is news too.
+test "a silent block is counted by how silent it is" {
+    let d = desk()
+    let block = d.block()?
+    for (notices, listed, calls, works) in [(wire.Notices.On, 1u32, 1u64, 1u64), (.UnreadOnly, 1, 0, 1), (.Off, 0, 0, 0)] {
+        d.does(.Op(.BlockNotices(wire.OpBlockNotices { block, notices })))?
+        let _ = d.says(block, .NeedsYou, 1)
+        assert d.counts().0 == listed && d.live.waiting(d.m) == calls
+        let _ = d.says(block, .Working, 2)
+        assert d.live.working(d.m) == works
+        // It keeps the computer awake.
+        assert d.live.at_work() == 1
+    }
+}
+
+/// A pane and the conversation of the agent in it are one to a person.
+test "a part is counted and seen as the block it is bound to" {
+    let d = desk()
+    let pane = d.block()?
+    let part = d.part(pane)?
+    // Whichever says that it waits, and when both do.
+    for (says, of, waits) in [(pane, wire.Activity.Working, 0u32), (part, .NeedsYou, 1), (pane, .NeedsYou, 1)] {
+        let _ = d.says(says, of, 1)
+        assert d.live.waiting(d.m) == waits.to_u64() && d.counts().0 == waits
+    }
+    let _ = d.says(pane, .Working, 2)
+    assert d.live.waiting(d.m) == 1 && d.live.working(d.m) == 1
+    let _ = d.says(part, .Working, 2)
+    assert d.live.waiting(d.m) == 0 && d.live.working(d.m) == 1
+
+    // What it brings marks the pane alone, until either is looked at.
+    let _ = d.says(part, .Done, 3)
+    assert d.unseen(part)? is .None && d.unseen(pane)? == Option.Some(.Finished) && d.counts() == (0, 1)
+    let _ = d.looks(part, 3, 4)
+    assert d.counts() == (0, 0)
+    let _ = d.rings(part, 5)
+    assert d.unseen(part)? is .None && d.unseen(pane)? == Option.Some(.Bell) && d.counts() == (0, 1)
+    let _ = d.live.showing(d.m, 1, true, [part])
+    assert d.counts() == (0, 0)
+    // Both are on that screen.
+    for one in [part, pane] { let _ = d.rings(one, 6) }
+    assert d.counts() == (0, 0)
+}
+
+/// Who may see the part alone has only that to count.
+test "a part of a hidden block counts as itself" {
+    let d = desk()
+    let pane = d.block(.OwnerOnly)?
+    let part = d.part(pane)?
+    let _ = d.says(part, .NeedsYou, 1)
+    assert d.counts(stranger(d.m)).0 == 1 && d.counts().0 == 1
+    let _ = d.says(pane, .NeedsYou, 2)
+    assert d.counts(stranger(d.m)).0 == 1 && d.counts().0 == 1
+}
+
+/// Somebody who may not see a block only counts.
+test "news of a hidden block is only a number" {
+    let d = desk()
+    let block = d.block(.OwnerOnly)?
+    let news = d.says(block, .NeedsYou, 1)
+    let guest = stranger(d.m)
+    let heard = d.told(news, guest)
+    assert heard.len() > 0 && heard[0] is .Other && !heard.any({ one => one is .Status(_) })
+    assert d.counts(guest) == (0, 0) && d.counts() == (1, 0)
+    let _ = d.live.client(wire.ClientLine { client: wire.ClientRef { id: 3, name: "me" } })
+    let host = d.live.host_view(d.m, wire.InstanceId { hi: 5, lo: 5 }, "studio", guest)
+    assert host.clients.is_empty() && host.stops.is_empty()
+    assert d.live.host_view(d.m, wire.InstanceId { hi: 5, lo: 5 }, "studio", Viewer.owner()).clients.len() == 1
+}

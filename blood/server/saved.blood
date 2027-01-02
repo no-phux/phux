@@ -1,0 +1,187 @@
+/// What one run of a terminal leaves for the next: the folder it was last in, and how what runs in it can go on.
+///
+/// The server forgets it when the program ended by itself: whoever ran it was done.
+namespace phuxd
+
+priv const SAVED: str = "terminal.saved/1"
+/// How often it is written at most, as a program can change its folder as often as it likes.
+priv const EVERY_NS: u64 = 1_000_000_000
+/// How often the program that said how to go on is looked for.
+priv const LOOKS_AGAIN_NS: u64 = 500_000_000
+/// One that is gone for so long has ended, and its terminal has not.
+priv const GOES_NS: u64 = 2_000_000_000
+
+@derive(Eq, std.Json)
+pub struct Saved {
+    @std.Json(omit_empty)
+    pub directory: Option<str> = .None,
+    /// The one that an agent, or its hook, said it has.
+    @std.Json(omit_empty)
+    pub conversation: Option<agents.Conversation> = .None,
+    /// What the program wants to be started with again (OSC 7577), and the same in the older way.
+    @std.Json(omit_empty)
+    pub program: Option<terminal.ProgramRun> = .None,
+    @std.Json(omit_empty)
+    pub token: Option<terminal.Token> = .None,
+    /// The questions of `phux ask` there, the newest last.
+    @std.Json(omit_empty: true)
+    pub asked: Vec<agents.Name> = [],
+}
+
+/// One that can't be read is nothing.
+pub fn saved_from(kept: Option<wire.Opaque>) -> Saved {
+    let .Some(one) = kept else { return Saved {} }
+    if one.format != SAVED { return Saved {} }
+    std.json.decode_bytes<Saved>(one.bytes) ?? { Saved {} }
+}
+
+/// Which process said it.
+@derive(Copy)
+pub struct Whom { pub pid: i32, pub started: u64 }
+
+/// What a run would leave now, and what of that is written.
+pub struct Leaves {
+    pub now: Saved,
+    written: Saved,
+    at: Option<u64> = .None,
+    /// What its programs prove with that they are in this terminal. Empty if nobody listens to that.
+    pub secret: str = "",
+    pub heard: terminal.Heard = terminal.Heard {},
+    /// Who gave the token.
+    pub gave: Option<Whom> = .None,
+    looks_at: u64 = 0,
+    gone: Option<u64> = .None,
+}
+
+/// A run that starts with this. What the program before wanted is spent, and this one says it anew. Its conversation
+/// is only known from there until it does.
+pub fn Leaves.of(had: Saved, secret: str) -> Leaves {
+    // That one was open is told once.
+    let asked = [agents.Name { is_open: .None, ..one.clone() } for one in had.asked]
+    Leaves { now: Saved { program: .None, token: .None, asked, ..had.clone() }, written: had.clone(), secret: secret.clone() }
+}
+
+/// One that goes on.
+pub fn Leaves.goes_on(had: Saved, secret: str, now: u64) -> Leaves {
+    let l = Leaves { now: had.clone(), written: had.clone(), secret: secret.clone() }
+    if had.program is .Some(p) { l.heard.note(p.pid, p.time, now) }
+    l
+}
+
+pub fn Leaves.talks(mut l: Leaves, said: agents.Conversation) {
+    if said.closed != Option.Some(true) { l.now.conversation = .Some(said.clone()); return }
+    if l.now.conversation is .Some(had) { if had.provider == said.provider && had.native_id == said.native_id { l.now.conversation = .None } }
+}
+
+/// The program says how to start it again.
+pub fn Leaves.wants(mut l: Leaves, p: terminal.ProgramRun) {
+    if l.now.program is .Some(had) { if had.pid == p.pid && p.time < had.time { return } }
+    l.now.program = .Some(p.clone())
+    l.gone = .None
+}
+
+/// Or that it is not to be.
+pub fn Leaves.takes_back(mut l: Leaves, pid: u32) { if l.now.program is .Some(had) { if had.pid == pid { l.now.program = .None } } }
+
+/// When there is something to do with it.
+pub fn Leaves.until(l: Leaves) -> Option<u64> {
+    let at: Option<u64> = if l.now != l.written { .Some(if l.at is .Some(t) { t + EVERY_NS } else { 0 }) } else { .None }
+    if l.now.program is .Some(_) || l.now.token is .Some(_) { at = .Some(std.num.min(at ?? l.looks_at, l.looks_at)) }
+    at
+}
+
+/// What is to be written, if it is not yet. With `all` it does not wait.
+pub fn Leaves.take(mut l: Leaves, now: u64, all: bool = false) -> Option<wire.Opaque> {
+    if l.now == l.written || (!all && (if l.at is .Some(t) { now < t + EVERY_NS } else { false })) { return .None }
+    l.written = l.now.clone()
+    l.at = .Some(now)
+    .Some(wire.Opaque { format: SAVED, bytes: std.bytes.of_str(std.json.encode(l.now)) })
+}
+
+/// Forgets what a program said that ended while its terminal did not.
+pub fn Leaves.look(mut l: Leaves, now: u64, is_there: Whom -> bool) {
+    if now < l.looks_at || (l.now.program is .None && l.now.token is .None) { return }
+    l.looks_at = now + LOOKS_AGAIN_NS
+    let (program, token) = (if l.now.program is .Some(p) { !is_there(Whom { pid: p.pid.to_i32(), started: p.started }) } else { false }, if l.gave is .Some(who) { l.now.token is .Some(_) && !is_there(who) } else { false })
+    if !program && !token { l.gone = .None; return }
+    let since = l.gone ?? now
+    l.gone = .Some(since)
+    if now < since + GOES_NS { return }
+    if program { l.now.program = .None }
+    if token { l.now.token = .None }
+    l.gone = .None
+}
+
+// ---- Of the terminals ----
+
+/// What a run of a terminal proves that it is in it with. Who knows one can't tell another.
+pub fn secret_of(s: terminal.Settings, block: wire.BlockKey, run: wire.RunId) -> str {
+    if !s.again.hears { return "" }
+    std.enc.hex_str(std.crypto.sha256(std.bytes.of_str("${s.again.seed}:${block.hi}:${block.lo}:${run.n}")))
+}
+
+/// Writes what it would leave now, if that is not too soon.
+pub fn Shells.keep(mut s: Shells, i: u64, all: bool = false) {
+    let kept = s.all[i].leaves.take(s.clock.ns, all) ?? { return }
+    let one = s.all[i].clone()
+    s.says.push(.Keep(creator.Keep { generation: one.generation, block: one.block, run: one.run, state: kept }))
+}
+
+/// The server ends.
+pub fn Shells.keep_all(mut s: Shells) { for i in 0..s.all.len() { if !s.all[i].is_over { s.keep(i, true) } } }
+
+pub fn Shells.look_at_leaves(mut s: Shells, i: u64) needs { Shelled } {
+    s.all[i].leaves.look(s.clock.ns) { who => began_at(who.pid) == Option.Some(who.started) }
+    s.keep(i)
+}
+
+/// A program says with its terminal's secret how to start it again.
+pub fn Shells.hears_resume(mut s: Shells, i: u64, body: str) needs { Shelled } {
+    let now = s.clock.at.n / 1000
+    match terminal.report_of(std.bytes.of_str(body), s.all[i].leaves.secret, now, s.all[i].leaves.heard) {
+        .Ignored => return,
+        .Clears { pid } => if pid is .Some(who) { s.all[i].leaves.takes_back(who) },
+        .Wants(said) => {
+            s.all[i].leaves.heard.note(said.pid, said.time, now)
+            let program = s.program_of(i, said)
+            s.all[i].leaves.wants(program)
+        },
+    }
+    s.keep(i)
+}
+
+/// Whether `pid` is in front, and the shell of the terminal started it.
+priv fn Shells.is_job(s: Shells, i: u64, pid: i32) -> bool needs { Shelled } {
+    let .Some((child, front)) = s.ts.processes(s.all[i].n) else { return false }
+    front == Option.Some(pid) && parent_of(pid) == Option.Some(child)
+}
+
+/// With who that is. Only one that the person's shell started, and who is that person, is trusted.
+priv fn Shells.program_of(s: Shells, i: u64, said: terminal.Wanted) -> terminal.ProgramRun needs { Shelled } {
+    let pid = if said.pid < 0x8000_0000 { said.pid.to_i32() } else { 0 }
+    let (ours, uid, started) = (std.os.current_euid() ?? 0, uid_of(pid), began_at(pid))
+    let trusted = pid > 1 && ours != 0 && uid == Option.Some(ours) && started is .Some(_) && s.is_job(i, pid)
+    let env: Vec<(str, str)> = []
+    if trusted { for name in s.settings.again.env { if var_of(pid, name) is .Some(value) { env.push((name.clone(), value)) } } }
+    terminal.ProgramRun {
+        argv: said.argv.clone(), cwd: either(said.cwd, folder_in_use(pid)), pid: said.pid, started: started ?? 0, uid: uid ?? ours, time: said.time, trusted, env,
+    }
+}
+
+/// The older way. One that the shell started, or that has the terminal instead of a shell, may say so.
+pub fn Shells.hears_token(mut s: Shells, i: u64, token: Option<terminal.Token>) needs { Shelled } {
+    let .Some((child, front)) = s.ts.processes(s.all[i].n) else { return }
+    let pid = front ?? { return }
+    let started = began_at(pid) ?? { return }
+    if !(if pid == child { !is_any_shell(pid) } else { s.is_job(i, pid) }) { return }
+    s.all[i].leaves.now.token = token.clone()
+    s.all[i].leaves.gave = .Some(Whom { pid, started })
+    s.keep(i)
+}
+
+/// The settings say what may start again by itself.
+pub fn again_from(c: config.RestoreConfig, seed: str) -> terminal.Again {
+    let env = shipped.variables()
+    env.append_cloned(c.program_env)
+    terminal.Again { hears: c.program_resume, trust: [one.command.clone() for one in c.trust], env, programs: [(one.app.clone(), one.command.clone()) for one in c.program], seed: seed.clone() }
+}

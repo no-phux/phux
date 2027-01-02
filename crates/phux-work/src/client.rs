@@ -10,8 +10,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::endpoint::Endpoint;
 use crate::error::Error;
-use crate::service::Endpoint;
 use crate::wire::{BUILD, Envelope, Fault, Request, Response};
 
 // Each call names the only reply it accepts, even when variants share a payload type.
@@ -29,6 +29,7 @@ mod exchange;
 use exchange::{Failed, classify_reply, exchange, prompt};
 mod lifeline;
 use lifeline::Patience;
+mod remote;
 
 /// How long a call waits for a keeper to start answering.
 const CONNECT_BUDGET: Duration = Duration::from_secs(2);
@@ -100,7 +101,8 @@ pub trait Exchange: std::fmt::Debug + Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`Error::Keeper`] when the exchange breaks or `lifeline` closes first.
+    /// [`Error::NotAsked`] when the keeper was not reached, [`Error::HubLost`]
+    /// when the exchange breaks, and [`Error::Keeper`] when `lifeline` closes first.
     fn exchange(
         &self,
         line: &str,
@@ -161,13 +163,7 @@ impl Client {
     fn call_within(&self, request: Request, patience: Patience<'_>) -> Result<Response, Error> {
         match &self.route {
             Route::Local(local) => local.call_within(request, patience),
-            Route::Remote(remote) => {
-                let line = encode_request(&request)?;
-                let reply = remote.exchange(&line, patience.reply, patience.lifeline)?;
-                let response = serde_json::from_str(&reply)
-                    .map_err(|err| Error::Keeper(format!("unreadable reply: {err}")))?;
-                Ok(classify_reply(response)?)
-            }
+            Route::Remote(remote) => remote::call(remote, request, patience),
         }
     }
 }

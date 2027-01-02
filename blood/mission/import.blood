@@ -1,0 +1,71 @@
+/// `phux mission import`: the tasks of phux 1.x, each once. The store that they are in stays as it is.
+namespace mission
+
+/// A task as phux 1.x kept it.
+priv struct Old { alias: str, title: str, brief: str, state: str, is_gone: bool, changed: str }
+
+/// Beside the folder that phux gives this plugin.
+priv fn store_path() -> str needs { std.sys.Env } {
+    let own = std.sys.Env.var("PHUX_PLUGIN_STATE") ?? ""
+    "${own[..own.find("/plugin-state/") ?? own.len()]}/work/work-v1.sqlite"
+}
+
+priv const OLD_TASKS: str = "SELECT display_alias, repo, title, description, state, archived, updated_at FROM objective ORDER BY created_at, repo, alias_number"
+
+priv fn old_tasks(path: str, repo: Option<str>) -> Vec<Old> needs { store.Sqlite, std.sys.Fs } fails { store.Error } {
+    if !(std.sys.Fs.exists(path) ?? false) { return [] }
+    let c = store.Conn.open(path, .ReadOnly)?
+    c.wait(5000)
+    let rows = try c.rows(OLD_TASKS, [])
+    c.close()
+    let (left, over): (Vec<Old>, Vec<Old>) = ([], [])
+    for r in rows? {
+        if repo is .Some(only) && words_of(r[1]) != only { continue }
+        let one = Old { alias: words_of(r[0]), title: words_of(r[2]), brief: words_of(r[3]), state: words_of(r[4]), is_gone: !(r[5] is .Integer(0)), changed: words_of(r[6]) }
+        // What is left to do comes first, should there be no room for all.
+        if one.is_gone || one.state == "done" { over.push(one) } else { left.push(one) }
+    }
+    left.append_move(over)
+    left
+}
+
+priv fn words_of(v: store.Value) -> str { match v { .Text(said) => said.clone(), .Integer(n) => "$n", _ => "" } }
+
+priv fn Old.task(o: Old) -> Task needs { std.sys.Clock } {
+    let t = Task.new(o.title, o.brief)
+    t.set("old", word(o.alias))
+    if o.is_gone { t.set("dropped", number(now())) }
+    t.say(.None, "was ${o.alias} in phux 1.x: ${o.state}, last changed ${o.changed}")
+    if o.state == "done" { t.set("done", record([("at", number(now())), ("note", word("done in phux 1.x"))])) }
+    t
+}
+
+/// How many came now. Another import at the same time wants the same number, so one of the two looks again.
+pub fn Phux.import(p: Phux, m: Mission, repo: Option<str>) -> u64 needs { Io } fails { No } {
+    if !p.there.is_empty() { fail no("unsupported_server", "the tasks of phux 1.x are brought on the computer that has them", "run `phux mission import` there", 2) }
+    let path = store_path()
+    let all = old_tasks(path, repo) catch {
+        why => fail no("mission_store", "the tasks of phux 1.x could not be read: ${why.text()}", "they are in $path, which was not changed"),
+    }
+    let (now, came): (Mission, u64) = (m.clone(), 0)
+    for o in all {
+        let t = o.task()
+        let is_new = p.brings(mut now, mut t) catch {
+            why => fail no(why.code, "$came of ${all.len()} tasks came now, then: ${why.message}. The next import goes on there", why.remedy, why.exit),
+        }
+        if is_new { came += 1 }
+    }
+    p.say_line(m.at)?
+    came
+}
+
+/// Whether it was not there yet.
+priv fn Phux.brings(p: Phux, mut m: Mission, mut t: Task) -> bool needs { Io } fails { No } {
+    loop {
+        let name = text(t.v, "old")
+        if m.tasks.any({ one => text(one.1.v, "old") == name }) { return false }
+        let n = m.next()
+        if p.put(m.at, key_of(n), .Some(t.fitting()), 0)? { m.tasks.push((n, t.clone())); return true }
+        m = p.mission_at(m.at, m.session)? ?? { fail no_task(n) }
+    }
+}

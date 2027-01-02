@@ -1,0 +1,40 @@
+/// `phux`: the command line of phux, written in Blood.
+Package {
+    name: "phux"
+    version: "0.1.0"
+    entry: "phux.main"
+    deps: [
+        Dep { name: "regex", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/regex" }, caps: [] }
+        Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/image" }, caps: [] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/ui/tokens" }, caps: [] }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "agents", caps: [] }
+        Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }
+        Dep { name: "chat", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "config", caps: [.Fs, .Env, .Process], allow_ffi: true }
+        Dep { name: "document", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "page", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "terminal", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "tile", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "lua", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
+        Dep { name: "plugin", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
+        Dep { name: "mail", caps: [.Fs, .Clock, .Random, .Process], allow_ffi: true }
+        Dep { name: "mission", caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Random], allow_ffi: true }
+        Dep { name: "machine", caps: [], allow_ffi: true }
+        Dep { name: "phuxd", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio], allow_ffi: true }
+        Dep { name: "state", caps: [] }
+        Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }
+        Dep { name: "share", caps: [], allow_ffi: true }
+        Dep { name: "inside", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
+        Dep { name: "shipped", caps: [] }
+        Dep { name: "window", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "wire", caps: [] }
+        Dep {
+            name: "toml"
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/toml" }
+            caps: []
+        }
+    ]
+    ffi: Ffi { symbols: ["bphux_*", "cfmakeraw", "dup2", "fchdir", "getppid", "setsockopt", "signal", "tcgetattr", "tcsetattr"] },
+    test_caps: [.Fs]
+}

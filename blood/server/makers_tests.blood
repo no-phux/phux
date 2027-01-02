@@ -1,0 +1,48 @@
+namespace phuxd
+
+test "what is about a run waits until its creator is told to start it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let h = bare_host()?
+        let (block, run, generation) = (wire.BlockKey { hi: 0, lo: 1 }, wire.RunId { n: 2 }, wire.CreatorGeneration { n: 1 })
+        h.is_up(Maker { id: 1, name: wire.CreatorName.new(terminal.NAME)?, declaration: declaration()?, generation: .Some(generation), line: [0; 32] })
+        h.give_then(.Payload(block), .Starts { block, run })
+        h.makers[0].told = [.Stop(creator.Stop { generation, block, run }), .Credit(creator.Credit { generation, bytes: 5 })]
+        let now = h.mail_for(0)
+        assert now.len() == 1 && now[0] is .Credit(_)
+        h.stored(1, .Payload(.None))
+        let then = h.mail_for(0)
+        assert then.len() == 1 && then[0] is .Stop(_)
+        assert h.mail_for(0).is_empty()
+    }
+}
+
+/// Opens a block of this creator, and before how to start it is read there is a size for it, and it is stopped or closed.
+/// What the creator hears once it is read.
+priv fn stopped_early(of: str, closes_it: bool) -> (Evil, str) fails { wire.Fault, state.Refusal, Turned, Misread } {
+    let k = evil_app()?
+    let id = if of == EVIL { k.returns(.None)?.id } else { 1 }
+    k.holds_starts = true
+    let at = k.opens(of)?
+    let owner = k.b.owner()
+    k.b.h.sized(at.block, At { client: owner, stream: wire.StreamId { n: 1 } }, wire.Size { width: 132, height: 40, unit: .Known(.Cells) })
+    if closes_it {
+        k.b.h.change(state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }, .Op(closes(.Block(at.block))), Beside {})?
+        k.settle()
+    } else { k.stops(at, true)? }
+    assert k.hears_all(id) == ""
+    k.reads_starts()
+    let heard = k.hears_all(id)
+    (k, heard)
+}
+
+test "a start that is late is followed by its stop, and one whose block was closed meanwhile is not sent" {
+    for closes_it in [false, true] {
+        let (k, heard) = stopped_early(EVIL, closes_it)?
+        std.test.assert_eq("a program hears: $heard", heard, if closes_it { "closed" } else { "start 1, 132 wide, stop now" })
+        // One of this server did not begin, so nothing of it is left to stop.
+        let (own, heard) = stopped_early(terminal.NAME, closes_it)?
+        std.test.assert_eq("a terminal hears", heard.contains("start"), false)
+        assert own.b.h.m.stops.is_empty() && k.b.h.m.stops.len() == (if closes_it { 1 } else { 0 })
+        if !closes_it { assert own.run(own.has(terminal.NAME))?.state == .Failed }
+    }
+}

@@ -44,7 +44,8 @@ SOFTWARE.
 
 ## Spleen bitmap font (BSD-2-Clause)
 
-`crates/phux-record/assets/spleen-8x16.hex`, Spleen 2.1.0, compiled into phux.
+`crates/phux-record/assets/spleen-8x16.hex`, Spleen 2.1.0, compiled into phux
+(`blood/cli/draw/face_*.blood` has the same letters).
 Converted from `spleen-8x16.bdf` (SHA-256
 `b2b05484ba4380c9c6854cc57637235a9fb039c65b5ba38a65289540f8fab7dc`).
 Each HEX line stores the four-digit Unicode encoding followed by `:` and
@@ -119,7 +120,11 @@ Unicode character data and property tables used by `std/unicode.blood`, `std/uni
 `std/url/idna/data.blood`, and `pkg/regex/` are Copyright © 1991-2026 Unicode, Inc.
 Licensed under the Unicode License V3; the full text is in [UNICODE-LICENSE.txt](UNICODE-LICENSE.txt)
 (copied into each packaged tool release archive).
-This notice also covers the normalization tables in `std/text/norm_data.blood`.
+This notice also covers the normalization tables in `std/text/norm_data.blood`, the UCD property
+and case-folding tables in `pkg/fuzzy/ucd.blood`, `pkg/md/flank.blood`, and
+`pkg/md/reference.blood`, the emoji property ranges in `pkg/ui/terminal/render.blood`, the
+line-break and property tables in `pkg/ui/tokens/text.blood`, and the bracket-mirroring subset in
+`pkg/vt/protocol/bidi.blood`.
 
 ### Zstandard — BSD License
 
@@ -292,6 +297,34 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## Lua 5.1 (MIT)
+
+What runs the Lua of people and plugins, in the command line. phux does not
+vendor it: `.config/lua.json` says where it comes from.
+https://www.lua.org
+
+Copyright (C) 1994-2012 Lua.org, PUC-Rio.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ---
 

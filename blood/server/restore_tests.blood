@@ -1,0 +1,51 @@
+namespace phuxd
+
+test "what takes the store's place is what the person asked for, or else the newest copy" {
+    let r = Restoring.of(["--socket", "/a b/phux2.sock", "--from", "/old", "--asks"])?
+    assert r == Restoring { socket: "/a b/phux2.sock", from: .Some("/old"), asks: true }
+    assert with_what(r, ["/new"])? == With.Backup { copy: "/old", is_named: true }
+    r.from = .None
+    assert with_what(r, ["/new", "/older"])? == With.Backup { copy: "/new", is_named: false }
+    let none = match try with_what(r, []) { .Ok(_) => "", .Err(no) => no.why.clone() }
+    assert none == "there is no backup; `phux server restore --socket '/a b/phux2.sock' --empty` begins without one"
+    r.empty = true
+    assert with_what(r, [])? == With.Nothing
+    for wrong in [["--empty"].to_vec(), ["--socket"].to_vec(), ["--socket", "/a", "--force"].to_vec()] {
+        assert match try Restoring.of(wrong) { .Ok(_) => false, .Err(no) => no.usage }
+    }
+}
+
+test "the day of a copy is one that a person reads" {
+    assert day_and_time(std.time.Timestamp { ns: 1798790580 * 1000000000 }) == "2027-01-01 08:03 UTC"
+}
+
+test "the store of the phux in use stays, whatever is to take its place" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd, inside.Place, inside.Own } { provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/nowhere/home")
+        for with in [With.Nothing, .Old, .Backup { copy: "/nowhere/copy.sqlite3", is_named: true }] {
+            let no = match try put("/nowhere/home/.local/state/phux/two/v2.sqlite3", with) { .Ok(_) => "", .Err(no) => no.why.clone() }
+            assert no.starts_with("/nowhere/home/.local/state/phux is the phux that you use")
+        }
+    } }
+}
+
+priv fn lets_go(move b: Begun) needs { Io } {
+    let Begun { address, door, kept, runs_edge, .. } = move b
+    if move runs_edge is .Some(helper) { terminal.kill_helper((move helper).close()) }
+    std.os.close_quiet(move door)
+    kept.close()
+    address.leave()
+}
+
+test "a build of no release starts no server and makes no store in the place of the phux in use" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd, inside.Place, inside.Own } { provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/nowhere/home")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/nowhere/home/.local/state")
+        let files = Files.new()
+        let cold = match try begins(Asked { socket: "/nowhere/home/phux2.sock" }, files) { .Ok(one) => { lets_go(move one); "" }, .Err(no) => no.why.clone() }
+        (move files).release()
+        let made = match try prepare("/nowhere/home/.local/state/phux/two") { .Ok(_) => "", .Err(no) => no.why.clone() }
+        assert cold.starts_with("/nowhere/home/.local/state/phux is the phux that you use")
+        assert made.ends_with("a phux that is in use has /nowhere/home/.local/state/phux")
+    } }
+}

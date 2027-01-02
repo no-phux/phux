@@ -3,6 +3,7 @@ import { aimOf } from "./address.ts";
 import { rowsIn, untilThere } from "./draw.ts";
 import { carriers, letIn } from "./guest.ts";
 import { bytesOf, mouseOf, pasteOf, type Press } from "./keys.ts";
+import { listen } from "./pointer.ts";
 import { whatItWaitsFor, whyNot } from "./refused.ts";
 import { toldIn } from "./told.ts";
 import { isUp } from "./typing.ts";
@@ -229,4 +230,40 @@ test("a phone's keyboard is told by the height, and not by a turned phone or a l
   expect(isUp(true, short, { width: 400, height: 460 })).toBeTrue();
   expect(isUp(true, short, { width: 800, height: 150 })).toBeTrue();
   expect(isUp(false, tall, { width: 800, height: 350 })).toBeFalse();
+});
+
+test("a finger leaves the focus where it is on Android, and the browser does as before elsewhere", () => {
+  const stubs = {
+    window: { setTimeout: () => 0 },
+    cancelAnimationFrame: () => undefined,
+    navigator: { userAgent: "" },
+  };
+  const before = Object.getOwnPropertyDescriptors(globalThis);
+  /** Whether the browser may do its own with a press. */
+  const press = (userAgent: string, pointerType: string) => {
+    stubs.navigator.userAgent = userAgent;
+    const screen = Object.assign(new EventTarget(), { setPointerCapture: () => undefined });
+    listen(screen as unknown as HTMLElement, {
+      cellAt: () => ({ col: 0, row: 0 }),
+      height: () => 10,
+      type: () => undefined,
+      motion: () => false,
+      tapped: () => undefined,
+    });
+    const e = new Event("pointerdown", { cancelable: true });
+    return screen.dispatchEvent(Object.assign(e, { pointerType, button: 0 }));
+  };
+  try {
+    for (const [name, value] of Object.entries(stubs))
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+    expect(press("Linux; Android 15", "touch")).toBeFalse();
+    expect(press("Linux; Android 15", "mouse")).toBeTrue();
+    expect(press("iPhone; CPU iPhone OS 27_0 like Mac OS X", "touch")).toBeTrue();
+  } finally {
+    for (const name of Object.keys(stubs)) {
+      const was = before[name as keyof typeof before];
+      if (was === undefined) Reflect.deleteProperty(globalThis, name);
+      else Object.defineProperty(globalThis, name, was);
+    }
+  }
 });

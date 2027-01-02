@@ -1,0 +1,113 @@
+/// The plugins that phux brings along. They are in the program, and once one is switched on, a folder of the store
+/// has all of them: `.phux-bundled-current` says which folder, and it is changed in one step.
+namespace plugin
+
+pub const POINTER: str = ".phux-bundled-current"
+pub const MARKER: str = ".phux-bundled"
+pub const BUNDLE: str = "builtin.phux-bundle"
+
+/// The folder with what `phux` of this kind brought along, below its data.
+pub fn own_root() -> Option<str> needs { std.sys.Env, std.sys.Process } { config.bundle_root(place.is_dev()) }
+
+priv fn unreadable(path: str, why: str) -> config.Trouble { trouble("distro layer ${path}: ${why}") }
+
+/// The folder that is in use below `root`. One that is named and not there is an error, and never the one before.
+pub fn snapshot(root: str) -> Option<str> needs { std.sys.Fs } fails { config.Trouble } {
+    let pointer = std.path.join(root, POINTER)
+    let about = std.sys.Fs.lstat(pointer) catch { e => if e.kind is .NotFound { return .None } else { fail unreadable(pointer, config.io_reason(e)) } }
+    if !(about.kind is .File) { fail unreadable(pointer, "bundled selector is not a regular file") }
+    let bytes = std.sys.Fs.read_regular_bounded(pointer, 4096) catch { e => { fail unreadable(pointer, config.io_reason(e)) } }
+    let name = (bytes.into_str() ?? "").trim()
+    if !is_address(name) { fail unreadable(pointer, "invalid immutable bundled address") }
+    let dir = std.path.join(root, name)
+    if !is_dir(std.path.join(dir, "distros")) { fail unreadable(dir, "selected immutable bundle is unavailable") }
+    .Some(dir)
+}
+
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } { if (try place.at_end(path)) is .Ok(s) { s.kind is .Dir } else { false } }
+
+/// `plugins/revisions/id-…/` and a digest: what `publish` makes, and nothing that leads elsewhere.
+priv fn is_address(name: str) -> bool {
+    let parts = name.split("/")
+    if parts.len() != 4 || parts[0] != "plugins" || parts[1] != "revisions" || !parts[2].starts_with("id-") || parts[3].len() != 64 { return false }
+    is_hex(parts[2][3..].clone()) && parts[2].len() > 3 && parts[2].len() % 2 == 1 && is_hex(parts[3])
+}
+
+pub fn is_hex(text: str) -> bool { text.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F' }) == text.len() }
+
+pub fn is_own(name: str) -> bool { is_in(name, config.OWN_PLUGINS) }
+
+/// Those that `[builtin-plugins]` has switched on.
+pub fn own_on(c: config.Config) -> Vec<str> { [name.clone() for name in config.OWN_PLUGINS if c.builtin_plugins.get(name) ?? false] }
+
+/// Names there that phux does not bring along. They do nothing.
+pub fn own_unknown(c: config.Config) -> Vec<str> { [name.clone() for (name, _) in c.builtin_plugins.all if !is_own(name)] }
+
+pub fn own_file(snapshot: str, name: str) -> str { "${snapshot}/plugins/${name}/${FILE}" }
+
+/// The name of the one whose manifest is at `path`.
+pub fn own_name(path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let dir = (snapshot(own_root()?) ?? { return .None })?
+    for name in config.OWN_PLUGINS { if own_file(dir, name) == path { return .Some(name.clone()) } }
+    .None
+}
+
+/// Puts those that are switched on below the person's own. One whose id is there already is left out: what the person
+/// wrote wins.
+pub fn add_own(mut c: config.Config, path: str, version: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let names = own_on(c)
+    if names.is_empty() { return }
+    let dir = (snapshot(own_root() ?? { return }) ?? { return }) ?? { return }
+    add_from(mut c, path, dir, names, version)
+}
+
+pub fn add_from(mut c: config.Config, path: str, dir: str, names: Vec<str>, version: str) needs { std.sys.Fs } {
+    let taken: Vec<str> = []
+    for entry in c.plugins { if (try load(manifest_path(entry, path), version)) is .Ok(m) { taken.push(m.id.clone()) } }
+    for name in names {
+        let file = own_file(dir, name)
+        let m = load(file, version) ?? { continue }
+        if !taken.contains(m.id) { c.plugins.push(config.PluginConfigEntry { manifest: file, enabled: true }) }
+    }
+}
+
+/// The manifest that an entry of the config names. A path that does not start at the top starts beside the config.
+pub fn manifest_path(entry: config.PluginConfigEntry, config_path: str) -> str {
+    if entry.manifest.starts_with("/") { entry.manifest.clone() } else { std.path.join(std.path.parent(config_path) ?? "", entry.manifest) }
+}
+
+priv fn stamp(label: str) -> str { "Immutable built-in phux bundle ${label}\n" }
+
+/// Whether a phux of that version brought what is in `dir`.
+pub fn is_of(dir: str, label: str) -> bool needs { std.sys.Fs } {
+    let marked: Option<str> = try std.sys.Fs.read_text(std.path.join(dir, MARKER))
+    (marked ?? "") == stamp(label)
+}
+
+/// Puts what this program brings along into the store below `root`, unless that is there, and makes it the one in
+/// use. `label` is the version with the build. Who calls it holds the store's lock.
+pub fn bring(root: str, files: Vec<File>, label: str, version: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    let plugins = std.path.join(root, "plugins")
+    if snapshot(root)? is .Some(now) {
+        // Another phux with the same number may bring fewer.
+        if is_of(now, label) && files.all({ f => std.sys.Fs.exists(std.path.join(now, f.name)) ?? false }) {
+            // The pointer was only written once all of it was on the disk.
+            verify(now, std.path.file_name(now) ?? "")?
+            return now
+        }
+    }
+    let dir = staging(plugins)
+    errdefer clear(dir)
+    for f in files { put(std.path.join(dir, f.name), f.text)? }
+    put(std.path.join(dir, MARKER), stamp(label))?
+    for f in files { if f.name.ends_with("/${FILE}") { let _ = load(std.path.join(dir, f.name), version)? } }
+    let (to, _) = publish(plugins, BUNDLE, Staged { dir: dir.clone(), root: dir.clone() })?
+    write_whole(std.path.join(root, POINTER), "${to[root.len() + 1..]}\n")?
+    to
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { config.Trouble } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/") catch { e => { fail failed(e) } }
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { e => { fail failed(e) } }
+    if path.ends_with(".sh") || path.ends_with(".py") { with_mode(path, 0o755) }
+}

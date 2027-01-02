@@ -19,12 +19,18 @@ pub(super) async fn read_stream_frames(
         if !frames.is_empty() {
             return Ok(Some(frames));
         }
-        let read = reader
-            .read_buf(pending)
-            .await
-            .map_err(|error| read_error(error, quic))?;
+        let read = match reader.read_buf(pending).await {
+            Ok(read) => read,
+            Err(error) => return Err(failed(LinkError::Read(error), quic).await),
+        };
         if read != 0 {
+            if let Some(quic) = quic {
+                quic.heard();
+            }
             continue;
+        }
+        if let Some(refused) = unheard(quic).await {
+            return Err(refused);
         }
         if let Some(error) = quic.and_then(QuicLink::close_error) {
             return Err(LinkError::Closed(error));
@@ -47,9 +53,24 @@ pub(super) fn try_read_stream_frames(
     }
     match reader.read_buf(pending).now_or_never() {
         None | Some(Ok(0)) => Ok(Vec::new()),
-        Some(Ok(_)) => take_complete_frames(pending),
+        Some(Ok(_)) => {
+            if let Some(quic) = quic {
+                quic.heard();
+            }
+            take_complete_frames(pending)
+        }
         Some(Err(error)) => Err(read_error(error, quic)),
     }
+}
+
+/// [`refused_or`], and a refusal that only came as a reset is asked for again.
+pub(super) async fn failed(error: LinkError, quic: Option<&QuicLink>) -> LinkError {
+    let refused = unheard(quic).await;
+    refused.unwrap_or_else(|| refused_or(error, quic))
+}
+
+async fn unheard(quic: Option<&QuicLink>) -> Option<LinkError> {
+    quic?.unheard_refusal().await.map(LinkError::Closed)
 }
 
 fn read_error(error: std::io::Error, quic: Option<&QuicLink>) -> LinkError {

@@ -49,6 +49,16 @@ pub(crate) enum Request {
 }
 
 impl Request {
+    /// How long the keeper may hold this open, when it is a wait.
+    pub(crate) const fn waits(&self) -> Option<Duration> {
+        match self {
+            Self::WaitMail(wait) | Self::WaitLeasedMail { wait, .. } => {
+                Some(Duration::from_millis(wait.timeout_ms))
+            }
+            _ => None,
+        }
+    }
+
     /// Asked again after `waited`, a wait has only the rest of its time.
     pub(crate) fn has_waited(&mut self, waited: Duration) {
         if let Self::WaitMail(wait) | Self::WaitLeasedMail { wait, .. } = self {
@@ -128,13 +138,17 @@ impl From<Error> for Fault {
             Error::NotJoined { address } => Self::NotJoined { address },
             Error::Busy => Self::Busy,
             Error::OtherBuild { keeper } => Self::Stale { keeper },
+            #[cfg(feature = "store")]
+            Error::Sqlite(_) => Self::Store {
+                message: err.to_string(),
+            },
             other @ (Error::Io(_)
-            | Error::Sqlite(_)
             | Error::Json(_)
             | Error::Random(_)
             | Error::Corrupt(_)
             | Error::Keeper(_)
             | Error::NotAsked(_)
+            | Error::HubLost(_)
             | Error::Store(_)) => Self::Store {
                 message: other.to_string(),
             },

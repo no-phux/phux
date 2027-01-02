@@ -1,0 +1,254 @@
+/// A 1.x server that still runs. This phux speaks only 2.0, so whoever names that server is answered by the program that
+/// the server runs itself. Only the system says which one that is, never the server.
+/// crates/phux/src/commands/own_program.rs is the reference.
+namespace phux.old
+
+/// Names the process that handed over: the program became it (`is-PID`) or was started by it (`of-PID`). 1.x warns of
+/// names with PHUX in front that it does not know.
+priv const HANDED_BY: str = "_PHUX_HANDED_BY"
+priv const BACK: str = "phux update --channel stable --version v0.194.0"
+/// What tells a program in which pane it runs.
+priv const PANE: [str; 4] = ["PHUX_TERMINAL_ID", "PHUX_PANE", "PHUX_SESSION", "PHUX_WINDOW"]
+
+/// The commands that are this program's own in some form, whichever server is named.
+priv const OURS: str = "agent-pipe audit bootstrap channel claim completion config creator gen-reference-docs host host-pipe keeper logs lua mail man pair plugin policy preview-upgrade project relay report runtime-info server service skill stdio-bridge terminfo theme update upgrade workload"
+/// And in each of their forms.
+priv const WHOLE: str = "update upgrade channel service creator preview-upgrade theme stdio-bridge host-pipe agent-pipe bootstrap pair relay"
+
+/// Only who becomes the other program needs it.
+pub shareable extern service Stdin {
+    fn dup2(from: i32, to: i32) -> i32 fails { std.os.Errno } = "dup2"
+}
+
+/// What was typed, with what follows it on standard input when it came from there.
+pub struct Words { pub all: Vec<str>, pub on_stdin: bool = false, pub rest: std.bytes.Bytes }
+
+/// What a command line names, as far as anyone can tell who does not know its command.
+@derive(Eq, Show)
+pub struct Named { pub verb: str = "", pub socket: str = "", pub a_computer: bool = false }
+
+pub fn named(words: Vec<str>) -> Named {
+    let out = Named {}
+    let i: u64 = 0
+    while i < words.len() && words[i] != "--" {
+        let w = words[i].clone()
+        i += 1
+        if w == "--socket" { out.socket = words.get(i) ?? ""; i += 1 }
+        else if w.starts_with("--socket=") { out.socket = w[9..].clone() }
+        else if w == "--color" { i += 1 }
+        else if w == "--remote" || w.starts_with("--remote=") { out.a_computer = true }
+        else if out.verb.is_empty() && !w.starts_with("-") { out.verb = w }
+    }
+    out
+}
+
+/// The command as it was read: `server`, `stop`.
+pub struct Read { pub path: Vec<str>, pub never_dials: bool = false }
+
+/// Whether this program answers it, whichever server is named. Of a line that can not be read here, every form of a command
+/// stays that is ours in some form.
+pub fn is_ours(n: Named, read: Option<Read>, words: Vec<str>) -> bool {
+    if n.a_computer { return true }
+    let .Some(Read { path, never_dials }) = read else { return !n.verb.is_empty() && OURS.split(" ").contains(n.verb) }
+    if path.is_empty() { return false }
+    // The tools speak to the server of the pane.
+    if path[0] == "mcp" { return words.len() > 0 && words[words.len() - 1] != "mcp" }
+    never_dials || WHOLE.split(" ").contains(path[0]) || path[0] == "server" && !(path.len() > 1 && path[1] == "stop")
+}
+
+/// Answers with the program of the 1.x server that is meant, and becomes it. `.None` when none of this user listens there.
+/// `is_stop` is for `phux server stop`, which released versions of 1.x have by another name.
+pub fn answered(w: Words, n: Named, is_stop: Option<bool>, is_mcp: bool, mut out: phux.Out) -> Option<u8> needs { phux.Io, Stdin } {
+    let socket = if n.socket.is_empty() { place.socket() } else { n.socket.clone() }
+    let .Other(pid) = phux.upgrade.runs_at(socket) else { return .None }
+    let done = try over(w, socket, pid, is_stop, is_mcp, mut out)
+    .Some(match done { .Ok(code) => code, .Err(no) => out.refuse(no) })
+}
+
+priv fn over(w: Words, socket: str, pid: i32, is_stop: Option<bool>, is_mcp: bool, mut out: phux.Out) -> u8 needs { phux.Io, Stdin } fails { phux.Refusal } {
+    let kept = match try kept_by(socket, pid) {
+        .Ok(k) => k,
+        .Err(why) => fail refusal(socket, pid, if is_mcp && why is .OldAtAll { .ToolsAnyMore } else { why }),
+    }
+    defer kept.close()
+    if w.on_stdin && !kept.asks_here() { fail refusal(socket, pid, .WayForTools) }
+    let env = of_server(socket)
+    if is_stop is .Some(yes) {
+        if !yes { out.confirm(yes, phux.server.ending(socket))? }
+        out.collect()
+        return out.told("server stop", try ends(kept.path, env, mut out))?
+    }
+    let words: Vec<str> = ["phux"]
+    if w.on_stdin {
+        words.push(phux.ON_STDIN.clone())
+        try { all_on_stdin(w)? } catch {
+            std.sys.IoError { kind, path } => fail does_not_start(phux.line.in_words(std.sys.IoError { kind, path })),
+            std.os.Errno { code } => fail does_not_start(config.errno_reason(code)),
+        }
+    } else { words.append_cloned(w.all) }
+    env = with(move env, HANDED_BY, "is-${std.sys.Process.pid()}")
+    let gone = provide { std.sys.ProcSys } { try std.sys.exec_replace(kept.path, words, env) }
+    fail does_not_start(match gone { .Err(e) => "${e}", .Ok(_) => "" })
+}
+
+/// For a person whose 1.x server no program here reaches.
+pub fn far_way() -> str { "`${BACK}` brings back a phux that reaches it, and ends nothing; `phux update` comes back here" }
+
+priv fn does_not_start(why: str) -> phux.Refusal { phux.refused("cli_error", "the program of the phux 1.x server does not start: ${why}", "", 1) }
+
+pub fn with(move env: std.sys.EnvMap, key: str, value: str) -> std.sys.EnvMap { let as_was = env.clone(); std.sys.EnvMap.set(move env, key, value) ?? as_was }
+
+priv fn of_server(socket: str) -> std.sys.EnvMap needs { phux.Io } {
+    let env = std.sys.Env.snapshot()
+    // Its panes have the same numbers as those of the other one.
+    if !is_in_a_pane_of(socket) { for name in PANE { env = std.sys.EnvMap.unset(move env, name) } }
+    for name in ["PHUX_TERMINAL_SERVER", "PHUX_CREATOR_SERVER", "PHUX_MCP_PID"] { env = std.sys.EnvMap.unset(move env, name) }
+    with(move env, "PHUX_SOCKET", socket)
+}
+
+priv fn is_in_a_pane_of(socket: str) -> bool needs { phux.Io } {
+    // A pane of 1.x has only the other name.
+    let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? std.sys.Env.var("PHUX_SOCKET") ?? ""
+    let .Ok(a) = try place.at_end(of) else { return false }
+    let .Ok(b) = try place.at_end(socket) else { return false }
+    a.dev == b.dev && a.inode == b.inode
+}
+
+/// Why nothing is handed over.
+@derive(Eq, Show)
+priv enum No {
+    /// The version it was, when it is known that it was a phux.
+    Program(str),
+    /// This phux was started as the program of a 1.x server, and is none.
+    OldAtAll,
+    /// It has `phux mcp` in another file, which an update has replaced.
+    ToolsAnyMore,
+    /// Words came on standard input, which no released 1.x reads there.
+    WayForTools,
+    ServerAnyMore,
+}
+
+priv fn refusal(socket: str, pid: i32, why: No) -> phux.Refusal {
+    let at = "at ${socket} (pid ${pid})"
+    let remedy = "this phux speaks only 2.0; for a 1.x server, `${BACK}` brings back a phux that speaks it, and ends nothing"
+    let message = match why {
+        .Program("") => "something that is not phux 2.0 answers ${at}",
+        .Program(version) => {
+            remedy = far_way()
+            "a phux 1.x server runs ${at} and goes on, with all that is in it, but its version (${version}) is gone from this computer"
+        },
+        .OldAtAll => "something that is not phux 2.0 answers ${at}, and its program is not phux 1.x",
+        .ToolsAnyMore => {
+            remedy = "phux's commands still work there, in a shell too; for the tools, start the agent in a pane of phux 2.0"
+            "the tools of the phux 1.x server ${at} went with the update"
+        },
+        .WayForTools => {
+            remedy = "start `phux mcp` again in a pane of that server, or run the command in a shell"
+            "a phux 1.x server runs ${at}, and these tools do not reach it"
+        },
+        .ServerAnyMore => "the server ${at} has just ended",
+    }
+    phux.refused("unsupported_server", message, remedy, 1)
+}
+
+/// The program that a process runs: a phux, of this user or the system, and not this one.
+priv linear struct Kept {
+    /// Open, so that on Linux nothing takes its place before it runs.
+    file: std.os.Fd,
+    path: str,
+}
+
+pub fn Kept.close(move k: Kept) needs { std.sys.Fs } { let Kept { file, .. } = move k; std.sys.Fs.close_quiet(move file) }
+
+priv fn kept_by(socket: str, pid: i32) -> Kept needs { phux.Io } fails { No } {
+    let by = std.sys.Env.var(HANDED_BY) ?? ""
+    if !by.is_empty() && (by == "is-${std.sys.Process.pid()}" || by == "of-${parent()}") { fail .OldAtAll }
+    let kept = program_of(pid)?
+    // Its number may have become another's before the program was open.
+    if phux.upgrade.server_pid(socket) != .Some(pid) { kept.close(); fail .ServerAnyMore }
+    kept
+}
+
+/// Who started this process, or -1.
+priv fn parent() -> i32 needs { phux.Io } {
+    let own = "${std.sys.Process.pid()}"
+    let said = phux.files.said(["/bin/ps", "-o", "ppid=", "-p", own]) ?? { return -1 }
+    std.num.parse_i32(std.text.from_utf8_lossy(said.stdout).trim()) ?? -1
+}
+
+priv fn program_of(pid: i32) -> Kept needs { phux.Io } fails { No } {
+    if !(std.os.target() is .Linux) { return kept_version(pid)? }
+    // The system still has the file after an update replaced it.
+    let file = std.sys.Fs.open("/proc/${pid}/exe", .Read) ?? { fail .Program("") }
+    let path = "/proc/self/fd/${file.borrow().raw_fd()}"
+    let kept = Kept { file: move file, path: path.clone() }
+    if is_phux(std.sys.Fs.read_link(path) ?? "") && kept.is_trusted() { return kept }
+    kept.close()
+    fail .Program("")
+}
+
+/// On a Mac only a path leads to it, so it has to be in a version that phux keeps: what is at any other path by now may be
+/// something else.
+priv fn kept_version(pid: i32) -> Kept needs { phux.Io } fails { No } {
+    let said = phux.files.said(["/usr/sbin/lsof", "-w", "-n", "-P", "-a", "-p", "${pid}", "-d", "txt", "-Fn"]) ?? { fail .Program("") }
+    let path = ""
+    for line in std.text.lines(std.text.from_utf8_lossy(said.stdout)) { if path.is_empty() && line.starts_with("n/") { path = line[1..].clone() } }
+    let root = phux.update.server_root() ?? { fail .Program("") }
+    let version = place.release_of("${root}/Versions", path) ?? { fail .Program("") }
+    let file = std.sys.Fs.open(path, .Read) ?? { fail .Program(version) }
+    let kept = Kept { file: move file, path: path.clone() }
+    if is_phux(path) && kept.is_trusted() { return kept }
+    kept.close()
+    fail .Program(version)
+}
+
+/// Whoever names the socket of something else must not start that.
+priv fn is_phux(path: str) -> bool { place.leaf(path.strip_suffix(" (deleted)") ?? path) == "phux" }
+
+priv fn Kept.is_trusted(k: Kept) -> bool needs { phux.Io } {
+    let met = std.sys.Fs.stat_fd(k.file) ?? { return false }
+    let this = place.at_end(std.sys.Process.self_path() ?? "") ?? { return false }
+    let uid = std.sys.stat_uid(k.file.fstat() ?? { return false })
+    met.kind is .File && !(met.dev == this.dev && met.inode == this.inode) && (uid == 0 || std.os.current_euid() == .Some(uid))
+}
+
+/// Whether this very program started the process: its `phux mcp` runs the `phux` that is installed, and tells it the words
+/// in its own way.
+priv fn Kept.asks_here(k: Kept) -> bool needs { phux.Io } {
+    if !(std.os.target() is .Linux) { return false }
+    let .Ok(from) = try program_of(parent()) else { return false }
+    let (a, b) = (std.sys.Fs.stat_fd(from.file) ?? { from.close(); return false }, std.sys.Fs.stat_fd(k.file) ?? { from.close(); return false })
+    from.close()
+    a.dev == b.dev && a.inode == b.inode
+}
+
+/// The words as they came, and the rest. `phux mcp` closes it after that, and may stop the program that it started: that
+/// has to be this process. The file has no name when something is in it.
+priv fn all_on_stdin(w: Words) needs { phux.Io, Stdin } fails { std.sys.IoError, std.os.Errno } {
+    let path = "${place.runtime_dir()}/.words-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let from = try { std.sys.Fs.open(path, .Read)? } catch { e => { std.sys.Fs.remove(path) ?? {}; fail e } }
+    defer std.sys.Fs.close_quiet(move from)
+    std.sys.Fs.remove(path) ?? {}
+    std.sys.Fs.write_all(fd, "${std.json.encode(w.all)}\n")?
+    let some = w.rest.clone()
+    loop {
+        std.sys.Fs.write_all(fd, some.view_of())?
+        some.clear()
+        if std.sys.Stdio.read_in(mut some)? == 0 { break }
+    }
+    let _ = Stdin.dup2(from.borrow().raw_fd(), 0)?
+}
+
+/// Lets that program end its server, and says it in the words of this one.
+priv fn ends(program: str, move env: std.sys.EnvMap, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let cmd = std.sys.argv_command([program.clone(), "kill", "--server"])
+    cmd.stdout = .Capture
+    cmd.env = .Some(words_of(with(move env, HANDED_BY, "of-${std.sys.Process.pid()}")))
+    let ended = try { std.sys.Process.run_status(cmd)? } catch { e => fail does_not_start(phux.line.in_words(e)) }
+    if ended.status is .Code { code: 0 } { out.say(.Ok, "server stopped"); return 0 }
+    fail phux.refused("cli_error", "the phux 1.x server was not stopped: ${ended.stderr.trim_end()}", "", 1)
+}
+
+priv fn words_of(env: std.sys.EnvMap) -> Vec<str> { ["${std.text.from_utf8_lossy(e.key.view_of())}=${std.text.from_utf8_lossy(e.value.view_of())}" for e in env.entries_bytes()] }

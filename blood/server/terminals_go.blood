@@ -1,0 +1,79 @@
+/// Terminals that go on in the next server process.
+namespace phuxd
+
+/// The title and the folder, as in a status.
+priv const PLACE: str = "status"
+/// What its programs prove with that they are in it.
+priv const SECRET: str = "secret"
+/// The signals and clipboards that it got.
+priv const SENT: str = "signals"
+/// What the next run will know is beside them, each part under its name.
+priv const LAST: [str; 5] = ["directory", "conversation", "program", "token", ASKED]
+/// The server in Rust reads a list here, and takes over nothing when it finds null.
+priv const ASKED: str = "asked"
+
+/// Nobody types in them any more.
+pub fn Shells.leaves(mut s: Shells, now: u64) {
+    for i in 0..s.all.len() { s.all[i].goes = .None }
+    s.ts.leave(now)
+}
+
+pub fn Shells.can_all_go(s: Shells) -> bool { s.all.all { one => one.is_over || one.goes is .Some(_) } }
+
+/// They go on here after all.
+pub fn Shells.stays(mut s: Shells) needs { Shelled } { s.ts.stay() }
+
+/// What the next process needs of each, and why some do not go.
+pub fn Shells.carry(mut s: Shells, now: u64, drawn: bool = false) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) needs { Shelled } {
+    let (runs, stays): (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) = ([], [])
+    for i in 0..s.all.len() {
+        let one = s.all[i].clone()
+        if one.goes is .Some(.Err(why)) { if !one.is_over { stays.push((one.block, why.clone())); continue } }
+        s.notes_down(one)
+        match try s.ts.carry(one.n, now, drawn) {
+            .Ok((carried, fd)) => runs.push(GoesOn { creator: terminal.NAME, block: one.block, run: one.run, carried: move carried, fd }),
+            .Err(no) => if !one.is_over { stays.push((one.block, no.why.clone())) },
+        }
+    }
+    (runs, stays)
+}
+
+priv fn Shells.notes_down(mut s: Shells, one: Shell) {
+    for (name, text) in one.seat.written() { s.note_down(one.n, name, text) }
+    s.note_down(one.n, PLACE, wire.as_json(wire.Status { title: one.title.clone(), directory: one.folder.clone(), activity: .Known(one.seat.does) }))
+    if one.leaves.secret != "" { s.note_down(one.n, SECRET, std.json.encode(one.leaves.secret)) }
+    s.note_down(one.n, SENT, once_json(one.sent))
+    let last = std.json.Value.parse(std.json.encode(one.leaves.now)) ?? { return }
+    for name in LAST { s.ts.set_note(one.n, name, last.get_view(name).cloned() ?? nothing_of(name)) }
+}
+
+priv fn nothing_of(name: str) -> std.json.Value { std.json.Value.parse(if name == ASKED { "[]" } else { "null" }) ?? .Null }
+
+priv fn Shells.note_down(mut s: Shells, n: u64, name: str, text: str) { s.ts.set_note(n, name, std.json.Value.parse(text) ?? { return }) }
+
+/// What the next run will know.
+priv fn Shells.last_of(s: Shells, n: u64) -> Saved {
+    let parts: Vec<str> = []
+    for name in LAST { if s.ts.note(n, name) is .Some(part) { parts.push("\"$name\":${part.encode()}") } }
+    std.json.decode<Saved>("{${std.text.join(parts, ",")}}") ?? { Saved {} }
+}
+
+/// One that another process had is this one's now.
+pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) needs { Shelled } {
+    let .Some(about) = s.ts.about(n) else { return }
+    let seat = agents.Seat.goes_on({ name => s.ts.note(n, name) }, about.title, s.pace, s.clock)
+    let secret = if s.ts.note(n, SECRET) is .Some(had) { std.json.decode<str>(had.encode()) ?? "" } else { "" }
+    let leaves = Leaves.goes_on(s.last_of(n), secret, s.clock.at.n / 1000)
+    let one = Shell { n, block, run, generation, size: about.size, folder: .None, branch_is: .Wanted, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
+    if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
+    if s.ts.note(n, SENT) is .Some(all) { one.sent = once_from(all) }
+    one.owed.touch(s.clock.ns)
+    s.all.push(one)
+    let i = s.all.len() - 1
+    if s.all[i].is_over { return }
+    // Everybody hears of its question anew, as that is in no record: after what it does, or it would look answered.
+    s.status(i)
+    if s.all[i].seat.question.open is .Some(ask) { s.all[i].seat.tells.push(.Ask(ask.clone())) }
+    s.hear_words(i)
+    s.status(i)
+}

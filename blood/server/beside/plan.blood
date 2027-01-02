@@ -1,0 +1,151 @@
+/// What the plugins of the settings want to have run. Nothing of one that is off, or that is not for this computer.
+namespace phuxd
+
+/// A longer report is read by nobody, and neither is one with more entries.
+priv const MOST_REPORT: u64 = 1024 * 1024 - 65536
+priv const MOST_ENTRIES: u64 = 1024
+
+/// The plugin that a program belongs to.
+@derive(Eq)
+pub struct Owner { pub id: str, pub name: str, pub version: str, pub root: str }
+
+/// A program that runs as long as the server does.
+@derive(Eq)
+pub struct Lasting {
+    pub owner: Owner,
+    pub id: str,
+    pub argv: Vec<str>,
+    /// Of the whole manifest: a plugin that changed is another one.
+    pub print: str,
+}
+
+pub fn Lasting.is_called_like(a: Lasting, b: Lasting) -> bool { a.owner.id == b.owner.id && a.id == b.id }
+
+/// What runs when something happened. The person's own have no owner.
+pub struct Hook {
+    pub owner: Option<Owner> = .None,
+    pub id: str,
+    pub on: str,
+    /// What has to be so. Of the person's own only the first that fits is for an event.
+    pub when: Vec<(str, str)> = [],
+    /// None for an action that only a client can do.
+    pub argv: Option<Vec<str>>,
+}
+
+/// A program that makes blocks.
+@derive(Eq)
+pub struct Offer {
+    pub name: wire.CreatorName,
+    pub argv: Vec<str>,
+    pub owner: Option<Owner> = .None,
+    pub opens: Vec<wire.Opens> = [],
+    /// Who made this flavor before, if the blocks of that one are its own now.
+    pub was: Option<wire.FlavorRef> = .None,
+}
+
+pub struct Plan {
+    pub lasting: Vec<Lasting> = [],
+    /// Those over the limit of all plugins together.
+    pub skipped: Vec<Lasting> = [],
+    pub hooks: Vec<Hook> = [],
+    pub offers: Vec<Offer> = [],
+    /// Who reads the conversations of which agent.
+    pub talkers: Vec<Talker> = [],
+    /// What it was made from, as the report has it.
+    pub source: std.json.Value = .Null,
+}
+
+/// The plan of these settings. One plugin that can't be read, and nothing changes for any of them.
+pub fn Plan.of(c: config.Config, path: str, version: str) -> Plan needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Refused } {
+    let rows = plugin.catalog(plugin.configured(c, path, version))
+    let wrong = [why for row in rows if what_is_wrong(row) is .Some(why)]
+    for row in rows { if row.manifest is .Some(m) { for why in m.dead_events() { wrong.push("${m.path}: $why") } } }
+    if !wrong.is_empty() { fail refused(std.text.join(wrong, "; ")) }
+    let p = Plan { hooks: hooks_of(c), source: plugin.source_json(rows) }
+    for row in rows { if row.manifest is .Some(m) { p.add(m) } }
+    if rows.len() > MOST_ENTRIES || p.lasting.len() + p.skipped.len() + p.hooks.len() > MOST_ENTRIES || p.source.encode().len() > MOST_REPORT {
+        fail refused("the plugins are more than the server can report on")
+    }
+    p
+}
+
+priv fn what_is_wrong(row: plugin.Row) -> Option<str> {
+    let is_broken = row.standing is .Invalid || row.standing is .Conflict || !row.invalid.is_empty()
+    if !row.enabled || !is_broken { return .None }
+    let why = row.why.clone()
+    why.append_move(row.invalid.clone())
+    .Some("${row.at}: ${std.text.join(why, "; ")}")
+}
+
+priv fn Plan.add(mut p: Plan, m: plugin.Manifest) {
+    let (owner, print) = (Owner { id: m.id.clone(), name: m.name.clone(), version: m.version.clone(), root: m.root.clone() }, m.json().encode())
+    for s in m.startup {
+        if !plugin.allowed_here(s.platforms) { continue }
+        let one = Lasting { owner: owner.clone(), id: s.id.clone(), argv: s.command.clone(), print: print.clone() }
+        if p.lasting.len() < plugin.MOST_STARTUP { p.lasting.push(one) } else { p.skipped.push(one) }
+    }
+    for e in m.events { p.hooks.push(Hook { owner: .Some(owner.clone()), id: e.id.clone(), on: e.on.clone(), argv: .Some(e.command.clone()) }) }
+    for c in m.creators {
+        if !plugin.allowed_here(c.platforms) { continue }
+        let opens: Vec<wire.Opens> = []
+        for o in c.opens { opens.push(wire.Opens { flavor: wire.FlavorName.new(o.flavor) ?? { continue }, schemes: o.schemes.clone(), formats: o.formats.clone() }) }
+        p.offers.push(Offer { name: wire.CreatorName.new(c.name) ?? { continue }, argv: c.command.clone(), owner: .Some(owner.clone()), opens })
+    }
+    for t in m.talks {
+        // The first that names an agent counts.
+        if !plugin.allowed_here(t.platforms) || p.talkers.any({ one => one.provider == t.provider }) { continue }
+        p.talkers.push(Talker { provider: t.provider.clone(), argv: t.command.clone(), env: t.env.clone(), can: t.can.clone(), owner: owner.clone(), print: print.clone() })
+    }
+}
+
+// ---- The person's hooks ----
+
+priv fn hooks_of(c: config.Config) -> Vec<Hook> {
+    let out: Vec<Hook> = []
+    for (on, entries) in c.hooks.all {
+        for i in 0..entries.len() {
+            let when: Vec<(str, str)> = [(key.clone(), plain(value)) for (key, value) in entries[i].when.all]
+            out.push(Hook { id: "hooks.$on[$i]", on: on.clone(), when, argv: argv_of(entries[i].action) })
+        }
+    }
+    out
+}
+
+priv fn plain(value: toml.Value) -> str {
+    match value { .Str { v } => v.clone(), .Int { v } => "$v", .Float { v } => "$v", .Bool { v } => "$v", _ => "" }
+}
+
+/// Only `run` is something that a server does.
+priv fn argv_of(action: config.Action) -> Option<Vec<str>> {
+    if action.name != "run" { return .None }
+    let args = action.args.clone()?
+    match args.find({ a => a.key == "command" })?.value {
+        .Str { v } if !v.trim().is_empty() => .Some(["/bin/sh", "-c", v.clone()]),
+        .Array { items } => {
+            let words = [v.clone() for item in items if item is .Str { v }]
+            if words.len() == items.len() && !words.is_empty() { .Some(words) } else { .None }
+        },
+        _ => .None,
+    }
+}
+
+/// Whether what happened is what the hook is for. `*` is anything, and `key-startswith` is the start of what `key` has.
+pub fn Hook.fits(h: Hook, e: Heard) -> bool {
+    h.on == e.name && h.when.all { clause =>
+        let (key, wanted) = (clause.0.clone(), clause.1.clone())
+        if wanted == "*" { true }
+        else if key.ends_with("-startswith") { (e.fact(key[..key.len() - 11]) ?? "\0").starts_with(wanted) }
+        else { e.fact(key) == Option.Some(wanted) }
+    }
+}
+
+/// Those that run for it: the first of the person's own that fits, and each of plugins.
+pub fn Plan.hooks_for(p: Plan, e: Heard) -> Vec<Hook> {
+    let (out, is_taken): (Vec<Hook>, bool) = ([], false)
+    for h in p.hooks {
+        if h.owner is .None && is_taken || !h.fits(e) { continue }
+        if h.owner is .None { is_taken = true }
+        out.push(h.clone())
+    }
+    out
+}

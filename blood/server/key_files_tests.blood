@@ -1,0 +1,66 @@
+/// What a server without an edge knows of who is paired.
+namespace phuxd
+
+test "the files of keys are beside the one that is named" {
+    assert files_of_keys(.None, "/s/phux") == ["/s/phux/workload-keys", "/s/phux/enrollment-tickets", "/s/phux/guests"]
+    assert files_of_keys(.Some("/k/mine"), "/s/phux") == ["/k/mine", "/k/enrollment-tickets", "/k/guests"]
+    assert files_of_keys(.Some("mine"), "/s/phux") == ["mine", "enrollment-tickets", "guests"]
+}
+
+test "nobody has a key only where no file could name one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-keys")?
+        let done = try looks_for_keys(root.path())
+        root.close()?
+        done?
+    }
+}
+
+priv fn looks_for_keys(root: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let files = files_of_keys(.None, root)
+    assert !is_there_a_key(files) && !is_there_a_key(files_of_keys(.None, "$root/none"))
+    for path in files {
+        // Also when nothing can be read from it.
+        std.sys.write_text(path, "")?
+        assert is_there_a_key(files)
+        std.sys.Fs.remove(path)?
+        assert !is_there_a_key(files)
+    }
+    std.sys.write_text("$root/file", "")?
+    assert is_there_a_key(files_of_keys(.None, "$root/file"))
+}
+
+test "they are looked at again after a while, and before the host goes on by itself" {
+    provide { std.os.Libc } {
+        let b = new_bench()?
+        b.h.looks_for_keys()
+        assert !b.h.keys_are_due()
+        b.h.now += KEYS_NS
+        assert b.h.keys_are_due()
+        b.h.looks_for_keys()
+        b.h.timer(1, .Who(1))
+        assert !b.h.keys_are_due()
+        b.h.now += 1
+        assert b.h.keys_are_due()
+    }
+}
+
+test "a word of the edge finds who was paired just now, also while programs write without end" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let h = bare_host()?
+        h.key_files = files_of_keys(.None, dir.path())
+        h.looks_for_keys()
+        let p = pairs(mut h)?
+        defer { p.close() }
+        let conns: Vec<Conn> = []
+        defer { close_all(move conns) }
+        assert p.heard(mut h, mut conns) is .Ok(_) && !h.may_have_keys
+        std.sys.write_text(h.key_files[0], "")?
+        // Nothing but output: it is too early to look again, and the edge says nothing.
+        assert !h.keys_are_due() && p.heard(mut h, mut conns) is .Ok(_) && !h.may_have_keys
+        p.says("{\"listeners\":[]}")
+        assert p.heard(mut h, mut conns) is .Ok(_) && h.may_have_keys
+    }
+}

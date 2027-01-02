@@ -1,15 +1,24 @@
 /// A session that is dragged by its name to another place in the list of its computer.
 namespace desk.list
 
-/// `y` is where the pointer is in the window. Once `dropped`, all stays as it is until the order is the new one.
-pub struct Pull { pub computer: str, pub key: str, pub y: f32, pub dropped: bool = false }
+/// `x` and `y` are where the pointer is in the window. Once `dropped`, all stays as it is until the order is the new one.
+pub struct Pull { pub computer: str, pub key: str, pub x: f32 = 0.0, pub y: f32, pub dropped: bool = false }
+
+/// Result of checking whether a pointer sits over another computer's band.
+priv enum HostHit { Miss, Reachable(DropTarget), Offline }
 
 /// The rows of a session that can be moved: the first, and the one after the last.
 priv struct Group { first: u64, end: u64, line: desk.base.LineId, key: str }
 
-/// Where the rows of the dragged session are, and where they would land: at a line `at` so far down, in the place
-/// of the session `onto`. Both are measured from the top of the first row in view.
-pub struct Landing { pub line: desk.base.LineId, pub from: f32, pub high: f32, pub to: Option<(f32, str)> }
+/// Where a dragged session or tab would land: between siblings or onto another computer.
+pub enum DropTarget {
+    Reorder { y: f32, onto: str },
+    Computer { computer: str, top: f32, high: f32 },
+}
+
+/// Where the rows of the dragged session are, and where they would land. Both are measured from the top of the
+/// first row in view.
+pub struct Landing { pub line: desk.base.LineId, pub from: f32, pub high: f32, pub to: Option<DropTarget> }
 
 /// This near to an end of the list it scrolls.
 priv const NEAR: f32 = 24.0
@@ -49,14 +58,50 @@ pub fn landing(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64
     let i = pulled_row(s, all) ?? { return .None }
     let near = groups(all, all[i].computer)
     let own = near.find_index({ g => g.first == i }) ?? { return .None }
+    let from = top_of(tall, start, i) + space_above(all[i])
+    let high = top_of(tall, start, near[own].end) - from
+    let down = p.y - tree_top(f)
+    if f.can_drop_session && in_tree(f, p.x, down) {
+        match computer_target(f, all, tall, start, all[i].computer, down) {
+            .Reachable(target) => return .Some(Landing { line: all[i].line, from, high, to: .Some(target) }),
+            .Offline => return .Some(Landing { line: all[i].line, from, high, to: .None }),
+            .Miss => {},
+        }
+    }
     // The lines between the sessions, the one above the first and the one below the last.
     let lines: Vec<f32> = [top_of(tall, start, g.first) + space_above(all[g.first]) / 2.0 for g in near]
     lines.push(top_of(tall, start, near[near.len() - 1].end) + APART / 2.0)
-    let down = p.y - tree_top(f)
     let best = nearest_line(lines, down)
-    let from = top_of(tall, start, i) + space_above(all[i])
-    let to: Option<(f32, str)> = if best == own || best == own + 1 { .None } else { .Some((lines[best], near[if best > own { best - 1 } else { best }].key.clone())) }
-    .Some(Landing { line: all[i].line, from, high: top_of(tall, start, near[own].end) - from, to })
+    let to: Option<DropTarget> = if best == own || best == own + 1 { .None } else { .Some(.Reorder { y: lines[best], onto: near[if best > own { best - 1 } else { best }].key.clone() }) }
+    .Some(Landing { line: all[i].line, from, high, to })
+}
+
+/// True when the pointer lies inside the visible tree viewport of the sidebar.
+priv fn in_tree(f: desk.base.Facts, x: f32, down: f32) -> bool {
+    let .Some(side) = f.list else { return false }
+    x >= side.x && x < side.x + side.w && down >= 0.0 && down < tree_h(f, side.h)
+}
+
+/// Another computer whose section holds `down`, and whether it is reachable.
+priv fn computer_target(f: desk.base.Facts, all: [Row], tall: [f32], start: u64, source: str, down: f32) -> HostHit {
+    let i: u64 = 0
+    while i < all.len() {
+        if all[i].depth != 0 { i += 1; continue }
+        let end = i + 1
+        while end < all.len() && all[end].depth > 0 { end += 1 }
+        let top = top_of(tall, start, i) + space_above(all[i])
+        let bottom = top_of(tall, start, end)
+        if down >= top && down < bottom {
+            let name = all[i].computer
+            if name == source { return .Miss }
+            if f.computers.any({ c => c.name == name && c.up }) {
+                return .Reachable(.Computer { computer: name.clone(), top, high: tall[i] - space_above(all[i]) })
+            }
+            return .Offline
+        }
+        i = end
+    }
+    .Miss
 }
 
 priv fn nearest_line(lines: [f32], down: f32) -> u64 {
@@ -75,7 +120,7 @@ priv fn pull(mut s: State, f: desk.base.Facts, all: [Row], computer: str, key: s
         .Move => {
             if s.pull is .None && !desk.base.is_pulled(drag) { return }
             let begins = s.pull is .None
-            s.pull = .Some(Pull { computer: computer.clone(), key: key.clone(), y: drag.y })
+            s.pull = .Some(Pull { computer: computer.clone(), key: key.clone(), x: drag.x, y: drag.y })
             if begins { at_edge(mut s, f, all, mut out) }
         },
         .Cancel => s.pull = .None,
@@ -86,11 +131,22 @@ priv fn pull(mut s: State, f: desk.base.Facts, all: [Row], computer: str, key: s
                 return
             }
             let tall = heights(all, f)
-            s.pull = .Some(Pull { computer: computer.clone(), key: key.clone(), y: drag.y, dropped: true })
+            s.pull = .Some(Pull { computer: computer.clone(), key: key.clone(), x: drag.x, y: drag.y, dropped: true })
             let there = landing(s, f, all, tall, start_of(s, f, tall, tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })))
-            if there is .Some(l) && l.to is .Some(to) {
-                out.asks.push(.MoveSession { line: l.line, key: key.clone(), onto: to.1.clone() })
-                out.asks.push(.After { area: "list", what: "dropped", ms: TAKES_MS })
+            if there is .Some(l) {
+                match l.to {
+                    .Some(.Reorder { onto, .. }) => {
+                        out.asks.push(.MoveSession { line: l.line, key: key.clone(), onto: onto.clone() })
+                        out.asks.push(.After { area: "list", what: "dropped", ms: TAKES_MS })
+                    },
+                    .Some(.Computer { computer: to_computer, .. }) => {
+                        if pulled_row(s, all) is .Some(i) {
+                            out.asks.push(.DropSession { from_computer: all[i].computer.clone(), from_line: all[i].line, session: all[i].session.clone(), session_key: key.clone(), to_computer: to_computer.clone() })
+                        }
+                        s.pull = .None
+                    },
+                    .None => s.pull = .None,
+                }
             } else { s.pull = .None }
         },
     }

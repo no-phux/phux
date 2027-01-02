@@ -32,7 +32,14 @@ pub fn Screen.restyle(mut s: Screen, layers: Vec<str>, outer: Outer) { s.look = 
 
 pub fn Screen.areas(s: Screen, c: bphux.state.Client) -> Areas {
     let w = strip_width(c.cols, s.look, c.sidebar_open(), c.sidebar_from > 0)
-    share_out(c.cols, c.rows, s.look.edge, w, s.look.side)
+    let a = share_out(c.cols, c.rows, s.look.edge, w, s.look.side)
+    if has_word(s.look, c) { bar_over(mut a) }
+    a
+}
+
+/// Whether the bar has something to say that is not to be missed.
+priv fn has_word(look: Look, c: bphux.state.Client) -> bool {
+    !alarm_of(look, c).is_empty() || c.copy is .Some(_) || c.notices.len() > 0 || !c.pending.is_empty() || !c.mode.is_empty()
 }
 
 /// The rectangle the active tab's split tree divides.
@@ -40,7 +47,9 @@ pub fn Screen.area(s: Screen, c: bphux.state.Client) -> bphux.state.Rect { s.are
 
 pub fn Screen.tiling(s: Screen, c: bphux.state.Client) -> Tiling {
     let .Some(tab) = c.tab() else { return Tiling.new() }
-    tile_tab(tab, s.areas(c), c.cols, c.rows)
+    let a = s.areas(c)
+    if is_short(c.rows) { return tile_one(tab, a.content) }
+    tile_tab(tab, a, c.cols, c.rows)
 }
 
 /// The active tab's visible panes and their terminals' cells, borders left out.
@@ -167,8 +176,8 @@ priv fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     if !k.standing.is_empty() { badges += width(k.standing) + 1 }
     if !k.waiting.is_empty() { badges += width(k.waiting) + 1 }
     reserve = std.num.max(reserve, badges)
-    if c.notices.len() > 0 {
-        let text = notice_text(c.notices[c.notices.len() - 1])
+    if shown_notice(c) is .Some(n) {
+        let text = notice_text(c.notices[n])
         reserve = std.num.max(reserve, w - k.notices + std.num.min(width(text), k.notices) + 1)
     }
     if reserve < w { k.widgets = w - reserve }
@@ -183,20 +192,32 @@ priv fn Chips.shows_waiting(k: Chips, c: bphux.state.Client, w: u64, col: u64) -
     if k.waiting.is_empty() || c.connection is .Lost { .. } || c.silent is .Some(_) { return false }
     // A pending key and a notice lie over it.
     let clear = if k.key.is_empty() { w } else { w - std.num.min(w, width(k.key) + 1) }
-    if c.notices.len() > 0 { clear -= std.num.min(clear, width(notice_text(c.notices[c.notices.len() - 1]))) }
+    if shown_notice(c) is .Some(n) { clear -= std.num.min(clear, width(notice_text(c.notices[n]))) }
     let end = k.waiting_end(w)
     col < std.num.min(end, clear) && col + width(k.waiting) >= end
 }
 
+/// The notice that the bar has room for: the newest, but none that only informs covers one of something wrong.
+priv fn shown_notice(c: bphux.state.Client) -> Option<u64> {
+    let shown: u64 = 0
+    for i in 0..c.notices.len() { if c.notices[i].level != .Info || c.notices[shown].level == .Info { shown = i } }
+    if c.notices.is_empty() { .None } else { .Some(shown) }
+}
+
 priv fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
+
+/// What is wrong, in a line, or nothing.
+priv fn alarm_of(look: Look, c: bphux.state.Client) -> str {
+    if c.connection is .Lost { why, tries } { return if tries == 0 { why.clone() } else { "${why} · trying again (${tries})" } }
+    if c.silent is .Some(q) { return "no answer from ${q.0} for ${q.1} s; what you type may be lost" }
+    look.problem.clone()
+}
 
 priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect, local_secs: i64) {
     let t: view Theme = look.theme
     let end = r.x + r.w
     // The whole row, so that a frozen screen is never taken for a quiet one.
-    let alarm = if c.connection is .Lost { why, tries } { if tries == 0 { why.clone() } else { "${why} · trying again (${tries})" } }
-        else if c.silent is .Some(q) { "no answer from ${q.0} for ${q.1} s; what you type may be lost" }
-        else { look.problem.clone() }
+    let alarm = alarm_of(look, c)
     if !alarm.is_empty() {
         f.fill(r, t.chip(ERROR))
         let _ = f.write(r.x, r.y, end, clip(alarm, r.w), t.chip(ERROR))
@@ -212,8 +233,8 @@ priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state
     let at = put_chip(mut f, r, end, k.standing, t, ACCENT)
     if !k.standing.is_empty() && !k.waiting.is_empty() && at > r.x { f.put(at - 1, r.y, ' ', bed) }
     let _ = put_chip(mut f, r, r.x + k.waiting_end(r.w), k.waiting, t, ATTENTION)
-    if c.notices.len() > 0 {
-        let n: view bphux.state.Notice = c.notices[c.notices.len() - 1]
+    if shown_notice(c) is .Some(which) {
+        let n: view bphux.state.Notice = c.notices[which]
         let text = notice_text(n)
         let w = std.num.min(width(text), k.notices)
         let style = if n.level == .Info { t.selected(t.fg(SELECTION_FG)) } else { t.chip(ERROR) }

@@ -1,0 +1,217 @@
+/// Keeps Phux, the desktop app, at the newest build of its channel.
+///
+/// The manifest names the commit of the app, which is often another one than that of the program: it is built only when it
+/// changed, and published after it. Only an app that is there already is replaced. It looks for nothing itself and runs
+/// `phux update`, so the one gate is the one here: a release key signed the digest, and the bytes fit it. A Mac's app must
+/// be known to Apple too. A signature never ends, so an app older than the one that is there is refused.
+namespace phux.update
+
+/// Where an app says which build it is, and how its folder is called.
+pub struct Layout {
+    /// As it is installed.
+    name: str,
+    /// As its archive has it. On a Mac it was installed by this name too, up to 2.1.0.
+    packed: str,
+    build: str,
+    program: str,
+    /// A Mac's app says by an id what it is.
+    has_id: bool,
+}
+
+/// How a Mac has it.
+priv fn of_mac() -> Layout { Layout { name: "Phux.app", packed: "Phux Blood.app", build: "Contents/Resources/phux-build", program: "Contents/MacOS/phux-blood", has_id: true } }
+
+priv fn layout() -> Layout { if is_mac() { of_mac() } else { Layout { name: "phux-blood", packed: "phux-blood", build: "phux-build", program: "phux-blood", has_id: false } } }
+
+/// The app in `place`, by either name.
+pub fn Layout.find(l: Layout, place: str) -> Option<str> needs { std.sys.Fs } {
+    for name in [l.name.clone(), l.packed.clone()] { if l.is_app("${place}/${name}") { return .Some("${place}/${name}") } }
+    .None
+}
+
+/// A folder of its own that names its build, and on a Mac is ours by its id.
+pub fn Layout.is_app(l: Layout, app: str) -> bool needs { std.sys.Fs } {
+    is_own_dir(app) && is_file("${app}/${l.build}") && (!l.has_id || plist_text("${app}/Contents/Info.plist", "CFBundleIdentifier") == .Some(OURS.clone()))
+}
+
+/// What became of the app that is there.
+@derive(Eq, Show)
+pub enum Desktop {
+    /// Replaced. One that runs is the old one until it is opened again. Both in short, the first when it was known.
+    Updated { from: str, to: str },
+    WentBack,
+    /// A newer one is published.
+    Available(str),
+    Current(str),
+    /// The channel has none, or has it no more.
+    NotOffered(Channel),
+    /// One is in this folder, and it did not come with this phux.
+    LeftAlone(str),
+    Failed(str),
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct DesktopRow { pub result: str, pub detail: Option<str> }
+
+pub fn Desktop.row(d: Desktop) -> DesktopRow {
+    let (result, detail): (str, Option<str>) = match d {
+        .Updated { .. } => ("updated", .None),
+        .WentBack => ("went_back", .None),
+        .Available(commit) => ("available", .Some(commit.clone())),
+        .Current(_) => ("current", .None),
+        .NotOffered(_) => ("not_offered", .None),
+        .LeftAlone(place) => ("left_alone", .Some(place.clone())),
+        .Failed(why) => ("failed", .Some(why.clone())),
+    }
+    DesktopRow { result, detail }
+}
+
+pub fn Desktop.line(d: Desktop) -> str {
+    let said = match d {
+        .Updated { from, to } => "Phux updated ${if from.is_empty() { "" } else { "from ${from} " }}to ${to}; quit it and open it again",
+        .WentBack => "Phux went back to the one before; quit it and open it again",
+        .Available(commit) => "a newer Phux app is ready (${commit})",
+        .Current(commit) => "Phux is current (${commit})",
+        .NotOffered(c) => "the ${c.name()} channel has no desktop app now; yours stays as it is",
+        .LeftAlone(place) => "the app in ${place} did not come with this phux and stays as it is; the installer takes it over with `--applications-dir ${place}`",
+        .Failed(why) => "Phux was not updated (${why})",
+    }
+    "desktop:  ${said}"
+}
+
+/// Beside the program: the folder that the installer put the app in.
+priv const PLACE_FILE: str = ".phux-blood-app"
+
+/// The app that came with the program in `bin`.
+pub fn app_of(bin: str) -> Option<str> needs { phux.Io } {
+    for place in places(bin) { if find(place) is .Some(app) { return .Some(app) } }
+    .None
+}
+
+/// Only where the installer noted it, for one elsewhere came with another phux. Without a note, where it goes for this
+/// person.
+pub fn places(bin: str) -> Vec<str> needs { phux.Io } {
+    let noted = std.sys.Fs.read_text("${bin}/${PLACE_FILE}") ?? ""
+    while noted.ends_with("\n") { noted = noted[..noted.len() - 1].clone() }
+    if noted.starts_with("/") { return [noted] }
+    usual_places(std.sys.Env.var_non_empty("HOME") ?? "", account_home())
+}
+
+/// An app where people have one that `places` leaves out.
+pub fn app_of_another(bin: str) -> Option<Desktop> needs { phux.Io } {
+    let (ours, account) = (places(bin), account_home())
+    for place in usual_places(account, account) { if !ours.contains(place) && find(place) is .Some(_) { return .Some(.LeftAlone(place.clone())) } }
+    .None
+}
+
+/// The home that the system has for whoever runs this, whatever `HOME` says.
+priv fn account_home() -> str needs { std.sys.Process } {
+    let (words, field): (Vec<str>, u64) = if is_mac() { (["/usr/bin/id", "-P"], 8) } else { (["getent", "passwd", "${std.os.current_euid() ?? 0}"], 5) }
+    let out = std.sys.Process.run_status(reading(words)) ?? { return "" }
+    let parts = out.stdout.trim().split(":")
+    if parts.len() > field { parts[field].clone() } else { "" }
+}
+
+/// `/Applications` is the account's. With another `HOME`, as a test has, nobody looks there.
+pub fn usual_places(home: str, account: str) -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    if is_mac() {
+        if !home.is_empty() && home == account { all.push("/Applications") }
+        if !home.is_empty() { all.push("${home}/Applications") }
+        return all
+    }
+    let data = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? ""
+    if data.starts_with("/") { all.push(data) } else if !home.is_empty() { all.push("${home}/.local/share") }
+    all
+}
+
+pub fn find(place: str) -> Option<str> needs { std.sys.Fs } { layout().find(place) }
+
+/// A folder, and no link to one.
+priv fn is_own_dir(path: str) -> bool needs { std.sys.Fs } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.lstat(path)
+    met is .Some(s) && s.kind is .Dir
+}
+
+/// Which build the app says that it is.
+priv fn tag_in(app: str) -> str needs { std.sys.Fs } { (std.sys.Fs.read_text("${app}/${layout().build}") ?? "").trim_end().clone() }
+
+priv fn holds(app: str, build: Build) -> bool needs { std.sys.Fs } { tag_in(app) == build.tag() }
+
+/// A version, or the start of a commit.
+priv fn in_short(tag: str) -> str {
+    if tag.starts_with("v") { return tag[1..].clone() }
+    let parts = tag.split(".")
+    if parts.len() < 2 { "" } else { cut(parts[1], 7) }
+}
+
+/// What is said without touching anything, if there is an app and the channel was read. Whoever asks for a version by its
+/// number moves the program alone.
+priv fn without_change(app: str, p: Plan) -> Result<Build, Option<Desktop>> needs { std.sys.Fs } {
+    let .Some(build) = p.app.clone() else {
+        return .Err(if !p.pinned && p.latest is .Some(_) { .Some(.NotOffered(p.channel)) } else { .None })
+    }
+    if holds(app, build) { .Err(.Some(.Current(in_short(build.tag())))) } else { .Ok(build) }
+}
+
+/// For `--check`.
+pub fn look_at_app(here: Here, p: Plan) -> Option<Desktop> needs { std.sys.Fs } {
+    let .Some(app) = here.desktop.clone() else { return .None }
+    match without_change(app, p) {
+        .Err(said) => said,
+        .Ok(build) => .Some(if order_of(app, p, build) is .Some(.Less) { .Failed(older_app(build).message) } else { .Available(in_short(build.tag())) }),
+    }
+}
+
+/// Puts the app on the newest one of the channel.
+pub fn follow_app(here: Here, p: Plan) -> Option<Desktop> needs { Outside, phux.Io } {
+    let .Some(app) = here.desktop.clone() else { return .None }
+    let build = match without_change(app, p) { .Err(said) => return said, .Ok(b) => b }
+    let from = in_short(tag_in(app))
+    .Some(try { replace_app(here, p, build, app)?; Desktop.Updated { from, to: in_short(build.tag()) } } catch { no => Desktop.Failed(no.message) })
+}
+
+priv fn older_app(b: Build) -> phux.Refusal { refusal(.Older, "the channel names an older app (${b.tag()}); keeping the installed one") }
+
+/// By the commits that this phux knows, as for the program itself.
+priv fn order_of(app: str, p: Plan, build: Build) -> Option<std.Ordering> needs { std.sys.Fs } {
+    let parts = tag_in(app).split(".")
+    let .Some(own) = p.installed.commit() else { return .None }
+    let .Some(target) = build.commit() else { return .None }
+    known_order(own, own_name().ancestors, parts[parts.len() - 1], target)
+}
+
+/// Whether both are numbered releases, or both are commits. Whoever goes from one to the other wants the app that is there,
+/// which can be older.
+priv fn is_of_line(app: str, build: Build) -> bool needs { std.sys.Fs } {
+    let tag = tag_in(app)
+    match build { .Numbered(_) => tag.starts_with("v"), .Commit { .. } => channel_named(tag.split(".")[0]) is .Some(c) && c.has_commits() }
+}
+
+/// When it was built, in seconds: the signed archive says so for the file that names the build. This also finds one that is
+/// older than all the commits this phux knows.
+pub fn built_at(app: str) -> Option<i64> needs { std.sys.Fs } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("${app}/${layout().build}"))
+    if met is .Some(s) { .Some(s.modified.ns / 1000000000) } else { .None }
+}
+
+priv fn replace_app(here: Here, p: Plan, build: Build, app: str) needs { Outside, phux.Io } fails { phux.Refusal } {
+    let order = order_of(app, p, build)
+    if order is .Some(.Less) { fail older_app(build) }
+    let place = place.folder(app)
+    // Beside the app, so that it gets to its place in one step.
+    let dir = staging(place)?
+    defer swept(dir)
+    let kept = "${place}/${PREVIOUS}/app"
+    let fresh = if holds(kept, build) { kept } else { get_app(here, p.computer, build, dir)? }
+    if order is .None && is_of_line(app, build) && (built_at(fresh) ?? -1) < (built_at(app) ?? -1) { fail older_app(build) }
+    swap(app, fresh, dir, p.target)?
+}
+
+priv fn get_app(here: Here, computer: str, build: Build, dir: str) -> str needs { Outside, phux.Io } fails { phux.Refusal } {
+    let from = beside(asset(build, computer), "phux-desktop-")
+    let fresh = unpack_app(from, dir, layout().packed, here.keys)?
+    if !is_file("${fresh}/${layout().program}") || !holds(fresh, build) { fail refusal(.Archive, "${from.name} is not the app of ${build.tag()}") }
+    Outside.vouch_app(fresh)?
+    fresh
+}

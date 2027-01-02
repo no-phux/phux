@@ -1,0 +1,200 @@
+/// `phux agent page`: what a person does in an application, done by a program. It acts in any block whose creator declares
+/// methods of these names.
+namespace phux.agent.page
+
+/// Mirror and drive a browser page over the Chrome debugging protocol
+///
+/// A browser page over the Chrome debugging protocol (CDP), as a tree (its accessibility tree) and a surface (its
+/// screencast) under one pane. Needs a browser started with `--remote-debugging-port`.
+@derive(phux.Family)
+@phux.Family(name: "page", order: 120)
+pub enum Page {
+    Click(Click), Copy(Copy), Drag(Drag), Key(Key), Navigate(Navigate), Paste(Paste), Scroll(Scroll), Type(Type), Mirror(Mirror),
+}
+
+/// Click a mirrored page at a point of its surface image, in image pixels
+@derive(phux.Verb)
+@phux.Verb(name: "click", order: 1, tool: "acts", tool_name: "phux_document_click",
+    says: "Click a document at a point of its surface image, in that image's pixels: read `x` and `y` off the PNG phux_surface_snapshot returns. As `phux agent page click`. Loop: phux_ls to find the page, phux_surface_snapshot to see it, act, then snapshot again to confirm. Needs a page, window or display, and the owner socket or an `input@page` grant for a page. Not read-only, and destructive: input can do anything the page or desktop allows. Returns `sent` with the document id.")
+pub struct Click {
+    /// The page's surface or tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Pixels from the image's left edge.
+    @phux.Verb(tool: "x", schema: r#"{"type":"integer","minimum":0,"maximum":4294967295}"#)
+    pub x: u32,
+    /// Pixels from the image's top edge.
+    @phux.Verb(tool: "y", schema: r#"{"type":"integer","minimum":0,"maximum":4294967295}"#)
+    pub y: u32,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Print the host clipboard's text, read by a mirrored page's or screen's producer
+@derive(phux.Verb)
+@phux.Verb(name: "copy", order: 2)
+pub struct Copy {
+    /// The document's surface or tree.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Copied>,
+}
+
+/// Drag across a mirrored page or screen with the left button
+///
+/// Drags from one point of its surface image to another, which selects text.
+@derive(phux.Verb)
+@phux.Verb(name: "drag", order: 3)
+pub struct Drag {
+    /// The document's surface or tree.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Where the press lands: pixels from the image's left edge.
+    pub x1: u32,
+    /// Where the press lands: pixels from the image's top edge.
+    pub y1: u32,
+    /// Where the release lands: pixels from the image's left edge.
+    pub x2: u32,
+    /// Where the release lands: pixels from the image's top edge.
+    pub y2: u32,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Press one key in a page or an app, alone or with others held
+@derive(phux.Verb)
+@phux.Verb(name: "key", order: 4, tool: "acts", tool_name: "phux_document_key",
+    says: "Press one key in the document, alone or with others held, as `phux agent page key`. Loop: phux_ls to find the page, phux_surface_snapshot to see it, act, then snapshot again to confirm. Needs a page, window or display, and the owner socket or an `input@page` grant for a page. Not read-only, and destructive: input can do anything the page or desktop allows. Returns `sent` with the document id.")
+pub struct Key {
+    /// The page's surface or tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The key, such as `Enter`, `ArrowDown`, `a` or `Control+Shift+Tab`.
+    @phux.Verb(tool: "key", schema: r#"{"minLength":1,"maxLength":64}"#, says: "The key, alone or with others held, such as `Enter`, `ArrowDown`, `a` or `Control+Shift+Tab`.")
+    pub key: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Load a URL in a mirrored page
+@derive(phux.Verb)
+@phux.Verb(name: "navigate", order: 5, tool: "acts", tool_name: "phux_document_navigate",
+    says: "Load a URL in a mirrored browser page (`control` page), as `phux agent page navigate`. Loop: phux_ls to find the page, phux_surface_snapshot to see it, act, then snapshot again to confirm. Needs a page, window or display, and the owner socket or an `input@page` grant for a page. Not read-only, and destructive: input can do anything the page or desktop allows. Returns `sent` with the document id.")
+pub struct Navigate {
+    /// The page's surface or tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The URL to load.
+    @phux.Verb(tool: "url", schema: r#"{"minLength":1,"maxLength":8192}"#)
+    pub url: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Paste text into a mirrored page or screen
+///
+/// A window or display puts the text on the host clipboard and presses the paste chord.
+@derive(phux.Verb)
+@phux.Verb(name: "paste", order: 6)
+pub struct Paste {
+    /// The document's surface or tree.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// The text to paste.
+    pub text: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Scroll a mirrored page or screen by a delta in surface image pixels
+@derive(phux.Verb)
+@phux.Verb(name: "scroll", order: 7, tool: "acts", tool_name: "phux_document_scroll",
+    says: "Scroll the document by a delta in surface image pixels, as `phux agent page scroll`. Loop: phux_ls to find the page, phux_surface_snapshot to see it, act, then snapshot again to confirm. Needs a page, window or display, and the owner socket or an `input@page` grant for a page. Not read-only, and destructive: input can do anything the page or desktop allows. Returns `sent` with the document id.")
+pub struct Scroll {
+    /// The document's surface or tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Horizontal pixels; positive scrolls right.
+    @phux.Verb(signed: true, tool: "dx", schema: r#"{"type":"integer","minimum":-2147483648,"maximum":2147483647}"#)
+    pub dx: i32,
+    /// Vertical pixels; positive scrolls down.
+    @phux.Verb(signed: true, tool: "dy", schema: r#"{"type":"integer","minimum":-2147483648,"maximum":2147483647}"#)
+    pub dy: i32,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Type text into a mirrored page's focused field
+@derive(phux.Verb)
+@phux.Verb(name: "type", order: 8, tool: "acts", tool_name: "phux_document_type",
+    says: "Insert text at the document's focus (click a field first), as `phux agent page type`. Loop: phux_ls to find the page, phux_surface_snapshot to see it, act, then snapshot again to confirm. Needs a page, window or display, and the owner socket or an `input@page` grant for a page. Not read-only, and destructive: input can do anything the page or desktop allows. Returns `sent` with the document id.")
+pub struct Type {
+    /// The page's surface or tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The text to insert.
+    @phux.Verb(tool: "text", schema: r#"{"minLength":1,"maxLength":8192}"#)
+    pub text: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Show what runs already
+@derive(phux.Verb)
+@phux.Verb(name: "mirror", hidden: true)
+pub struct Mirror {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Sent { pub schema_version: u8 = 1, pub sent: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Copied { pub schema_version: u8 = 1, pub text: str }
+
+/// What the methods of a block take.
+@derive(std.Json, Copy)
+priv struct At { x: u32, y: u32 }
+@derive(std.Json, Copy)
+priv struct Across { x1: u32, y1: u32, x2: u32, y2: u32 }
+@derive(std.Json, Copy)
+priv struct By { dx: i32, dy: i32 }
+@derive(std.Json)
+priv struct Text { text: str }
+@derive(std.Json)
+priv struct Pressed { key: str }
+@derive(std.Json)
+priv struct Url { url: str }
+
+pub fn run(c: Page, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Click(a) => send(a.target, "click", std.json.encode(At { x: a.x, y: a.y }), mut out)?,
+        .Drag(a) => send(a.target, "drag", std.json.encode(Across { x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2 }), mut out)?,
+        .Key(a) => send(a.target, "key", std.json.encode(Pressed { key: a.key.clone() }), mut out)?,
+        .Navigate(a) => send(a.target, "navigate", std.json.encode(Url { url: a.url.clone() }), mut out)?,
+        .Paste(a) => send(a.target, "paste", std.json.encode(Text { text: a.text.clone() }), mut out)?,
+        .Scroll(a) => send(a.target, "scroll", std.json.encode(By { dx: a.dx, dy: a.dy }), mut out)?,
+        .Type(a) => send(a.target, "type", std.json.encode(Text { text: a.text.clone() }), mut out)?,
+        .Copy(a) => copy(a.target, mut out)?,
+        .Mirror(_) => fail phux.agent.gone("page mirror", "`phux spawn --app chrome --browser URL` opens a page"),
+    }
+    0
+}
+
+priv fn send(target: str, method: str, args: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of(mut out, target)?
+    let found = l.block(rest)?
+    phux.agent.act(mut l, found.block, method, args)?
+    if out.json { out.answer(Sent { sent: found.at.text() }) }
+}
+
+priv fn copy(target: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of(mut out, target)?
+    let block = l.block(rest)?.block
+    let said = phux.agent.read(mut l, block, "copy")?
+    let text = phux.values.text(phux.values.of(std.text.from_utf8_lossy(said.bytes)), "text") ?? ""
+    if out.json { out.answer(Copied { text }) } else { out.line(text) }
+}

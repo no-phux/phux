@@ -1,0 +1,129 @@
+/// What a grant gives, and what it does not.
+namespace state
+
+priv const OURS: wire.SessionKey = wire.SessionKey { hi: 1, lo: 1 }
+priv const THEIRS: wire.SessionKey = wire.SessionKey { hi: 2, lo: 2 }
+
+priv fn block_in(session: wire.SessionKey, n: u64 = 1, reach: wire.Reach = .Granted) -> On { .Block { key: wire.BlockKey { hi: 7, lo: n }, session, is_here: true, reach, is_new: false } }
+priv fn given(clauses: Vec<Clause>) -> Rights { Rights { clauses: .Some(clauses.clone()) } }
+priv fn in_ours(verbs: Vec<wire.Verb>, held: Vec<wire.Verb> = []) -> Clause { Clause { on: .Session(OURS), verbs: verbs.clone(), held: held.clone() } }
+
+test "each right is given where it was granted and nowhere else" {
+    for verb in all_verbs() {
+        let r = given([in_ours([verb])])
+        for other in all_verbs() { assert r.has(other, block_in(OURS)) == (other == verb) }
+        assert !r.has(verb, block_in(THEIRS)) && !r.has(verb, .Session(THEIRS)) && !r.has(verb, .Host)
+    }
+    assert !given([]).has(.Observe, block_in(OURS))
+}
+
+test "what the owner has to approve is not done before" {
+    let r = given([in_ours([.Observe, .Input, .Signal], [.Input, .Signal])])
+    assert !r.has(.Input, block_in(OURS)) && (r.may(.Input, block_in(OURS)) == .Held)
+    assert !r.has(.Signal, block_in(OURS)) && (r.may(.Signal, block_in(OURS)) == .Held)
+    assert r.has(.Observe, block_in(OURS)) && !(r.may(.Observe, block_in(OURS)) == .Held)
+    assert !(r.may(.Signal, block_in(THEIRS)) == .Held)
+    // Another grant that says it without that is enough.
+    let both = given([in_ours([.Input], [.Input]), in_ours([.Input])])
+    assert both.has(.Input, block_in(OURS)) && !(both.may(.Input, block_in(OURS)) == .Held)
+}
+
+test "what was approved is no more than what was held" {
+    let r = given([in_ours([.Observe], [.Input])])
+    assert r.holds() && !r.approved().holds()
+    // The clause says what it may do, and `held` is only what of that has to wait.
+    let named = given([in_ours([.Observe, .Input], [.Input])]).approved()
+    assert named.has(.Input, block_in(OURS)) && !named.has(.Input, block_in(THEIRS)) && !named.has(.Signal, block_in(OURS))
+}
+
+test "only the owner says yes, and not one who only looks or asks for somebody else" {
+    assert Rights.owner().approves()
+    assert !(Rights { only_looks: true, ..Rights.owner() }).approves()
+    assert !(Rights { within: [[Clause { on: .Everything, verbs: all_verbs() }]], ..Rights.owner() }).approves()
+    // All verbs everywhere are not the owner's own hands.
+    assert !given([Clause { on: .Everything, verbs: all_verbs() }]).approves()
+}
+
+test "what is hidden is there for its owner alone" {
+    let all = given([Clause { on: .Everything, verbs: all_verbs() }])
+    assert !all.has(.Observe, block_in(OURS, 1, .OwnerOnly)) && Rights.owner().has(.Observe, block_in(OURS, 1, .OwnerOnly))
+}
+
+test "who asks through somebody has what both may do" {
+    let r = Rights { within: [[in_ours([.Observe, .Input], [.Input])]], is_owners: false, ..Rights.owner() }
+    assert r.has(.Observe, block_in(OURS)) && !r.has(.Observe, block_in(THEIRS))
+    assert (r.may(.Input, block_in(OURS)) == .Held) && !r.has(.Signal, block_in(OURS)) && !(r.may(.Signal, block_in(OURS)) == .Held)
+    let narrow = Rights { clauses: .Some([in_ours([.Observe])]), ..r.clone() }
+    assert !(narrow.may(.Input, block_in(OURS)) == .Held) && !narrow.has(.Input, block_in(OURS))
+}
+
+test "a class is given by its name, or with the block itself" {
+    let all = given([Clause { on: .Everything, verbs: all_verbs() }])
+    let named = given([Clause { on: .Class(.Display), verbs: [.Input] }])
+    let one = given([Clause { on: .Block(wire.BlockKey { hi: 7, lo: 1 }), verbs: [.Input] }])
+    for (r, class, may) in [(all, wire.ControlClass.Display, May.No), (named.clone(), .Display, .Yes), (named.clone(), .Window, .No), (one, .Display, .Yes)] { assert r.may(.Input, block_in(OURS), .Some(class)) == may }
+    assert !named.has(.Input, block_in(OURS))
+}
+
+/// Who was invited to one block may type there. A question in it is for those who have more.
+test "a guest of one block answers nothing in it" {
+    let one = Clause { on: .Block(wire.BlockKey { hi: 7, lo: 1 }), verbs: [.Observe, .Input] }
+    let everywhere = Clause { on: .Everything, verbs: [.Observe] }
+    let all = in_ours([.Observe, .Input])
+    let table: Vec<(Vec<Clause>, bool)> = [([one.clone()], false), ([one.clone(), everywhere], false), ([all.clone()], true), ([one, all], true)]
+    for (clauses, answers) in table {
+        let r = given(clauses)
+        assert r.has(.Input, block_in(OURS))
+        assert r.to_answer().has(.Input, block_in(OURS)) == answers
+    }
+    assert Rights.owner().to_answer().has(.Input, block_in(OURS))
+}
+
+priv fn moved(to: wire.SessionKey) -> wire.Block fails { Refusal } {
+    let made_by = wire.Attribution { party: .Known(.Unknown), evidence: .Known(.Issued) }
+    let facts = wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: false, can_run_again: false, controllable: false, ends_with: .Itself, holds_server: false }
+    wire.Block {
+        key: wire.BlockKey { hi: 7, lo: 1 }, alias: wire.Alias { n: 1 }, session: to, home: .Here, facts, made_by: terminal()?, started_by: made_by,
+        acts_for: .Known(.Shared), reach: .Granted, created: wire.Stamp { n: 1 }, on_end: .Remove, revision: wire.Revision { n: 1 },
+    }
+}
+
+/// A move is no way to more than the owner gave, nor round what the owner is asked for.
+test "nobody gains a right by moving" {
+    let (here, there) = (moved(OURS)?, moved(THEIRS)?)
+    let all = Clause { on: .Session(OURS), verbs: all_verbs() }
+    let less = Clause { on: .Session(THEIRS), verbs: [.Observe, .Organize] }
+    let mover = given([all.clone(), less.clone()])
+    assert mover.gains(there, here) is .Some(_) && mover.gains(here, there) is .None
+    assert Rights.owner().gains(there, here) is .None
+    let (held, free) = (in_ours([.Observe, .Terminate], [.Terminate]), Clause { on: .Session(THEIRS), verbs: [.Observe, .Terminate] })
+    assert given([held, free]).gains(here, there) == Option.Some(.Terminate)
+    // Nor for somebody who only looks for now.
+    let looks = Rights { only_looks: true, ..given([in_ours([.Observe]), Clause { on: .Session(THEIRS), verbs: [.Observe, .Input] }]) }
+    assert looks.gains(here, there) == Option.Some(.Input)
+}
+
+/// A client is told what it may do somewhere, and shows its buttons by that.
+test "a client is told what it may do and never more" {
+    let m = Model.new(wire.HostKey { hi: 9, lo: 9 }, OURS, wire.Stamp { n: 1 })
+    let all = "inventory observe create bind input signal organize terminate"
+    let held_signal = "observe,?signal@global"
+    let ours = "session:${OURS.text()}"
+    for (words, only_looks, within, may, held) in [
+        ("*@global", false, "", all, ""), ("*@global", true, "", "inventory observe", ""), ("inventory,observe@$ours", false, "", "inventory observe", ""),
+        ("observe,input@$ours", false, "", "observe input", ""), ("observe,input@$ours", true, "", "observe", ""),
+        ("observe,?signal@global", false, "", "observe", "signal"), ("$held_signal signal@$ours", false, "", "observe signal", ""),
+        ("*@global", false, "observe@global", "observe", ""), ("*@global", false, "observe,?signal@global", "observe", "signal"),
+        ("input@page", false, "", "input", ""), ("observe@$ours observe,input@page", true, "", "observe", ""),
+        ("observe,?input@display", false, "", "observe", "input"), ("observe@window observe,?input@window input@page", false, "", "observe input", ""),
+        ("observe@display", false, "observe@window", "", ""), ("observe@session:${THEIRS.text()}", false, "", "", ""),
+    ] {
+        let r = Rights { only_looks, ..given(clauses_of(words.split(" "))?) }
+        if !within.is_empty() { r.hold_to([within.clone()]) }
+        let said = r.somewhere(m)
+        std.test.assert_eq(words, std.text.join(said.0, " "), may)
+        std.test.assert_eq(words, std.text.join(said.1, " "), held)
+    }
+    assert std.text.join(Rights.owner().somewhere(m).0, " ") == "inventory observe create bind input signal organize terminate"
+    assert std.text.join(Rights { only_looks: true, ..Rights.owner() }.somewhere(m).0, " ") == "inventory observe"
+}

@@ -188,8 +188,12 @@ pub struct CursorState {
 pub struct ScreenState {
     /// Contract version; see [`SCHEMA_VERSION`].
     pub schema_version: u32,
-    /// Wire-local terminal id of the captured pane.
+    /// Number of the captured pane, on the computer that it is on.
     pub pane: u32,
+    /// The target that names the pane here: `@N`, or `HOST/@N` for one on
+    /// another computer. A server leaves it to who asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
     /// Grid width in cells.
     pub cols: u16,
     /// Grid height in cells.
@@ -237,6 +241,7 @@ impl Default for ScreenState {
         Self {
             schema_version: SCHEMA_VERSION,
             pane: 0,
+            at: None,
             cols: 0,
             rows: 0,
             cursor: None,

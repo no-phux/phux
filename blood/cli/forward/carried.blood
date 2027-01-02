@@ -1,0 +1,189 @@
+/// One connection between this computer and the server's, from its beginning to its end.
+namespace phux.forward
+
+pub const OPEN: str = "host.forward.open"
+priv const READ: str = "host.forward.read"
+priv const WRITE: str = "host.forward.write"
+priv const CLOSE: str = "host.forward.close"
+/// How bytes are read and written.
+priv const PIECES: str = "host.forward/1"
+priv const MOST_PIECE: u64 = 65536
+/// So many pieces each way are on their way at once, so that a long way there does not make it slow.
+priv const AT_ONCE: u64 = 4
+/// How long what was typed here has to answer.
+pub const DIALS_NS: u64 = 10_000_000_000
+
+/// Who began it.
+@derive(Copy, Eq)
+pub enum Began { Here(u64), There }
+
+pub struct Carried {
+    pub n: u64,
+    /// The program here, or -1 while it is dialed or gone.
+    fd: i32,
+    pub began: Began,
+    /// What it reaches, for a person.
+    pub to: str,
+    /// Its number there, once it is open.
+    pub id: Option<u64> = .None,
+    /// What the edge was asked for it, until it answers.
+    pub asks: Vec<str> = [],
+    /// What is still to be tried, and up to when.
+    dialing: Option<Dialing> = .None,
+    /// Pieces that were asked for, and that were sent, with no answer yet.
+    reads: u64 = 0,
+    writes: u64 = 0,
+    came: u64 = 0,
+    went: u64 = 0,
+    /// What came and was not taken here yet.
+    owed: std.bytes.Bytes,
+    has_all: bool = false,
+    is_shut: bool = false,
+    said_all: bool = false,
+    pub is_over: bool = false,
+    watched: Wants = Wants {},
+}
+
+priv struct Dialing { others: Vec<std.sys.SocketAddr>, until: u64, no: str = "" }
+
+/// Somebody connected to a port here.
+pub fn Carried.here(n: u64, port: u64, fd: i32, to: str) -> Carried { Carried { n, fd, began: .Here(port), to: to.clone(), owed: std.bytes.Bytes.new() } }
+
+/// Somebody connected to a port there, which is to reach `to` here. What it reaches is only ever what was typed here.
+pub fn Carried.there(n: u64, id: u64, to: str) -> Carried { Carried { n, fd: -1, began: .There, to: to.clone(), id: .Some(id), owed: std.bytes.Bytes.new() } }
+
+/// Connects to the first of `all` that takes it, or to the Unix socket that is its `to`.
+pub fn Carried.reaches(mut c: Carried, all: Option<Vec<std.sys.SocketAddr>>, now: u64) needs { Sockets } fails { Wrong } {
+    let .Some(others) = all else { return c.goes_on(dials_unix(c.to))? }
+    c.dialing = .Some(Dialing { others: others.clone(), until: now + DIALS_NS })
+    c.goes_on(.No("no address"))?
+}
+
+/// Takes what became of dialing, and tries the next address when that was nothing. The first that failed is what a person
+/// reads: it is the usual one.
+priv fn Carried.goes_on(mut c: Carried, move first: Dialed) needs { Sockets } fails { Wrong } {
+    let step = move first
+    loop {
+        match step {
+            .There(fd) => { c.fd = fd; c.dialing = .None; return },
+            .Waits(fd) => { c.fd = fd; return },
+            .No(why) => {
+                c.fd = -1
+                // It went with its descriptor, and the next may get the same number.
+                c.watched = Wants {}
+                let d = c.dialing ?? { fail Wrong { why: "cannot connect: $why" } }
+                let next = d.clone()
+                if next.no.is_empty() && why != "no address" { next.no = why.clone() }
+                if next.others.is_empty() { fail Wrong { why: "cannot connect: ${if next.no.is_empty() { why } else { next.no }}" } }
+                let addr = next.others[0]
+                next.others = next.others[1..].to_vec()
+                c.dialing = .Some(next)
+                step = dials(addr)
+            },
+        }
+    }
+}
+
+/// Goes on with what waited to be connected.
+pub fn Carried.dials(mut c: Carried, now: u64) needs { Sockets } fails { Wrong } {
+    if c.is_over { return }
+    let .Some(d) = c.dialing else { return }
+    if now >= d.until { fail Wrong { why: "no answer within ${DIALS_NS / phux.SECOND} s" } }
+    c.goes_on(finishes(c.fd))?
+}
+
+pub fn Carried.until(c: Carried) -> Option<u64> { if c.dialing is .Some(d) { .Some(d.until) } else { .None } }
+
+/// Whether the program here hung up before it was led anywhere. One that only ended what it says still listens. Asked
+/// for nothing, a Mac tells the same of both, so this asks whether it can be written to.
+pub fn Carried.is_gone(c: Carried) -> bool needs { std.os.Libc } {
+    if c.fd < 0 { return false }
+    let batch = std.os.poll_batch(c.fd, std.os.POLLOUT)
+    let _ = std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(1), 0) ?? 0
+    batch.items[0].revents & (std.os.POLLHUP | std.os.POLLERR) != 0
+}
+
+pub fn Carried.wants(c: Carried) -> Wants {
+    if c.is_over || c.fd < 0 { return Wants {} }
+    if c.dialing is .Some(_) { return Wants { write: true } }
+    if c.id is .None { return Wants {} }
+    Wants { read: !c.said_all && c.writes < AT_ONCE, write: !c.owed.is_empty() }
+}
+
+pub fn Carried.watch(mut c: Carried, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    if c.fd >= 0 { c.watched = watches(mut poll, c.fd, c.watched, c.wants()) }
+}
+
+/// What to ask the server next. `.Nothing` when that is nothing now.
+pub enum Next { Read, Write(wire.Opaque), Nothing }
+
+priv fn named(id: u64) -> str { "{\"id\":$id}" }
+
+pub fn read_of(id: u64) -> (str, wire.Opaque) { (READ, phux.link.host_json(named(id))) }
+pub fn close_of(id: u64) -> (str, wire.Opaque) { (CLOSE, phux.link.host_json(named(id))) }
+pub fn write_of(move args: wire.Opaque) -> (str, wire.Opaque) { (WRITE, args) }
+
+/// Gives the program here what is for it, and takes what it says. Ends quietly when the program is gone.
+pub fn Carried.step(mut c: Carried) -> Next needs { std.os.Libc } {
+    if c.is_over || c.fd < 0 || c.dialing is .Some(_) { return .Nothing }
+    let id = c.id ?? { return .Nothing }
+    c.hands_over()
+    if !c.is_over && c.is_shut && c.said_all && c.writes == 0 { c.is_over = true }
+    if c.is_over { return .Nothing }
+    if !c.has_all && c.reads < AT_ONCE && c.owed.len() < AT_ONCE * MOST_PIECE { c.reads += 1; return .Read }
+    if c.said_all || c.writes >= AT_ONCE { return .Nothing }
+    c.listens_to(id)
+}
+
+priv fn Carried.hands_over(mut c: Carried) needs { std.os.Libc } {
+    while !c.owed.is_empty() {
+        match gives(c.fd, c.owed) { .Bytes(n) => c.owed.consume(n), .NotNow => return, .Broke(_) => { c.is_over = true; return } }
+    }
+    if c.has_all && !c.is_shut { c.is_shut = true; says_end(c.fd) }
+}
+
+priv fn Carried.listens_to(mut c: Carried, id: u64) -> Next needs { std.os.Libc } {
+    let buf = std.Vec.filled<u8>(MOST_PIECE, 0)
+    match takes(c.fd, mut buf) {
+        .NotNow => .Nothing,
+        .Broke(_) => { c.is_over = true; .Nothing },
+        .Bytes(n) => {
+            let piece = piece_of(id, c.went, n == 0, buf[..n])
+            c.said_all = n == 0
+            c.went += n
+            c.writes += 1
+            .Write(piece)
+        },
+    }
+}
+
+pub fn piece_of(id: u64, at: u64, is_last: bool, bytes: [u8]) -> wire.Opaque {
+    let out = std.bytes.Bytes.with_capacity(17 + bytes.len())
+    out.push_u64_be(id)
+    out.push_u64_be(at)
+    out.push_byte(if is_last { 1 } else { 0 })
+    out.push_bytes(bytes)
+    wire.Opaque { format: PIECES, bytes: std.bytes.Bytes.into_vec(move out) }
+}
+
+/// A piece that was asked for.
+pub fn Carried.hears(mut c: Carried, said: [u8]) fails { Wrong } {
+    c.reads -= std.num.min(c.reads, 1)
+    // What was asked for ahead of the end comes empty.
+    if c.has_all { return }
+    if said.len() < 9 || said[8] > 1 || std.bytes.load_u64_be(said, 0) != c.came { fail Wrong { why: "the server does not make sense: bytes are missing" } }
+    c.owed.push_bytes(said[9..])
+    c.came += said.len() - 9
+    c.has_all = said[8] == 1
+}
+
+pub fn Carried.was_taken(mut c: Carried) { c.writes -= std.num.min(c.writes, 1) }
+
+/// The program here sees its end, as a reset if the server never took it.
+pub fn Carried.ends(mut c: Carried, mut poll: std.sys.Poller) needs { Sockets, std.sys.Poll } {
+    c.is_over = true
+    if c.fd < 0 { return }
+    let _ = watches(mut poll, c.fd, c.watched, Wants {})
+    if c.id is .None { refuses(c.fd) } else { closes(c.fd) }
+    c.fd = -1
+}

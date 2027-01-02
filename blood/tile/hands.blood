@@ -1,0 +1,59 @@
+/// What a person does in a block, and the newest picture of it when the server is ready for one.
+namespace tile
+
+/// When somebody typed last.
+@derive(Copy)
+pub struct Hands { priv typed: Option<u64> = .None }
+
+pub fn Hands.new() -> Hands { Hands {} }
+
+/// What is to be carried out now, if it is anything. Whoever sent it is told.
+pub fn Hands.takes(mut h: Hands, given: Input, now: u64, mut says: Vec<Say>) -> Option<terminal.Act> {
+    let act: Option<terminal.Act> = try terminal.read_act(given.bytes)
+    let no: Option<Untaken> = if act is .None { .Some(.Refused("that is no key and no pointer")) } else { .None }
+    if given.quiet_ms is .Some(quiet) { if h.typed is .Some(at) { if no is .None && now.saturating_sub(at) < quiet.to_u64() * MS { no = .Some(.NotTaken) } } }
+    let goes = no is .None
+    if given.operation is .Some(operation) { says.push(.Taken { operation, no }) }
+    if !goes { return .None }
+    if act is .Some(.Key(_)) { h.typed = .Some(now) }
+    act
+}
+
+/// One of the forms that the pictures of a block come in.
+pub struct Outlet {
+    pub output: str,
+    pub format: str,
+    pub is_watched: bool = false,
+    /// The server has not taken the last one yet, so a new one would wait.
+    pub is_busy: bool = false,
+    priv newest: Option<Vec<u8>> = .None,
+    /// What the server has, which need not come to it again.
+    priv given: Vec<u8> = [],
+}
+
+pub fn Outlet.of(output: str, format: str) -> Outlet { Outlet { output: output.clone(), format: format.clone() } }
+
+/// Learns from an order. Says whether a picture is needed though nothing changed in it, for who looks may have changed.
+pub fn Outlet.hears(mut o: Outlet, order: Order) -> bool {
+    match order {
+        .Watched(output, watched) => { if output != o.output { return false }; o.is_watched = watched },
+        .Again => { o.is_busy = false; o.is_watched = false },
+        .Taken(output) => { if output == o.output { o.is_busy = false }; return false },
+        _ => return false,
+    }
+    o.given = []
+    true
+}
+
+/// This is what it shows now.
+pub fn Outlet.draw(mut o: Outlet, move picture: Vec<u8>) { o.newest = .Some(move picture) }
+
+/// Gives the server the newest, if it is ready and has another.
+pub fn Outlet.show(mut o: Outlet, size: Option<Size>, mut says: Vec<Say>) {
+    if o.is_busy || !o.is_watched { return }
+    let .Some(body) = std.mem.take(mut o.newest) else { return }
+    if body == o.given { return }
+    o.given = body.clone()
+    o.is_busy = true
+    says.push(.Picture(Picture { output: o.output.clone(), format: o.format.clone(), size: size.clone(), body }))
+}

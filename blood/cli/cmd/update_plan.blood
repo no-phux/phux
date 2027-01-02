@@ -1,0 +1,121 @@
+/// What an update will do, decided before it does anything.
+namespace phux.update
+
+/// How what is wanted relates to what is installed.
+@derive(Copy, Eq, Show)
+pub enum Change {
+    Same,
+    Upgrade,
+    /// An older release that was asked for, or the one from before.
+    Other,
+}
+
+pub struct Plan {
+    pub install: Install,
+    /// The number of this program, and which build of it this is.
+    pub current: Version,
+    pub installed: Build,
+    pub channel: Channel,
+    /// What the manifest names, when it was read.
+    pub latest: Option<Entry> = .None,
+    /// What is installed: that, or the one that `--version` names.
+    pub target: Build,
+    pub pinned: bool = false,
+    /// After going back, the number of the build that is back.
+    pub restored: Option<Version> = .None,
+    pub change: Change,
+    /// The newest desktop app of the channel, when it has one.
+    pub app: Option<Build> = .None,
+    pub computer: str,
+}
+
+/// It is a numbered release of phux 1.x.
+pub fn Plan.goes_to_one(p: Plan) -> bool { p.target is .Numbered(v) && v.major < 2 }
+
+/// What the manifest says of the target, when it names that one. Any other release is believed by its own digest.
+pub fn Plan.vouched(p: Plan) -> Option<Entry> {
+    if p.latest is .Some(e) && e.build == p.target { .Some(e.clone()) } else { .None }
+}
+
+pub fn Plan.target_label(p: Plan) -> str {
+    let version: Option<Version> = if p.restored is .Some(v) { .Some(v) } else if p.vouched() is .Some(e) { .Some(e.version) } else { .None }
+    published_label(p.target, version)
+}
+
+/// A release by its tag, a commit with the version it is a build of when that is known.
+pub fn published_label(b: Build, version: Option<Version>) -> str {
+    if b is .Commit { .. } && version is .Some(v) { b.label(v) } else { b.tag() }
+}
+
+/// All commits are of one branch, whatever channel they were built for, and another one says nothing of which was first. Those that are not known pass, and one that this
+/// build knows to be older never does.
+pub fn change_of(installed: Build, target: Build, ancestors: Vec<str>) -> Change {
+    if installed.commit() is .Some(own) && target.commit() is .Some(sha) && known_older(own, ancestors, own, sha) { return .Other }
+    if installed == target { .Same } else if is_newer(installed, target) { .Upgrade } else { .Other }
+}
+
+/// Whether `target` comes before `present` on the branch, by what the build `own` knows of it: `ancestors`, the newest
+/// first. The program and the desktop app are held to it alike.
+pub fn known_older(own: str, ancestors: Vec<str>, present: str, target: str) -> bool { known_order(own, ancestors, present, target) is .Some(.Less) }
+
+/// How `target` stands to `present` there, if the build knows both.
+pub fn known_order(own: str, ancestors: Vec<str>, present: str, target: str) -> Option<std.Ordering> {
+    let .Some(now) = place_of(own, ancestors, present) else { return .None }
+    let .Some(then) = place_of(own, ancestors, target) else { return .None }
+    .Some(now.cmp(then))
+}
+
+priv fn place_of(own: str, ancestors: Vec<str>, sha: str) -> Option<u64> {
+    if own == sha { return .Some(0) }
+    for i in 0..ancestors.len() { if ancestors[i] == sha { return .Some(i + 1) } }
+    .None
+}
+
+/// A signature never ends, so whoever serves an old manifest could bring back an old release with a known fault. Only
+/// `--version` goes back.
+pub fn refuse_older(p: Plan) fails { phux.Refusal } {
+    if p.pinned || p.change is .Upgrade { return }
+    if p.target.commit() is .Some(sha) { fail refusal(.Older, "the ${p.channel.name()} manifest names an older commit (${sha}); keeping the installed build") }
+    fail refusal(.Older, "the ${p.channel.name()} release manifest names ${p.target.tag()}, which is older than the installed ${p.current.text()}; refusing to downgrade without a `--version` pin")
+}
+
+/// What was asked for.
+pub struct Wish {
+    pub check: bool = false,
+    pub dry_run: bool = false,
+    /// As it was typed.
+    pub tag: Option<str> = .None,
+    pub channel: Option<Channel> = .None,
+    pub rollback: bool = false,
+    pub no_restart: bool = false,
+    pub quiet: bool = false,
+}
+
+/// Whether anything may be different afterwards, also what an update before left half done.
+pub fn Wish.changes(w: Wish) -> bool { !w.check && !w.dry_run }
+
+/// A release that `--version` names does not need the manifest: it is the way out when that is gone or wrong.
+pub fn planned(w: Wish, here: Here) -> Plan needs { Outside, std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
+    let computer = host_target()?
+    let current = current_version()?
+    let pin: Option<Version> = if w.tag is .Some(text) { .Some(tag_of(text)?) } else { .None }
+    let bin = here.install.bin()
+    let channel = followed(w.channel, bin)
+    if channel.has_commits() && w.tag is .Some(_) { fail refusal(.Tag, "`--version` pins a stable tag; omit it when using `--channel ${channel.name()}`") }
+    // The file of the channel says what is followed, and never what this program is.
+    let installed = own_build()?
+    Outside.shows("checking the ${channel.name()} channel...")
+    let body = try trusted(channel, here.keys)
+    let latest: Result<Entry, phux.Refusal> = match body { .Err(no) => .Err(no.clone()), .Ok(text) => try published(text, channel, computer) }
+    // That much is known without the network, and it is what was asked.
+    if w.check && latest is .Err(no) { latest = .Err(with_ours(no, "installed is phux ${installed.label(current)}, on the ${followed(.None, bin).name()} channel")) }
+    if pin is .Some(version) {
+        let target = Build.Numbered(version)
+        let named: Option<Entry> = match latest { .Ok(e) => .Some(e), .Err(_) => .None }
+        return Plan { install: here.install.clone(), current, channel, latest: named, change: change_of(installed, target, own_name().ancestors), installed, target, pinned: true, computer }
+    }
+    let entry = latest?
+    let app: Option<Build> = match body { .Ok(text) => published_app(text, channel), .Err(_) => .None }
+    let target = entry.build.clone()
+    Plan { install: here.install.clone(), current, channel, latest: .Some(entry), change: change_of(installed, target, own_name().ancestors), installed, target, app, computer }
+}

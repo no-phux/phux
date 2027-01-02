@@ -5,7 +5,6 @@ use super::{
 
 const STABLE: &str = include_str!("../../../../packaging/release-manifest/stable.json");
 const NEXT: &str = include_str!("../../../../packaging/release-manifest/next.json");
-const BLOOD: &str = include_str!("../../../../packaging/release-manifest/blood.json");
 const LTS: &str = include_str!("../../../../packaging/release-manifest/lts.json");
 const LINUX: &str = "x86_64-unknown-linux-gnu";
 
@@ -36,7 +35,9 @@ fn channels_and_manifest_urls() {
     assert_eq!(Channel::parse("latest"), Some(Channel::Stable));
     assert_eq!(Channel::parse("next"), Some(Channel::Next));
     assert_eq!(Channel::parse("lts"), Some(Channel::Lts));
-    assert_eq!(Channel::parse("blood"), Some(Channel::Blood));
+    // Whoever chose blood has next, and a build keeps its name.
+    assert_eq!(Channel::parse("blood"), Some(Channel::Next));
+    assert_eq!(Channel::named("blood"), Some(Channel::Blood));
     assert_eq!(Channel::Lts.as_str(), "lts");
     assert_eq!(Channel::parse("nightly"), None);
     assert_eq!(
@@ -160,7 +161,6 @@ fn the_golden_manifests_parse() {
     for (body, channel, assets) in [
         (STABLE, Channel::Stable, Channel::Stable),
         (NEXT, Channel::Next, Channel::Next),
-        (BLOOD, Channel::Blood, Channel::Blood),
         (LTS, Channel::Lts, Channel::Stable),
     ] {
         let phux = parse(body, channel, Product::Phux, LINUX).unwrap().unwrap();

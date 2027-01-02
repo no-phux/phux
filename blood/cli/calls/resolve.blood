@@ -1,0 +1,107 @@
+/// `target.resolve`: sessions, windows and blocks by id, name, or a window's position.
+namespace phux.calls
+
+/// One thing that a word can mean.
+pub struct Target {
+    pub kind: str,
+    /// All that it answers to.
+    pub names: Vec<str>,
+    /// Which window it is, counted from 1.
+    pub at: Option<u64> = .None,
+    /// What is said of it.
+    pub doc: std.json.Value,
+}
+
+pub fn Calls.resolve(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let queries = words(args, "queries", LISTS)?
+    let all = c.targets(args)?
+    lua.object([("results", lua.list([answer(query, all) for query in queries]))])
+}
+
+/// `target.complete`: the names and ids that begin with `prefix`, whatever case they are in.
+pub fn Calls.complete(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let prefix = text(args, "prefix")? ?? ""
+    lua.object([("completions", lua.list(completions(prefix, c.targets(args)?)))])
+}
+
+pub fn completions(prefix: str, all: Vec<Target>) -> Vec<std.json.Value> {
+    let (start, found): (str, Vec<std.json.Value>) = (prefix.lower(), [])
+    for t in all {
+        let name = lua.text_in(t.doc, "label") ?? ""
+        let said: (str, str) = if !name.is_empty() && name.lower().starts_with(start) { ("label", name) }
+            else if t.at is .Some(n) && "$n".starts_with(start) { ("ordinal", "$n") }
+            else if t.names[0].starts_with(prefix) { ("id", t.names[0].clone()) }
+            else { continue }
+        found.push(lua.object([("form", lua.text(said.0)), ("value", lua.text(said.1)), ("target", t.doc.clone())]))
+    }
+    found
+}
+
+priv const LISTS: str = "kinds and queries must be lists of strings"
+
+/// All that `kinds` has, where `scope` says.
+priv fn Calls.targets(mut c: Calls, args: std.json.Value) -> Vec<Target> needs { Io } fails { Wrong } {
+    let kinds = words(args, "kinds", LISTS)?
+    let host = c.host()?
+    let only: Option<wire.SessionKey> = .None
+    if scope(args) is .Some(query) { only = .Some(find(host, query)?.key) }
+    let all: Vec<Target> = []
+    for s in sessions(host) {
+        let id = session_id(s.key)
+        all.push(Target { kind: "session", names: [id.clone(), s.key.text(), s.name.clone()], doc: lua.object([("kind", lua.text("session")), ("session_id", lua.text(id)), ("label", lua.text(s.name))]) })
+        if only is .Some(key) && key != s.key { continue }
+        let _ = c.watch_key(host, s.key)?
+        all.append_move(c.whole()?.targets())
+    }
+    let id = client_id(c.links[0].hello().client)
+    all.push(Target { kind: "client", names: [id.clone()], doc: lua.object([("kind", lua.text("client")), ("client_id", lua.text(id)), ("label", lua.text(c.name))]) })
+    if !kinds.is_empty() { all.retain { t => kinds.contains(t.kind) } }
+    all
+}
+
+/// The session that `scope.session` or `context.session_id` names.
+priv fn scope(args: std.json.Value) -> Option<str> {
+    if lua.text_in(lua.part(args, "scope"), "session") is .Some(said) { return .Some(said) }
+    lua.text_in(lua.part(args, "context"), "session_id")
+}
+
+/// The windows and the blocks of a session.
+priv fn Whole.targets(w: Whole) -> Vec<Target> {
+    let (session, all, n): (str, Vec<Target>, u64) = (session_id(w.view.session.key), [], 0)
+    for t in phux.link.tabs_of(w.view) {
+        n += 1
+        let (id, name) = (window_id(t.session, t.key), label(t))
+        let doc = lua.object([
+            ("kind", lua.text("window")), ("session_id", lua.text(session)), ("window_id", lua.text(id)), ("label", lua.text(name)), ("ordinal", std.json.Value.from_u64(n)),
+            ("where", lua.text("window ${n}")),
+        ])
+        all.push(Target { kind: "window", names: [id.clone(), name.clone()], at: .Some(n), doc })
+    }
+    for b in w.view.blocks {
+        let (id, name) = (block_id(b.block.alias), called(b))
+        let place = if phux.link.tab_with(w.view, b.block.key) is .Some(key) { ("window_id", lua.text(window_id(w.view.session.key, key))) } else { ("where", lua.text("detached")) }
+        all.push(Target { kind: "block", names: [id.clone(), name.clone()], doc: lua.object([("kind", lua.text("block")), ("session_id", lua.text(session)), ("block_id", lua.text(id)), ("label", lua.text(name)), place]) })
+    }
+    all
+}
+
+priv fn Target.answers_to(t: Target, query: str) -> bool {
+    if t.names.contains(query) { return true }
+    if t.kind == "block" { if (try parse_block(query)) is .Ok(alias) { return t.names[0] == block_id(alias) } }
+    if t.at is .Some(n) { "${n}" == query } else { false }
+}
+
+pub fn answer(query: str, all: Vec<Target>) -> std.json.Value {
+    let found = [t.doc.clone() for t in all if t.answers_to(query)]
+    let said: Vec<(str, std.json.Value)> = [("query", lua.text(query))]
+    match found.len() {
+        0 => { said.push(("status", lua.text("not_found"))); said.push(("reason", lua.text("nothing matches ${config.escaped(query)}"))) },
+        1 => { said.push(("status", lua.text("resolved"))); said.push(("target", found[0].clone())) },
+        n => {
+            said.push(("status", lua.text("ambiguous")))
+            said.push(("reason", lua.text("${n} things match ${config.escaped(query)}")))
+            said.push(("candidates", lua.list(found)))
+        },
+    }
+    lua.object(said)
+}

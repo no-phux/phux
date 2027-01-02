@@ -1,0 +1,285 @@
+/// Finds out which known program has a terminal and what it does, from who is in front, what the screen shows, and
+/// what the program's hook or its session says. A session is believed before a hook, and a hook before the screen.
+namespace agents
+
+priv const MS: u64 = 1_000_000
+/// How often is looked while nobody is known there, while somebody is, and while one may just have become idle.
+priv const UNKNOWN_NS: u64 = 500 * MS
+priv const KNOWN_NS: u64 = 300 * MS
+priv const SETTLES_NS: u64 = 100 * MS
+/// So often nobody has to be there, and so often it has to look idle, before that counts.
+priv const MOST_GONE: u64 = 2
+priv const MOST_IDLE: u64 = 3
+priv const IDLE_NS: u64 = 700 * MS
+/// At first who is in front is read more often.
+priv const ACQUIRE_NS: u64 = 1_500 * MS
+priv const ACQUIRE_EVERY_NS: u64 = 500 * MS
+/// A hook may be faster than the first look at who is there.
+priv const HOOK_NS: u64 = 1_500 * MS
+/// What a hook said is held against the title until that was quiet for so long.
+priv const NEWS_NS: u64 = 3_000 * MS
+
+/// How patient it is.
+@derive(Copy)
+pub struct Pace {
+    /// Who is in front is read again after this.
+    pub again_ns: u64 = 5_000_000_000,
+    /// So long after a program began its screen says nothing.
+    pub starts_ns: u64 = 3_000_000_000,
+}
+
+/// What a program is taken to do.
+@derive(Eq)
+pub struct Report { pub kind: str, pub does: Does }
+
+@derive(Eq)
+pub enum News {
+    Nothing,
+    Does(Report),
+    /// Another program is there now.
+    Another(str),
+    Gone,
+}
+
+@derive(Copy, Eq)
+priv enum Source { Screen, Hook, Stream }
+
+/// What a hook said stays until something better says otherwise.
+@derive(Copy, Eq)
+priv enum Held { No, UntilNews, Blocked { quiet: Option<u64> } }
+
+priv fn Held.by(does: Does) -> Held { match does { .Blocked => .Blocked { quiet: .None }, .Done => .UntilNews, _ => .No } }
+
+@derive(Copy, Eq)
+priv enum Sight { Again, Nothing, Screen, Aside }
+
+@derive(Copy)
+priv struct Look { does: Does, visible_idle: bool = false, sight: Sight }
+
+priv fn Look.of(found: Found) -> Look {
+    let sight: Sight = if found.does is .None { .Nothing } else if found.is_aside { .Aside } else { .Screen }
+    Look { does: found.does ?? .Idle, visible_idle: found.visible_idle, sight }
+}
+
+/// A program, and the process that it is.
+priv struct Who { kind: str, pgid: i32, started: Option<u64>, at: u64 }
+
+priv fn Who.is_same(w: Who, kind: str, g: Group) -> bool {
+    if w.kind != kind || w.pgid != g.pgid { return false }
+    if w.started is .Some(was) { if g.started is .Some(now) { return was == now } }
+    true
+}
+
+pub struct Finder {
+    pace: Pace,
+    began: u64,
+    priv who: Option<Who> = .None,
+    priv last_pgid: Option<i32> = .None,
+    priv gone: u64 = 0,
+    /// When who is in front is read again.
+    priv reads_at: u64,
+    priv told: Option<Report> = .None,
+    priv idle: Option<(u64, u64)> = .None,
+    priv now: Option<Does> = .None,
+    priv early: Option<(Does, u64)> = .None,
+    priv held: Held = .No,
+    priv source: Source = .Screen,
+    /// A session of it is open, and what that says.
+    priv has_session: bool = false,
+    priv had_session: bool = false,
+    priv stream: Option<Does> = .None,
+    /// Another process knew somebody there, and nobody was found yet.
+    priv expects: bool = false,
+}
+
+pub fn Finder.new(pace: Pace, now: u64) -> Finder { Finder { pace, began: now, reads_at: now } }
+
+pub fn Finder.kind(f: Finder) -> Option<str> { .Some(f.who?.kind.clone()) }
+
+/// Another process knew a program there, whose hook had said this. It counts as soon as that is found again.
+pub fn Finder.goes_on(mut f: Finder, does: Option<Does>, now: u64) {
+    f.expects = true
+    if does is .Some(said) { let _ = f.hook(said, now) }
+}
+
+/// How long until it looks again.
+pub fn Finder.every(f: Finder) -> u64 { if f.who is .None { UNKNOWN_NS } else if f.idle is .Some(_) { SETTLES_NS } else { KNOWN_NS } }
+
+/// Whether who is in front has to be read now. That costs more than to ask which group it is.
+/// An `exec` keeps the group, so while a hook waits to hear whose it is, each look reads it.
+pub fn Finder.wants_group(f: Finder, pgid: Option<i32>, now: u64) -> bool { now >= f.reads_at || (pgid is .Some(_) && pgid != f.last_pgid) || f.hook_waits(now) }
+
+/// Whether a hook spoke so lately for somebody not found yet that `take_early` would still believe it. One whom another
+/// process knew is not looked for more often: after two looks without it, it counts as gone.
+priv fn Finder.hook_waits(f: Finder, now: u64) -> bool {
+    if f.early is .Some((_, at)) { f.who is .None && !f.expects && now - at <= HOOK_NS } else { false }
+}
+
+/// Whether the screen has to be read, which may have changed.
+pub fn Finder.wants_screen(f: Finder, is_new: bool) -> bool { f.who is .Some(_) && (f.idle is .Some(_) || is_new || f.now is .None) }
+
+/// A look. `group` is there if it was wanted, and empty in it when nothing could be read; so is `shows`.
+pub fn Finder.look(mut f: Finder, book: Book, group: Option<Option<Group>>, shows: Option<Shows>, now: u64) -> News {
+    if f.had_session && !f.has_session { f.told = .None; f.stream = .None }
+    f.had_session = f.has_session
+    if group is .Some(read) { if f.meets(book, read, now) is .Some(news) { return news } }
+    let .Some(kind) = f.kind() else { return .Nothing }
+    if f.take_early(now) is .Some(does) {
+        f.idle = .None
+        f.now = .Some(does)
+        let report = Report { kind, does }
+        f.told = .Some(report.clone())
+        return .Does(report)
+    }
+    if now < (if f.who is .Some(w) { w.at } else { f.began }) + f.pace.starts_ns { f.now = .None; return .Nothing }
+    let look: Look = if shows is .Some(all) {
+        let found = book.reads(kind, all) ?? { return .Nothing }
+        if found.freezes { return f.stays() }
+        Look.of(found)
+    } else { Look { does: f.now ?? { return .Nothing }, sight: .Again } }
+    f.judges(kind, look, now)
+}
+
+priv fn Finder.judges(mut f: Finder, kind: str, look: Look, now: u64) -> News {
+    if !f.lets_go(look, now) { return f.stays() }
+    let is_sure = if look.does == .Idle { f.settles(look.visible_idle, now) } else { f.idle = .None; true }
+    f.now = .Some(look.does)
+    if !is_sure || (f.has_session && !f.may_say(look)) { return .Nothing }
+    let report = Report { kind: kind.clone(), does: look.does }
+    if f.told == Option.Some(report.clone()) { return .Nothing }
+    f.told = .Some(report.clone())
+    .Does(report)
+}
+
+/// Next to an open session the screen says little.
+priv fn Finder.may_say(f: Finder, look: Look) -> bool {
+    match f.stream {
+        .None => look.does == .Idle,
+        .Some(.Done) => look.does == .Idle && (look.sight == .Screen || look.sight == .Aside),
+        .Some(_) => false,
+    }
+}
+
+/// Whether what a hook said is over by this look.
+priv fn Finder.lets_go(mut f: Finder, look: Look, now: u64) -> bool {
+    let is_over = match f.held {
+        .No => true,
+        _ if look.sight == .Screen => true,
+        _ if look.sight == .Again => false,
+        .UntilNews => look.sight == .Aside && look.does != .Idle,
+        .Blocked { quiet } => if look.sight == .Aside && look.does == .Working {
+            f.held = .Blocked { quiet: .None }
+            if quiet is .Some(since) { now - since >= NEWS_NS } else { false }
+        } else {
+            f.held = .Blocked { quiet: .Some(quiet ?? now) }
+            false
+        },
+    }
+    if is_over { f.held = .No }
+    is_over
+}
+
+priv fn Finder.stays(mut f: Finder) -> News {
+    f.idle = .None
+    f.now = if f.told is .Some(told) { .Some(told.does) } else { .None }
+    .Nothing
+}
+
+/// A busy program that looks idle for a moment is not.
+priv fn Finder.settles(mut f: Finder, visible_idle: bool, now: u64) -> bool {
+    let was_busy = if f.told is .Some(told) { told.does == .Working } else { false }
+    if visible_idle || !was_busy { f.idle = .None; return true }
+    let (count, since) = f.idle ?? (0, now)
+    let is_sure = count + 1 >= MOST_IDLE || now - since >= IDLE_NS
+    f.idle = if is_sure { .None } else { .Some((count + 1, since)) }
+    is_sure
+}
+
+// ---- Who is in front ----
+
+/// Who is there was read. Some: that is all for this look.
+priv fn Finder.meets(mut f: Finder, book: Book, read: Option<Group>, now: u64) -> Option<News> {
+    let kind: Option<str> = if read is .Some(g) { f.last_pgid = .Some(g.pgid); book.kind_in(g.argv) } else { .None }
+    f.reads_at = now + (if kind is .None && now < f.began + ACQUIRE_NS { ACQUIRE_EVERY_NS } else { f.pace.again_ns })
+    let .Some(g) = read else { return .Some(.Nothing) }
+    let .Some(kind) = kind else { return .Some(f.misses()) }
+    f.gone = 0
+    let who = Who { kind: kind.clone(), pgid: g.pgid, started: g.started, at: now }
+    let was = f.who.clone()
+    if was is .Some(had) { if had.is_same(kind, g) { f.who = .Some(Who { at: had.at, started: either_of(g.started, had.started), ..who }); return .None } }
+    f.who = .Some(who)
+    f.expects = false
+    f.told = .None
+    f.idle = .None
+    f.now = .None
+    if was is .None { return .None }
+    f.held = .No
+    .Some(.Another(kind))
+}
+
+priv fn either_of(one: Option<u64>, other: Option<u64>) -> Option<u64> { if one is .Some(_) { one } else { other } }
+
+/// Nobody who is known is there.
+priv fn Finder.misses(mut f: Finder) -> News {
+    if f.who is .None && !f.expects { f.gone = 0; return .Nothing }
+    f.gone += 1
+    if f.gone < MOST_GONE { return .Nothing }
+    f.who = .None
+    f.expects = false
+    f.idle = .None
+    f.now = .None
+    f.early = .None
+    f.held = .No
+    f.gone = 0
+    f.told = .None
+    .Gone
+}
+
+// ---- Who says so itself ----
+
+priv fn Finder.take_early(mut f: Finder, now: u64) -> Option<Does> {
+    let (does, at) = std.mem.take(mut f.early)?
+    if now - at <= HOOK_NS { return .Some(does) }
+    f.held = .No
+    .None
+}
+
+/// The hook of the program in there says this.
+pub fn Finder.hook(mut f: Finder, does: Does, now: u64) -> News {
+    f.held = Held.by(does)
+    if f.source == .Stream { f.early = .Some((does, now)); return .Nothing }
+    if f.who is .Some(_) { f.source = .Hook }
+    let again = f.told.clone()
+    let news = f.publish(does, now)
+    if news != .Nothing { return news }
+    // It counts that it was said again.
+    if again is .Some(told) { if told.does == does && f.who is .Some(_) { return .Does(told) } }
+    .Nothing
+}
+
+/// The session of the program in there says this, or nothing.
+pub fn Finder.session(mut f: Finder, is_open: bool, does: Option<Does>, now: u64) -> News {
+    f.has_session = is_open
+    f.stream = does
+    f.held = .No
+    let .Some(does) = does else { f.source = .Screen; f.idle = .None; return .Nothing }
+    f.source = .Stream
+    f.publish(does, now)
+}
+
+priv fn Finder.publish(mut f: Finder, does: Does, now: u64) -> News {
+    let .Some(kind) = f.kind() else { f.early = .Some((does, now)); return .Nothing }
+    f.idle = .None
+    f.now = .Some(does)
+    let report = Report { kind, does }
+    if f.told == Option.Some(report.clone()) { return .Nothing }
+    f.told = .Some(report.clone())
+    .Does(report)
+}
+
+/// Somebody typed in it, or answered. True if that ends what a hook said. What counts then is the screen, which may have
+/// been read already and need not change any more.
+pub fn Finder.is_answered(mut f: Finder) -> bool { let was = f.held != .No; f.held = .No; if was { f.now = .None }; was }
+
+/// Somebody may have answered it, such as with a click.
+pub fn Finder.may_be_answered(mut f: Finder) { if f.held is .Blocked { .. } { f.held = .UntilNews } }

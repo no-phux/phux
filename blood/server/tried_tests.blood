@@ -1,0 +1,105 @@
+namespace phuxd
+
+/// A program that writes a line to `seen` each time.
+priv fn writes_program(at: str, seen: str, script: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    std.sys.Fs.write(at, std.bytes.of_str("#!/bin/sh\necho x >>'$seen'\n$script\n"))?
+    set_mode(at, 0o755) ?? {}
+}
+
+test "only a Mac ends a program at its first start" {
+    let ended = machine.Ran { ok: false, code: .None, out: [], err: "", is_cut: false }
+    let by_shell = machine.Ran { code: .Some(137), err: "sh: line 1: 42 Killed: 9 phux --version", ..ended.clone() }
+    for (out, is) in [(ended.clone(), true), (by_shell.clone(), true), (machine.Ran { err: "no", ..ended.clone() }, false), (machine.Ran { out: [1], ..by_shell }, false), (machine.Ran { code: .Some(1), ..ended.clone() }, false)] {
+        assert is_too_early(out, true) == is && !is_too_early(out, false)
+    }
+}
+
+test "a program that is new at its place is asked again, and a no is one" {
+    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-tried")?
+        defer at.close() ?? {}
+        let (program, seen) = ("${at.path()}/phuxd", "${at.path()}/seen")
+        let first = if std.os.target() is .MacOs { "kill -9 $$$$" } else { "echo 'phuxd: Text file busy' >&2; exit 126" }
+        writes_program(program, seen, "[ $$(wc -l <'$seen') -lt 3 ] || exit 0\n$first")?
+        let works = try tried(Next { program: program.clone() })
+        std.sys.Fs.write(seen, [])?
+        writes_program(program, seen, "echo 'not this store' >&2; exit 1")?
+        let no = try tried(Next { program: program.clone() })
+        let times = (std.sys.Fs.read_text(seen)?).split("\n").len() - 1
+        assert works is .Ok(_)
+        assert no is .Err(said) && said.why.contains("not this store")
+        assert times == 1
+    }
+}
+
+test "a build takes the place of a server at another name only if it says that it serves one there" {
+    provide { std.sys.Host, std.os.Libc, Bsd, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-names")?
+        defer at.close() ?? {}
+        let (program, seen) = ("${at.path()}/phuxd", "${at.path()}/seen")
+        let at_own = Next { program: program.clone(), left: seen.clone(), socket: "/run/own.sock" }
+        std.sys.Fs.write(seen, [])?
+        writes_program(program, seen, "echo $CAN_GO_ON; echo $ANY_NAME")?
+        let yes = try tried(at_own)
+        writes_program(program, seen, "echo $CAN_GO_ON")?
+        let usual = try tried(Next { socket: "/run/phux2.sock", ..at_own.clone() })
+        let no = try tried(at_own)
+        let locked = try tried(Next { socket: "/run/phux2.sock", lock: true, ..at_own.clone() })
+        writes_program(program, seen, "echo $$$$ >'$seen'; exec sleep 60")?
+        let silent = try tried(at_own, 200_000_000)
+        let hung = said_pid(seen)
+        writes_program(program, seen, "exit 3")?
+        let fails = try tried(at_own)
+        let gone = try tried(Next { program: "$program-gone", ..at_own.clone() })
+        assert yes is .Ok(_) && usual is .Ok(_)
+        assert no is .Err(said) && said.why.contains("serves no socket but one called `phux2.sock`")
+        assert locked is .Err(said) && said.why.contains("too old")
+        assert silent is .Err(said) && said.why.contains("did not answer within")
+        // And nothing of it is left.
+        assert hung > 1 && ends_soon(hung)
+        assert fails is .Err(said) && said.why.contains("ended with 3")
+        assert gone is .Err(said) && said.why.contains("-gone")
+    }
+}
+
+test "who reads why an upgrade went back hears that the other one was killed" {
+    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-killed")?
+        defer at.close() ?? {}
+        let (program, seen) = ("${at.path()}/phuxd", "${at.path()}/seen")
+        std.sys.Fs.write(seen, [])?
+        for (signal, said) in [("KILL", "when memory runs out"), ("SEGV", "signal 11")] {
+            writes_program(program, seen, "kill -$signal $$$$")?
+            let no = try tried(Next { program: program.clone(), left: seen.clone() })
+            assert no is .Err(why) && why.why.contains(said)
+        }
+    }
+}
+
+test "all that may be a way back have one time together" {
+    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-together")?
+        defer at.close() ?? {}
+        let (seen, dir) = ("${at.path()}/seen", at.path().clone())
+        let programs: Vec<str> = ["$dir/one", "$dir/two", "$dir/three"]
+        let next = Next { program: "", socket: "$dir/phux2.sock" }
+        let fd = std.os.Libc.open("/dev/null", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+        for program in programs { writes_program(program, seen, "exec sleep 60")? }
+        let told = std.sync.Channel.unbounded<News>()
+        let since = std.sys.Clock.now()
+        let none = first_that_can(programs, next, fd, told, 600_000_000)
+        let took = std.sys.Clock.now() - since
+        told.release()
+        let asked = (std.sys.Fs.read_text(seen)?).split("\n").len() - 1
+        // A no costs nothing, and the next one is asked.
+        writes_program(programs[0], seen, "exit 3")?
+        writes_program(programs[1], seen, "echo $CAN_GO_ON")?
+        let again = std.sync.Channel.unbounded<News>()
+        let second = first_that_can(programs, next, fd, again)
+        again.release()
+        std.os.close_quiet(std.os.from_raw(fd))
+        assert none is .None && asked == 1
+        assert took >= 600_000_000 && took < 1_200_000_000
+        assert second is .Some(back) && back.program == programs[1]
+    }
+}

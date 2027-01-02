@@ -12,7 +12,8 @@ use crate::box_there::Any;
 use crate::client::Client;
 use crate::line::Computer;
 use crate::looks::{dismissed, not_allowed};
-use crate::server::until;
+use crate::mission::turn_on;
+use crate::server::{built, until};
 
 /// A server that has linked another.
 fn pair() -> (Any, Any) {
@@ -92,6 +93,10 @@ fn an_answer_about_a_block_there_names_the_computer() {
         let said = json(args);
         assert_eq!(said.get("terminal_id"), Some(&serde_json::Value::Null));
     }
+    let tagged = json(&["tag", "add", "--json", "box/@1", "x"]);
+    assert_eq!(tagged["terminals"][0]["terminal"], "box/@1", "{tagged}");
+    let agent = json(&["agent", "show", "--json", "box/@1"]);
+    assert_eq!(agent["agents"][0]["terminal"], "box/@1", "{agent}");
     let shown = json(&["resource", "show", "--json", "box/@1"]);
     assert_eq!(shown["resource"], "box/@1", "{shown}");
     assert_eq!(shown["block"]["at"], "box/@1", "{shown}");
@@ -99,11 +104,81 @@ fn an_answer_about_a_block_there_names_the_computer() {
     assert_eq!(listed["blocks"][0]["at"], "box/@1", "{listed}");
     let listed = near.does(&["ls", "box/work"]);
     assert!(listed.contains("box/@1"), "{listed}");
+    let ran = near.says(&["run", "box/@1", "true"]);
+    assert!(ran.err.contains("'box/@1' is running 'cat'"), "{ran:?}");
     // There it is as it was.
     let own: serde_json::Value =
         serde_json::from_str(&far.does(&["take", "--json", "--ttl", "30s", "@1"])).unwrap();
     assert_eq!(own["terminal_id"], 1, "{own}");
     assert_eq!(far.does(&["ls", "--quiet", "work"]).trim(), "@1");
+    // What it says to do would else end a block of this computer.
+    let refused = near.says(&["spawn", "--target", "box/@1", "--", "no-such-program"]);
+    assert!(
+        refused.err.contains("`phux rm --yes box/@2`"),
+        "{refused:?}"
+    );
+    let mut watch = near.command(&["watch", "--json", "--until", "title_changed", "box/@3"]);
+    let shown = "while printf '\\033]2;%s\\007' $((n += 1)); do sleep 0.1; done";
+    far.does(&["spawn", "--session", "work", "--", "/bin/sh", "-c", shown]);
+    let told = watch.args(["--timeout", "30"]).output().unwrap();
+    let told: Vec<serde_json::Value> = String::from_utf8(told.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(told.last().unwrap()["terminal"], "box/@3", "{told:?}");
+}
+
+#[test]
+fn a_mission_there_names_the_computer_of_its_blocks() {
+    let (near, far) = pair();
+    for one in [&near, &far] {
+        turn_on(one.home());
+    }
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    far.does(&["mission", "new", "Ship it", "-s", "work"]);
+    for title in ["a", "b"] {
+        far.does(&["mission", "add", title]);
+    }
+    // Typed in that block, so its number is written down there.
+    let phux = built("phux");
+    let phux = phux.to_str().unwrap();
+    let typed = format!(
+        "{phux} mission take 1; {phux} mission say half; {phux} mission done -t 2; exec cat"
+    );
+    let own = [
+        "spawn",
+        "--json",
+        "--session",
+        "work",
+        "--",
+        "/bin/sh",
+        "-c",
+    ];
+    far.does(&[&own[..], &[&typed]].concat());
+    let tasks = |on: &Any, args: &[&str]| -> serde_json::Value {
+        let shown: serde_json::Value = serde_json::from_str(&on.does(args)).unwrap();
+        shown["missions"][0]["tasks"].clone()
+    };
+    let own = ["mission", "--json", "-s", "work"];
+    until("all of it is typed", || {
+        (tasks(&far, &own)[1]["state"] == "done").then_some(())
+    });
+    let names = |tasks: &serde_json::Value, at: &str| {
+        assert_eq!(tasks[0]["task"], 1, "{tasks}");
+        assert_eq!(tasks[0]["block"]["at"], at, "{tasks}");
+        assert_eq!(tasks[0]["said"][0]["by"], at, "{tasks}");
+        assert_eq!(tasks[1]["done"]["by"], at, "{tasks}");
+    };
+    names(
+        &tasks(&near, &["mission", "--json", "-s", "box/work"]),
+        "box/@2",
+    );
+    let shown = near.does(&["mission", "show", "1", "--json", "-s", "box/work"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(shown["task"]["block"]["at"], "box/@2", "{shown}");
+    // There it is as it was, for a script that asks there.
+    names(&tasks(&far, &own), "@2");
 }
 
 #[test]

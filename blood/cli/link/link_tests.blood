@@ -1,0 +1,51 @@
+namespace phux.address
+
+priv fn three(home: Home) -> Address { Address.of(wire.Alias { n: 3 }, home) }
+
+test "an address of a block elsewhere never loses its computer" {
+    let away = three(.On("box"))
+    assert away.text() == "box/@3"
+    assert away.local() is .None
+    assert away.parts() == (.Some("box"), 3)
+    // What is written is read as the same block, and not as the one here that has the number.
+    assert phux.words.read(away.text())? == .Number { on: "box", number: 3 }
+    assert away != three(.Here)
+}
+
+test "an address of a block here is its number" {
+    assert three(.Here).text() == "@3"
+    assert three(.Here).local() == .Some(3)
+    assert phux.words.read("@3")? == .Number { on: "", number: 3 }
+}
+
+test "a target is what it is written as" {
+    for text in ["self", "right", "@7", "box/@7", "^3fga2c", "box/%tests", "#build", "work:logs", "my repo", "a/b"] { assert phux.words.read(text)?.text() == text }
+    for text in ["=", "@x", "^ab", "RIGHT", "right of @7", "work:1", "box/#tag", ""] { match try phux.words.read(text) { .Ok(_) => { assert text == "refused" }, .Err(_) => {} } }
+}
+
+test "a link is the target that it names" {
+    for (link, to) in [("phux://pane/@7", "@7"), ("phux://pane/box/@7", "box/@7"), ("phux://session/work", "work"), ("phux://session/my%20repo/", "my repo"), ("phux://session/work:logs", "work:logs")] {
+        assert phux.words.read(link)?.text() == to
+    }
+    for link in ["phux://pane/work", "phux://session/@7", "phux://session/self", "phux://session/%23tag", "phux://session/phux://session/a", "phux://tab/work/1", "phux://other/work", "phux://"] {
+        assert (try phux.words.read(link)) is .Err(_)
+    }
+}
+
+test "where a checkout came from is one address for every way to write it" {
+    for url in ["git@github.com:no-phux/phux.git", "https://github.com/no-phux/phux", "ssh://git@github.com/no-phux/phux.git"] {
+        assert phux.checkout.address(url) == phux.checkout.address("https://github.com/no-phux/phux.git")
+    }
+}
+
+test "a number that came from another computer gets its name once" {
+    for (said, is) in [
+        ("@3 may still be running", "box/@3 may still be running"),
+        ("open `x @6 y`, not '@7'", "open `x box/@6 y`, not 'box/@7'"),
+        ("`phux kill box/@3` ends it", "`phux kill box/@3` ends it"),
+        ("me@10.0.0.1, @N and @", "me@10.0.0.1, @N and @"),
+        ("kill @3 on 'box'", "kill @3 on 'box'"),
+    ] {
+        std.test.assert_eq(said, named_here(said, "box"), is.clone())
+    }
+}

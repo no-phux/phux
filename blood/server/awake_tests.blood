@@ -1,0 +1,83 @@
+/// When the computer stays awake. Nothing here asks the system for it.
+namespace phuxd
+
+test "it stays awake while something works, or as a client says" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let (own, looks) = (greets(mut h, ""), greets(mut h, "", .Some(["observe@global"])))
+        assert asks(mut h, own, "host.awake", "{}") == "null" && h.awake.wants is .None
+        assert writes(mut h, looks, "host.keep_awake", json_of("{\"mode\":\"always\"}"), 1) == "not_allowed"
+        assert writes(mut h, own, "host.keep_awake", json_of("{\"mode\":\"sometimes\"}"), 2).contains("while-agents-work")
+        assert writes(mut h, own, "host.keep_awake", json_of("{\"mode\":\"always\"}"), 3) == "null" && h.awake.wants == Option.Some(true)
+        h.stays_awake(.On)
+        assert asks(mut h, looks, "host.awake", "{}") == "{\"state\":\"on\",\"working\":0,\"mode\":\"always\"}"
+        h.stays_awake(.Unavailable)
+        assert asks(mut h, own, "host.awake", "{}").contains("unavailable")
+
+        let _ = writes(mut h, own, "host.keep_awake", json_of("{\"mode\":\"while-agents-work\"}"), 4)
+        assert h.awake.wants == Option.Some(false)
+        h.stays_awake(.Idle)
+        assert asks(mut h, own, "host.awake", "{}") == "{\"state\":\"idle\",\"working\":0,\"mode\":\"while-agents-work\"}"
+        let next = bare_host()?
+        next.knows_again(std.json.Value.parse(h.memory([]))?)
+        assert next.awake.for_next() == "\"while-agents-work\"" && next.awake.wants == Option.Some(false)
+        // What the settings say does not count until the server starts again.
+        h.took_rules(.Ok(config.load_text("[defaults]\nkeep-awake = \"always\"\n", "config.toml", config.Limits {})?.config))
+        assert h.awake.wants == Option.Some(false)
+        let _ = writes(mut h, own, "host.keep_awake", json_of("{\"mode\":\"off\"}"), 5)
+        h.stays_awake(.Idle)
+        assert asks(mut h, own, "host.awake", "{}") == "null"
+    }
+}
+
+test "the settings say it, and it is decided again after a while" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        for (mode, wants) in [("always", true), ("while-agents-work", false), ("always", true)] {
+            h.took_rules(.Ok(config.load_text("[defaults]\nkeep-awake = \"$mode\"\n", "config.toml", config.Limits {})?.config))
+            assert h.awake.wants == Option.Some(wants)
+        }
+        h.awake.wants = .None
+        h.step()
+        assert h.awake.wants is .None
+        for _ in 0..2 {
+            h.now += 15_000_000_000
+            h.step()
+            assert std.mem.take(mut h.awake.wants) == Option.Some(true)
+        }
+    }
+}
+
+test "its program is ended with all that it started, and not tried again once it failed" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let c = std.sys.Command { args: ["-c", "sleep 30 & echo $$! > $$0/child; echo $$$$ > $$0/runs; wait", dir.path().clone()], ..std.sys.command("/bin/sh") }
+        let x = Inhibitor {}
+        let first = x.holds(true, c)
+        let (leader, child) = (said_pid("${dir.path()}/runs"), said_pid("${dir.path()}/child"))
+        let (again, rests) = (x.holds(true, c), x.holds(false, c))
+        let gone = leader > 1 && child > 1 && ends_soon(leader) && ends_soon(child)
+        let over = x.holds(true, std.sys.command("true"))
+        while over.0 { over = x.holds(true, std.sys.command("true")) }
+        let never = x.holds(true, c)
+        (move x).close()
+        let none = Inhibitor {}
+        let missing = none.holds(true, std.sys.command("/no/such/program"))
+        (move none).close()
+        assert first == (true, .None) && again == (true, .None) && rests == (false, .None) && gone
+        assert over.1 is .Some(_) && never == (false, .None) && !missing.0 && missing.1 is .Some(_)
+    }
+}
+
+/// It is silent for people, and the work in it ends all the same when the computer sleeps.
+test "a silent block that works keeps the computer awake" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.does(.BlockNotices(wire.OpBlockNotices { block, notices: .Off }))?
+    b.h.awake_as("while-agents-work")
+    assert b.h.awake.wants == Option.Some(false)
+    let _ = b.h.live.status(b.h.m, block, wire.Status { activity: .Known(.Working) }, b.h.at)
+    b.h.stirred()
+    assert b.h.awake.wants == Option.Some(true) && b.h.awake.working == 1
+}

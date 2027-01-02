@@ -1,0 +1,243 @@
+/// `phux agent session`: an agent's session, which is a block that is bound to the one the agent runs in.
+namespace phux.agents
+
+/// Open or close a pane's agent session (an `AgentSession` resource)
+///
+/// An agent session is the server-side event log an agent harness appends to with `phux agent emit` and anyone
+/// reads with `phux agent log`. Closing the pane closes it; closing it never touches the pane.
+@derive(phux.Family)
+@phux.Family(name: "session", order: 170)
+pub enum Session { Open(SessionOpen), Close(SessionClose) }
+
+/// Open an agent session bound to a pane
+///
+/// Spawns an `AgentSession` resource whose parent is the pane TARGET resolves to: the event log the agent's harness
+/// appends to with `phux agent emit` and `phux agent log` reads. Closing the pane closes the session; closing the
+/// session never touches the pane. The server does not deduplicate: a pane that already has a live session gets a
+/// second one. Refused with `unsupported_server` on a server that does not advertise `RESOURCE_KINDS`.
+@derive(phux.Verb)
+@phux.Verb(name: "open", order: 2, tool: "writes", tool_name: "phux_agent_session_open",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Open an AgentSession resource bound to a pane: the server-side, producer-fed event log an agent harness appends to with phux_agent_emit. The session is a child of the pane it names — closing the pane closes it — and it is what `%name` targets, phux_agent_log reads, and the sidebar shows under the pane. Refused with `unsupported_server` on a server that does not advertise `resource_kinds` (check phux_status's `features`). Returns {schema_version, resource, parent, provider, native_id}.")
+pub struct SessionOpen {
+    /// The parent pane: a selector resolving to one pane (`@N`, `%name`, `session:tab.pane`).
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Agent provider slug, e.g. `claude`.
+    @phux.Verb(flag: "--provider", value: "P", tool: "provider")
+    pub provider: str,
+    /// The provider's own opaque session id, when it has one.
+    @phux.Verb(flag: "--native-id", value: "ID", tool: "native_id")
+    pub native_id: Option<str>,
+    /// The conversation that the first message begins, as JSON.
+    ///
+    /// For an agent that has none yet: `{"id","directory","agent", "model":{"provider","id","variant"}}`. A client can
+    /// say the first thing then. The first record says that the conversation has begun, and its `id` is the session's
+    /// native id from there on.
+    @phux.Verb(flag: "--fresh", value: "JSON", conflicts: "--native-id")
+    pub fresh: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<SessionOpened>,
+}
+
+/// Close a pane's agent session; the pane is untouched
+///
+/// TARGET is the session (`@N`), the pane hosting it, or `%name`. Prints `@N<TAB>closed`.
+@derive(phux.Verb)
+@phux.Verb(name: "close", order: 1, tool: "acts", tool_name: "phux_agent_session_close",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Close a pane's AgentSession resource. Closing a child never affects the parent pane. Returns {schema_version, resource, closed}.")
+pub struct SessionClose {
+    /// The session: its resource id, the pane hosting it, or `%name`.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<SessionClosed>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct SessionOpened { pub schema_version: u8 = 1, pub resource: str, pub parent: str, pub provider: str, pub native_id: Option<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct SessionClosed { pub schema_version: u8 = 1, pub resource: str, pub closed: bool = true }
+
+/// An agent's session in a watched session of blocks, and the block that it is bound to.
+pub struct Its { pub at: phux.address.Address, pub block: wire.BlockRef, pub session: wire.SessionKey, pub host: Option<Host> }
+
+pub struct Host { pub at: phux.address.Address, pub key: wire.BlockKey }
+
+/// What a block says with this method which conversation the agent in it has.
+@derive(std.Json)
+priv struct Talks { provider: str, native_id: str, closed: bool }
+
+priv const KIND_LIST: str = "`phux ls --json` lists every resource's kind"
+/// How long an id or a name may be, and a directory.
+priv const LONGEST_NAME: u64 = 256
+priv const LONGEST_DIRECTORY: u64 = 4096
+
+/// The same, with the command that says it.
+pub fn no(verb: str, move why: phux.Refusal) -> phux.Refusal {
+    why.message = "${verb}: ${why.message}"
+    why
+}
+
+priv fn wrong_kind(verb: str, at: phux.address.Address, b: wire.BlockView, want: str) -> phux.Refusal {
+    let is = if is_conversation(b) { "agent_session" } else { b.block.made_by.flavor.text() }
+    no(verb, phux.refused("wrong_resource_kind", "${at.text()} is a ${is} resource, not ${want}", "name a ${want} resource; ${KIND_LIST}", 2))
+}
+
+priv fn gone_now() -> phux.Refusal { phux.refused("no_such_target", "it has just gone", "", 1) }
+
+/// The agent's session that a target means: itself, or the only one in the block that it names.
+pub fn its_session(mut l: phux.link.Link, verb: str, target: str) -> Its needs { phux.Io } fails { phux.Refusal } {
+    let of = l.block(target)?
+    l.watch(of.session)?
+    let s = l.current()?
+    let b = phux.link.view_of(s, of.block.block) ?? { fail gone_now() }
+    if !is_conversation(b) {
+        if !b.block.facts.can_be_bound_to { fail wrong_kind(verb, of.at, b, "agent_session") }
+        let all = sessions_of(s, b.block.key)
+        let at = of.at.text()
+        if all.is_empty() {
+            fail no(verb, phux.refused("no_agent_session", "${at} has no live agent session",
+                "open one with `phux agent session open ${at} --provider claude`, or the name of another agent; `phux ls --json` lists every resource with its kind and parent", 2))
+        }
+        if all.len() > 1 {
+            let named = std.text.join([l.address(x.block.alias).text() for x in all], ", ")
+            fail no(verb, phux.refused("agent_session_ambiguous", "${at} has ${all.len()} live agent sessions: ${named}", "address the session directly by its @N", 2))
+        }
+        b = all[0].clone()
+    }
+    let host: Option<Host> = .None
+    if b.block.bound_to is .Some(key) { if phux.link.view_of(s, key) is .Some(h) { host = .Some(Host { at: l.address(h.block.alias), key }) } }
+    Its { at: l.address(b.block.alias), block: wire.BlockRef { host: s.host, block: b.block.key }, session: of.session, host }
+}
+
+/// What the first agent in a block says that it is, `but` for one. Another that it runs for a while, as a tool, does not
+/// take its place, and one from before the block's program was started again is gone.
+pub fn first_in(s: wire.SessionView, host: wire.BlockKey, but: Option<wire.BlockKey>) -> Option<About> {
+    let h = phux.link.view_of(s, host)?
+    let since = h.block.run?.started.n
+    for b in sessions_of(s, host) {
+        if but == .Some(b.block.key) { continue }
+        let began: u64 = if b.block.run is .Some(r) { r.started.n } else { 0 }
+        if began < since { continue }
+        let .Some(said) = detail_of<Says>(b) else { continue }
+        if said.native_id is .Some(_) { return .Some(About { provider: said.provider.clone(), native_id: said.native_id.clone(), fresh: said.fresh.clone(), pid: said.pid }) }
+    }
+    .None
+}
+
+/// Tells the block that the agent runs in which conversation it has, or has no more, so that it goes on with that one
+/// after the server was stopped. Not every kind of block keeps this.
+pub fn talks(mut l: phux.link.Link, host: wire.BlockKey, about: About, closed: bool, mut out: phux.Out) needs { phux.Io } {
+    let .Some(native_id) = about.native_id.clone() else { return }
+    let args = wire.Opaque { format: "terminal.conversation/1", bytes: std.bytes.of_str(std.json.encode(Talks { provider: about.provider.clone(), native_id, closed })) }
+    let to = wire.BlockRef { host: l.hello().host, block: host }
+    // At the end of a session its agent is often gone already.
+    if (try l.call(to, "conversation", args)) is .Err(why) {
+        if !closed && why.code != "no_such_target" { out.say(.Warn, "the session is open, but its pane does not keep its conversation: ${why.message}") }
+    }
+}
+
+priv fn not_fresh(why: str) -> phux.Refusal {
+    phux.refused("record_invalid", "--fresh can't be taken: ${why}", "`phux agent session open --help` shows what it looks like", 2)
+}
+
+/// Whether what begins can be taken as it is.
+pub fn checked(f: Fresh) fails { phux.Refusal } {
+    let names = [f.id.clone(), f.agent.clone(), f.model.provider.clone(), f.model.id.clone()]
+    if f.model.variant is .Some(v) { if v.trim().is_empty() || v.len() > LONGEST_NAME { fail not_fresh(NAMES) } }
+    if names.any({ n => n.trim().is_empty() || n.len() > LONGEST_NAME }) { fail not_fresh(NAMES) }
+    if !f.directory.starts_with("/") || f.directory.len() > LONGEST_DIRECTORY { fail not_fresh("the directory of what begins is not absolute or longer than 4096 bytes") }
+}
+
+priv const NAMES: str = "an id or a name of what begins is empty or longer than 256 bytes"
+
+/// The process of the agent, as its hook says. In the environment and not a flag, so that a hook can say it to every phux.
+priv fn agent_pid() -> Option<i32> needs { std.sys.Env } {
+    let text = std.sys.Env.var_non_empty("PHUX_AGENT_PID")?
+    let pid: Option<i32> = try std.num.parse_i32(text)
+    if pid is .Some(n) && n > 1 { pid } else { .None }
+}
+
+priv fn open(c: SessionOpen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let fresh: Option<Fresh> = .None
+    if c.fresh is .Some(text) { match try std.json.decode<Fresh>(text) { .Ok(f) => { fresh = .Some(f) }, .Err(why) => fail not_fresh(phux.archive.told(why, text)) } }
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    if c.provider.trim().is_empty() { fail phux.refused("record_invalid", "--provider must not be empty", "name the harness, e.g. `--provider claude`", 2) }
+    if fresh is .Some(f) { checked(f)? }
+    let about = About { provider: c.provider.clone(), native_id: c.native_id.clone(), fresh: fresh.clone(), pid: agent_pid() }
+    let of = l.block(rest)?
+    l.watch(of.session)?
+    let b = phux.link.view_of(l.current()?, of.block.block) ?? { fail gone_now() }
+    if !b.block.facts.can_be_bound_to { fail wrong_kind("agent session open", of.at, b, "terminal") }
+    let o = phux.link.opening(phux.link.Kind { creator: "phux.agent", flavor: "session" }, wire.Opaque { format: "agent.session/1", bytes: std.bytes.of_str(std.json.encode(about)) })?
+    o.block.bound_to = .Some(of.block.block)
+    let at: wire.PlaceAt = .Detached(wire.PlaceAtDetached { session: of.session, why: .NoView })
+    let applied = l.change(.Open(wire.OpOpen { block: o.block, at }), [o.options])?
+    if applied.blocks.is_empty() { fail gone_now() }
+    let made = applied.blocks[0]
+    if not_started(mut l, made.block.block)? is .Some(stage) {
+        // What never was is not to stand there. It may be gone already.
+        l.take_back(made.block.block)
+        fail no("agent session open", phux.refused("agent_session_refused", "refused: the session did not start: ${stage}", "run `phux doctor` for a health check", 1))
+    }
+    if fresh is .Some(_) && !knows_fresh(mut l, made.block.block)? {
+        // To that server it is one of which nobody knows the conversation.
+        let _ = l.change(phux.link.Thing.Block(made.block.block).close(), [])?
+        fail phux.refused("unsupported_server", "the server is older than `--fresh`", "`phux upgrade` replaces it, and what runs in it goes on", 2)
+    }
+    talks(mut l, of.block.block, first_in(l.current()?, of.block.block, .None) ?? about, false, mut out)
+    let resource = l.address(made.alias).text()
+    if out.json { out.answer(SessionOpened { resource, parent: of.at.text(), provider: about.provider.clone(), native_id: about.native_id.clone() }) } else { out.line(resource) }
+    0
+}
+
+/// Waits until a session was started, and says how far it got when it was not.
+priv fn not_started(mut l: phux.link.Link, key: wire.BlockKey) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    loop {
+        let s = l.current()?
+        if phux.link.view_of(s, key) is .Some(b) {
+            if b.block.run is .Some(r) {
+                match r.state { .Starting => {}, .Failed | .Ended => return .Some(stage_of(r.outcome)), .Running | .Stopping | .Lost => return .None }
+            }
+        }
+        // Before it is heard of, it is in neither.
+        for gone in s.left {
+            if gone.block != key { continue }
+            return .Some(if gone.why is .Known(.Ended(e)) { stage_of(.Some(e.outcome.clone())) } else { "somebody closed it" })
+        }
+        let _ = l.news(.None)?
+    }
+}
+
+priv fn stage_of(o: Option<wire.Open<wire.Outcome>>) -> str { if o is .Some(.Known(.NotStarted(no))) { no.stage.clone() } else { "it has just ended" } }
+
+/// Whether the server knows that the conversation of this one is still to begin. One that is too old skipped that.
+priv fn knows_fresh(mut l: phux.link.Link, key: wire.BlockKey) -> bool needs { phux.Io } fails { phux.Refusal } {
+    loop {
+        let b = phux.link.view_of(l.current()?, key) ?? { fail gone_now() }
+        if detail_of<Says>(b) is .Some(said) { return said.fresh is .Some(_) }
+        let _ = l.news(.None)?
+    }
+}
+
+priv fn close(c: SessionClose, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    let its = its_session(mut l, "agent session close", rest)?
+    let s = l.current()?
+    let about: Option<About> = .None
+    let next: Option<About> = .None
+    if its.host is .Some(h) {
+        next = first_in(s, h.key, .Some(its.block.block))
+        if phux.link.view_of(s, its.block.block) is .Some(b) { if detail_of<Says>(b) is .Some(said) { about = .Some(About { provider: said.provider.clone(), native_id: said.native_id.clone() }) } }
+    }
+    let _ = l.change(phux.link.Thing.Block(its.block.block).close(), [])?
+    let is_last = next is .None
+    let said = if next is .Some(_) { next } else { about }
+    if its.host is .Some(h) { if said is .Some(a) { talks(mut l, h.key, a, is_last, mut out) } }
+    let resource = its.at.text()
+    if out.json { out.answer(SessionClosed { resource }) } else { out.line("${resource}\tclosed") }
+    0
+}

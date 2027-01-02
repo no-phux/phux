@@ -1,0 +1,209 @@
+/// Who comes from another computer, as the edge says it. It is believed only on the edge's own socket. Every field is
+/// there, and where one can't be read the connection is refused: nothing that is missing ever gives more.
+namespace phuxd
+
+/// What a browser link is held to, if it is older than the link.
+@derive(Copy, Eq)
+pub struct Shows { pub at: state.Scope, pub made: wire.Stamp }
+
+@derive(Eq)
+pub struct Guest {
+    pub id: str,
+    pub kind: str,
+    /// For whom it acts.
+    pub behalf: Option<str>,
+    pub label: Option<str>,
+    pub may: Vec<state.Clause>,
+    /// The same as it was written, for a computer behind this one.
+    pub words: Vec<str>,
+    pub looks: bool,
+    /// Nobody is let in after that.
+    pub until: Option<wire.Stamp>,
+    pub shows: Option<Shows>,
+    pub transport: str,
+    /// Its address, if that is known.
+    pub from: Option<str>,
+}
+
+@derive(Eq, Show)
+pub struct Misread { pub why: str }
+
+/// How somebody can come.
+priv const WAYS: [str; 4] = ["local", "quic", "wss", "ssh"]
+priv const FIELDS: [str; 10] = ["id", "kind", "for", "label", "may", "looks", "until", "shows", "transport", "from"]
+/// More than any name has.
+priv const LONGEST: u64 = 1024
+
+/// The fields of an object that has exactly these, each once.
+priv fn exactly_these(v: std.json.Value, names: [str], what: str) fails { Misread } {
+    let .Object { keys, .. } = v else { fail Misread { why: "$what is no object" } }
+    for name in names { if v.get_view(name) is .None { fail Misread { why: "$what has no '$name'" } } }
+    // With each of them there, one more is unknown or comes twice.
+    if keys.len() != names.len() { fail Misread { why: "$what has more in it than is known" } }
+}
+
+priv fn text_in(v: std.json.Value, name: str) -> str fails { Misread } {
+    let said = word(v, name) ?? { fail Misread { why: "'$name' is no text" } }
+    if said.is_empty() || said.len() > LONGEST { fail Misread { why: "'$name' is empty or too long" } }
+    said
+}
+
+priv fn text_or_null(v: std.json.Value, name: str) -> Option<str> fails { Misread } {
+    if v.get_view(name) is .Some(x) { if x.is_null() { return .None } }
+    .Some(text_in(v, name)?)
+}
+
+priv fn count_in(v: std.json.Value, name: str) -> u64 fails { Misread } {
+    let n: Option<i64> = if v.get_view(name) is .Some(x) { x.as_i64() } else { .None }
+    let .Some(n) = n else { fail Misread { why: "'$name' is no number" } }
+    if n < 0 || n > 0xffff_ffff_ffff { fail Misread { why: "'$name' is no time" } }
+    n.to_u64()
+}
+
+priv fn words_in(v: std.json.Value, name: str) -> Vec<str> fails { Misread } {
+    let .Some(list) = v.get_view(name) else { fail Misread { why: "there is no '$name'" } }
+    let .List { items } = list else { fail Misread { why: "'$name' is no list" } }
+    let words: Vec<str> = []
+    for i in 0..items.len() { words.push(items[i].as_str() ?? { fail Misread { why: "'$name' has something in it that is no text" } }) }
+    words
+}
+
+priv fn Shows.of(v: std.json.Value) -> Option<Shows> fails { Misread } {
+    if v.is_null() { return .None }
+    exactly_these(v, ["only", "made"], "'shows'")?
+    let only = text_in(v, "only")?
+    let clause = state.Clause.of("observe@$only") catch { no => fail Misread { why: no.why } }
+    if !(clause.on is .Session(_) | .Block(_)) { fail Misread { why: "a link shows one session or one block" } }
+    .Some(Shows { at: clause.on, made: wire.Stamp { n: count_in(v, "made")? } })
+}
+
+/// Seconds, or never.
+pub fn end_in(v: std.json.Value) -> Option<wire.Stamp> fails { Misread } {
+    if v.get_view("until") is .Some(x) { if x.is_null() { return .None } }
+    .Some(wire.Stamp { n: count_in(v, "until")? * 1000 })
+}
+
+/// An address alone, without a port.
+priv fn address_in(v: std.json.Value) -> Option<str> fails { Misread } {
+    let said = text_or_null(v, "from")? ?? { return .None }
+    let is_v4 = said.split(".").len() == 4 && said.split(".").all({ part => part.len() <= 3 && (std.num.parse_u32(part) ?? 256) < 256 })
+    let is_v6 = said.contains("::") || said.split(":").len() == 8
+    let is_plain = std.bytes.of_str(said).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b == ':' || b == '.' })
+    if !is_plain || !(is_v4 || is_v6) { fail Misread { why: "'from' is no address" } }
+    .Some(said)
+}
+
+pub fn Guest.of(v: std.json.Value) -> Guest fails { Misread } {
+    exactly_these(v, FIELDS, "'who'")?
+    let .Some(looks) = (v.get_view("looks") ?? std.json.Value.Null).as_bool() else { fail Misread { why: "'looks' is neither true nor false" } }
+    let transport = text_in(v, "transport")?
+    if !WAYS.any({ way => way == transport }) { fail Misread { why: "nobody comes by '$transport'" } }
+    Guest {
+        label: text_or_null(v, "label")?, looks, until: end_in(v)?, shows: Shows.of(v.get_view("shows") ?? std.json.Value.Null)?,
+        transport, from: address_in(v)?, ..Guest.of_record(v)?
+    }
+}
+
+/// Somebody who is paired, here or not: who that is, and what the record says.
+pub fn Guest.paired(v: std.json.Value) -> Guest fails { Misread } {
+    exactly_these(v, ["id", "kind", "for", "may"], "one who is paired")?
+    Guest.of_record(v)?
+}
+
+priv fn Guest.of_record(v: std.json.Value) -> Guest fails { Misread } {
+    let kind = text_in(v, "kind")?
+    if kind != "human" && kind != "agent" && kind != "automation" { fail Misread { why: "nobody is of the kind '$kind'" } }
+    let id = text_in(v, "id")?
+    let words = words_in(v, "may")?
+    let may = state.clauses_of(words) catch { no => fail Misread { why: no.why } }
+    // The edge can't name the owner, nor this server.
+    if id == "owner" || id == "system" { fail Misread { why: "nobody from outside is '$id'" } }
+    Guest { id, kind, behalf: text_or_null(v, "for")?, label: .None, may, words, looks: false, until: .None, shows: .None, transport: "", from: .None }
+}
+
+pub fn Guest.is_person(g: Guest) -> bool { g.kind == "human" }
+
+/// What it may do. A device that a person paired for themselves is the owner's.
+pub fn Guest.rights(g: Guest, m: state.Model) -> state.Rights {
+    let is_owners = g.is_person() && g.behalf is .None && !g.looks && g.shows is .None && state.is_whole(g.may)
+    let may = g.may.clone()
+    // It is held to that one thing, whatever else its record says.
+    let within: Vec<Vec<state.Clause>> = if g.shows is .Some(shows) { [[state.Clause { on: shows.at, verbs: [.Inventory, .Observe] }]] } else { [] }
+    let r = state.Rights { clauses: .Some(may), within, only_looks: g.looks, is_owners }
+    let _ = r.follow(m)
+    r
+}
+
+/// What it may do at most on `computer`, in the words that the server there reads. It is never the owner there. It fails
+/// where nothing of its record reaches that one.
+pub fn Guest.within(g: Guest, computer: str) -> Vec<str> fails { Misread } {
+    let out: Vec<str> = []
+    for one in g.words {
+        let at = one.find("@") ?? { continue }
+        let (verbs, on) = (one[..at].clone(), one[at + 1..].clone())
+        if on == "global" { out.push(one.clone()); continue }
+        for kind in ["host", "page", "window", "display"] { if on == "$kind:$computer" { out.push("$verbs@$kind") } }
+    }
+    // Who only looks, or at one thing, was let in to this computer alone.
+    if out.is_empty() || g.looks || g.shows is .Some(_) { fail Misread { why: "no computer called '$computer' is linked here" } }
+    out
+}
+
+pub fn Guest.caller(g: Guest) -> state.Caller {
+    let behalf: Option<wire.PrincipalId> = if g.behalf is .Some(name) { .Some(.Credential(name.clone())) } else { .None }
+    state.Caller { actor: store.Actor { principal: .Credential(g.id.clone()), on_behalf_of: behalf }, evidence: .Issued, label: g.label.clone() }
+}
+
+/// Whether what a link shows is still there. What came later under the same key is something else.
+pub fn Host.has_what_it_shows(h: Host, g: Guest) -> bool {
+    let .Some(shows) = g.shows else { return true }
+    let created: Option<wire.Stamp> = match shows.at {
+        .Session(key) => if h.m.sessions.get_view(key) is .Some(row) { .Some(row.created) } else { .None },
+        .Block(key) => if h.m.blocks.get_view(key) is .Some(row) { .Some(row.created) } else { .None },
+        _ => .None,
+    }
+    if created is .Some(at) { at.n <= shows.made.n } else { false }
+}
+
+/// Why it may not be here now, if so.
+pub fn Host.may_not_stay(h: Host, g: Guest) -> Option<wire.DetachReason> {
+    if g.until is .Some(until) { if h.at.n >= until.n { return .Some(.AuthorizationExpired) } }
+    if h.has_what_it_shows(g) { .None } else { .Some(.AuthorizationRevoked) }
+}
+
+/// What everybody may do who is not the owner, here or paired. None while that can't be read.
+pub fn Host.who_else(h: Host) -> Option<Vec<state.Rights>> {
+    let .Some(everybody) = h.everybody() else { return .None }
+    let all: Vec<state.Rights> = [one.rights(h.m) for one in everybody.paired]
+    for one in h.clients { if !one.viewer.sees_all() { all.push(one.viewer.rights.clone()) } }
+    .Some(all)
+}
+
+/// Whoever may not be here any more hears why, and what it held ends with it.
+pub fn Host.sends_away(mut h: Host) {
+    for i in 0..h.clients.len() {
+        let .Some(guest) = h.clients[i].guest else { continue }
+        if h.clients[i].has_to_go { continue }
+        if h.may_not_stay(guest) is .Some(why) { h.cuts(i, why) }
+    }
+}
+
+pub fn Host.cuts(mut h: Host, i: u64, why: wire.DetachReason) {
+    let id = h.clients[i].id
+    for block in h.leases.all.keys_cloned() { if h.leases.all.get_view(block) is .Some(lease) { if lease.client.id == id { h.end_lease(block) } } }
+    h.clients[i].out.says_last(goodbye(why, if why == .AuthorizationExpired { "the time of this connection is over" } else { "its record gives this connection nothing any more" }))
+    h.clients[i].has_to_go = true
+    h.clients[i].is_cut = true
+}
+
+/// When the next of them has to go. The clock on the wall can be set, so it is looked at each minute.
+pub fn Host.guests_until(h: Host) -> Option<u64> {
+    let next: Option<u64> = .None
+    for one in h.clients {
+        let .Some(guest) = one.guest else { continue }
+        let .Some(until) = guest.until else { continue }
+        let left = std.num.min(until.n.saturating_sub(h.at.n), 60_000) * 1_000_000
+        if !one.has_to_go { next = .Some(std.num.min(next ?? h.now + left, h.now + left)) }
+    }
+    next
+}

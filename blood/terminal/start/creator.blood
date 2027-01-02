@@ -1,0 +1,57 @@
+/// Terminals as a creator of blocks: what comes from a client is in formats with names, and only here is read what
+/// they mean. The server passes them on and knows none of them.
+namespace terminal
+
+pub const NAME: str = "phux.terminal"
+/// A shell, or else one program.
+pub const SHELL: str = "shell"
+pub const COMMAND: str = "command"
+/// What its output is: the bytes that the program writes. A picture is the same.
+pub const OUTPUT: str = "terminal.vt/1"
+/// The size while nobody looks.
+pub const UNSEEN: Size = Size { cols: 80, rows: 24, cell_w: 8, cell_h: 16 }
+
+/// A run of a block, as the server has it.
+pub struct Start {
+    pub flavor: str,
+    pub options: std.bytes.Bytes,
+    pub size: Size = UNSEEN,
+    /// The folder that an earlier run was in.
+    pub last: Option<str> = .None,
+    /// What the server itself has the program know, such as the number of its terminal.
+    pub env: Vec<(str, str)> = [],
+}
+
+/// Starts what the options say. That it runs is told later. Why it can not has the stage where it failed.
+pub fn Terminals.make(mut ts: Terminals, s: Settings, start: Start, now: u64) -> u64 needs { Runs, std.sys.Fs } fails { Refused, NotStarted } {
+    if start.size.cols == 0 || start.size.rows == 0 { fail Refused { why: "not a size in cells" } }
+    let launch = read_options(start.options.view_of())?
+    if start.flavor == COMMAND && launch.argv.is_empty() { fail Refused { why: "a command needs something to run" } }
+    let own = folders(launch, start.last.clone())
+    // Where a person types, it may begin at home. A command would do there what was meant for its folder, so that one does not start.
+    let (strict, note) = if launch.argv.is_empty() && !own.is_empty() { (false, elsewhere(own[own.len() - 1])) } else { (true, "") }
+    let n = own.len()
+    own.append_move(anywhere(s))
+    for one in start.env { launch.env.push(one.clone()) }
+    let p = program(s, launch) ?? { fail Refused { why: "its environment has a name or a value that none can have" } }
+    ts.start(Command { argv: p.argv, env: p.env, folders: own, strict, own: n, note }, start.size, now)?
+}
+
+@derive(std.Json)
+priv struct SignalArgs { signal: str }
+
+/// The signal that a call of one of the methods `signal` and `end` asks for. Only the second can end a program, since
+/// only that one is said to be dangerous.
+pub fn signal_of(method: str, args: [u8]) -> i32 fails { Refused } {
+    let asked = std.json.decode_bytes<SignalArgs>(args) ?? { fail Refused { why: "those are no arguments for a signal" } }
+    let (signal, ends): (i32, bool) = match asked.signal {
+        "interrupt" => (std.os.SIGINT, false),
+        "freeze" => (std.os.SIGSTOP, false),
+        "resume" => (std.os.SIGCONT, false),
+        "terminate" => (std.os.SIGTERM, true),
+        "kill" => (std.sys.SIGKILL, true),
+        _ => fail Refused { why: "there is no such signal" },
+    }
+    if ends != (method == "end") { fail Refused { why: "that signal is for the other method" } }
+    signal
+}

@@ -1,0 +1,180 @@
+/// What a program in one block can't do for another, and what only a person may say.
+namespace phuxd
+
+priv fn question(answer_by: wire.Open<wire.AnswerBy>) -> wire.Ask fails { wire.Fault } {
+    wire.Ask { id: wire.AskId.new("q")?, revision: 1, title: "Go on?", form: .Known(.Confirm), answerable: true, answer_by: answer_by.clone(), exact: false }
+}
+
+priv fn Bench.is_asked(mut b: Bench, block: wire.BlockKey, answer_by: wire.Open<wire.AnswerBy>) fails { wire.Fault } {
+    b.h.heard(1, .Asked(creator.Asked { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), ask: question(answer_by)? }))
+    b.settle()
+}
+
+priv fn Bench.answers(mut b: Bench, client: u32, block: wire.BlockKey) -> wire.OperationId fails { wire.Fault } {
+    let (operation, request_id) = b.next()
+    b.asks(client, .AskAnswer(client.AskAnswer { request_id, block: b.here(block), ask: wire.AskId.new("q")?, revision: 1, operation, reply: .Known(.Confirm(true)) }))
+    operation
+}
+
+priv fn Bench.is_told_an_answer(b: Bench) -> bool { b.h.makers[0].told.any { t => t is .AnswerGiven(_) } }
+
+test "an agent does not answer what only a person may" {
+    let b = new_bench()?
+    let (block, other) = (b.block(b.ours)?, b.block(b.ours)?)
+    b.is_asked(block, .Known(.Person))?
+    let (agent, beside) = (b.joins("agent", Peer {}), b.joins("beside", Peer {}))
+    b.sits_in(agent, block)
+    b.sits_in(beside, other)
+    let (left, hidden) = (b.joins("left", Peer { has_left: true }), b.joins("hidden", Peer { is_certain: false }))
+    let all = b.guest([everywhere(state.all_verbs())])
+    for who in [agent, beside, left, hidden, all] {
+        let _ = b.answers(who, block)?
+        let heard = b.heard(who)?.answered
+        assert heard.len() == 1 && heard[0].verdict == .Refused && !b.is_told_an_answer()
+    }
+    let owner = b.owner()
+    let operation = b.answers(owner, block)?
+    assert b.is_told_an_answer() && b.heard(owner)?.answered.is_empty()
+    // Another answer waits for nothing: the first is on its way.
+    let _ = b.answers(owner, block)?
+    assert b.heard(owner)?.answered[0].verdict == .Refused
+    let taken = creator.AnswerTaken { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), ask: wire.AskId.new("q")?, operation, verdict: .Taken }
+    // What is said of another block's question counts for nothing.
+    b.h.heard(1, .AnswerTaken(creator.AnswerTaken { block: other, ..taken.clone() }))
+    assert b.heard(owner)?.answered.is_empty()
+    b.h.heard(1, .AnswerTaken(taken))
+    assert b.heard(owner)?.answered[0].verdict == .Taken
+    let .Some(now) = b.h.live.blocks.get_cloned(block) else { assert false; return }
+    assert now.asks.is_empty()
+}
+
+test "whom nobody judges does not hear that it was taken" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.is_asked(block, .Known(.Person))?
+    let owner = b.owner()
+    let _ = b.answers(owner, block)?
+    b.h.now += 10_000_000_000
+    b.h.step()
+    assert b.heard(owner)?.answered[0].verdict == .Unknown
+}
+
+test "a grant of one block is for that one, and answers nothing in it" {
+    let b = new_bench()?
+    let (own, other) = (b.block(b.ours)?, b.block(b.ours)?)
+    b.is_asked(own, .Known(.Anyone))?
+    let guest = b.guest([state.Clause { on: .Block(own), verbs: state.all_verbs() }])
+    b.sits_in(guest, own)
+    let _ = b.answers(guest, own)?
+    assert b.reason(guest)? == "not_allowed" && !b.is_told_an_answer()
+    for method in ["ask", "answer", "unask", "notify", "report", "conversation", "signal"] {
+        b.calls(guest, .Block(b.here(other)), method, json_of("{}"))
+        assert b.reason(guest)? == "not_found"
+    }
+    b.changes(guest, closes(.Block(other)))
+    assert b.reason(guest)? == "not_found" && b.h.m.blocks.len() == 2
+}
+
+test "nobody asks in the name of another" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let agent = b.owner()
+    let owner = b.owner()
+    let (operation, request_id) = b.next()
+    b.asks(agent, .Apply(client.Apply { request_id, caller: .Some(owner), operation, op: closes(.Block(block)) }))
+    assert b.reason(agent)? == "not_yet" && b.h.m.blocks.len() == 1
+}
+
+test "who only looks sends nothing" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let looks = b.owner()
+    if b.h.at(looks) is .Some(i) { b.h.clients[i].viewer.rights.only_looks = true }
+    let (operation, request_id) = b.next()
+    b.asks(looks, .SendInput(client.SendInput { request_id, operation, block: b.here(block), act: .Program, input: wire.Opaque { format: "terminal.text/1", bytes: [108] } }))
+    assert b.reason(looks)? == "not_allowed"
+    b.asks(looks, .DetachClients(client.DetachClients { request_id: 800 }))
+    assert b.reason(looks)? == "not_allowed"
+}
+
+test "nobody moves a block to where somebody gets more than they have" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let _ = b.block(b.theirs)?
+    let _ = b.guest([state.Clause { on: .Session(b.theirs), verbs: [.Inventory, .Observe, .Input] }])
+    let mover = b.guest([everywhere([.Inventory, .Observe, .Organize, .Create])])
+    let op: wire.Op = .Place(wire.OpPlace { block, at: .NewTab(wire.PlaceAtNewTab { session: b.theirs }) })
+    b.changes(mover, op)
+    assert b.reason(mover)? == "gives_rights"
+    let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+    assert row.session == b.ours
+    let owner = b.owner()
+    b.changes(owner, op)
+    assert b.heard(owner)?.done == 1
+}
+
+test "who only looks asks nothing for a block, tells nothing of its agent and decides nothing" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let (looks, owner) = (greets(mut h, "", .None, .Some(true)), greets(mut h, ""))
+        let args = wire.Opaque { format: JSON, bytes: std.bytes.of_str("{}") }
+        let calls: Vec<(wire.Target, str)> = [(.Host, "host.approve"), (.Host, "host.approvals")]
+        for one in asking_methods() { calls.push((.Block(at), one.name.clone())) }
+        for (to, method) in calls {
+            let reads = method == "host.approvals" || method == agents.ANSWER
+            let call: wire.FromClient = if reads { .BlockRead(client.BlockRead { request_id: 1, to: to.clone(), method: method.clone(), args: args.clone() }) } else {
+                .BlockCall(client.BlockCall { request_id: 1, to: to.clone(), method: method.clone(), args: args.clone(), operation: wire.OperationId { hi: 3, lo: 6 } })
+            }
+            std.test.assert_eq(method, reason_for(mut h, looks, call), "not_allowed")
+            assert reason_for(mut h, owner, call) != "not_allowed"
+        }
+    }
+}
+
+test "a word for who may answer that is not known here is of a person" {
+    for (word, is_given) in [("person", false), ("elder", false), ("anyone", true)] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        b.is_asked(block, wire.part_from<wire.Open<wire.AnswerBy>>("\"$word\"")?)?
+        let _ = b.answers(b.guest([everywhere(state.all_verbs())]), block)?
+        std.test.assert_eq(word, b.is_told_an_answer(), is_given)
+    }
+    // What a program leaves out of its line is the stricter one too.
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let line = "{\"type\":\"block_ask\",\"generation\":1,\"block\":\"${block.text()}\",\"run\":${b.run_of(block).n},\"id\":\"left\",\"revision\":1,\"title\":\"?\",\"form\":\"confirm\"}"
+    let s = Speaker.new()
+    let .Said(.Asked(said)) = s.hear(std.bytes.of_str(line)) else { assert false; return }
+    assert !said.ask.answerable && said.ask.answer_by != .Known(.Anyone)
+}
+
+test "what a program says changes something takes the right to type, whatever it asks for itself" {
+    for (effect, is_let) in [(wire.Effect.Read, true), (.Write, false), (.Dangerous, false)] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        for i in 0..b.h.makers[0].declaration.flavors.len() { b.h.makers[0].declaration.flavors[i].methods = [spec_of("acme.wipe", effect, needs(.Observe))] }
+        for (verbs, may) in [([wire.Verb.Inventory, .Observe].to_vec(), is_let), ([wire.Verb.Inventory, .Observe, .Input].to_vec(), true)] {
+            let client = b.guest([state.Clause { on: .Session(b.ours), verbs: verbs.clone() }])
+            let (to, args) = (wire.Target.Block(b.h.here(block)), json_of("{}"))
+            b.h.makers[0].told = []
+            let (operation, request_id) = b.next()
+            let call: wire.FromClient = if effect == .Read { .BlockRead(client.BlockRead { request_id, to, method: "acme.wipe", args }) } else {
+                .BlockCall(client.BlockCall { request_id, to, method: "acme.wipe", args, operation, confirm: .Some(true) })
+            }
+            b.h.ask(client, call)
+            std.test.assert_eq("$effect", b.h.makers[0].told.any { t => t is .MethodCall(_) || t is .MethodRead(_) }, may)
+        }
+    }
+}
+
+test "what can't be undone is done only when that is confirmed" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let owner = b.owner()
+    for (confirm, says) in [(Option<bool>.None, "not_confirmed"), (.Some(false), "not_confirmed"), (.Some(true), "")] {
+        let (operation, request_id) = b.next()
+        b.asks(owner, .BlockCall(client.BlockCall { request_id, to: .Block(b.here(block)), method: "end", args: wire.Opaque { format: "text/plain", bytes: [] }, operation, confirm }))
+        std.test.assert_eq("confirmed", b.reason(owner)?, says)
+        assert b.h.makers[0].told.any({ t => t is .MethodCall(_) }) == (says == "")
+    }
+}

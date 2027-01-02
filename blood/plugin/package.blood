@@ -1,0 +1,22 @@
+/// The plugins of phux: what stands in a `phux-plugin.toml`, where plugins are kept, and those that phux brings along.
+/// The server and the command line both ask here.
+Package {
+    name: "plugin"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "config", caps: [.Fs, .Env, .Process], allow_ffi: true },
+        Dep { name: "shipped", caps: [] },
+        Dep { name: "wire", caps: [] },
+        Dep {
+            name: "toml"
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/toml" }
+            caps: []
+        },
+    ]
+    caps: [.Fs, .Env, .Process]
+    test_caps: [.Fs, .Env, .Clock, .Process]
+    ffi: Ffi {
+        symbols: ["phux_carried"]
+        common: Link { c_sources: ["carried.c"], c_flags: ["-std=c23", "-Wall", "-Wextra"] }
+    }
+}

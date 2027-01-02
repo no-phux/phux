@@ -1,0 +1,42 @@
+/// `phux notify-mode`: what a person hears of a block.
+namespace phux.notify_mode
+
+/// Mute or unmute a pane's notifications
+///
+/// `unread-only` keeps the pane's marks and counts but raises no toast, sound or system notification, and tells no
+/// phone that is away. `off` also leaves it out of counts. `on` restores notifications. It is for every client and
+/// stays over restarts; `phux ls` shows it. A session, tab or tag target sets every pane it holds now. An approval
+/// that waits for you is always told; a question that the program asks in its pane is muted with it.
+@derive(phux.Verb)
+@phux.Verb(name: "notify-mode", heading: "Agents", order: 73, examples: "phux notify-mode @4 off\nphux notify-mode '#watchers' on")
+pub struct NotifyMode {
+    /// The pane, or the session, tab or tag whose panes to set.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// The mode.
+    pub mode: Mode,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Set>,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Mode {
+    @cli.Value(case_insensitive: true)
+    On,
+    @cli.Value(case_insensitive: true)
+    UnreadOnly,
+    @cli.Value(case_insensitive: true)
+    Off,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Set { pub schema_version: u32 = 1, pub terminals: Vec<str>, pub mode: str }
+
+pub fn run(c: NotifyMode, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (notices, mode): (wire.Notices, str) = match c.mode { .On => (.On, "on"), .UnreadOnly => (.UnreadOnly, "unread-only"), .Off => (.Off, "off") }
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let found = l.meant(target)?
+    for one in found { let _ = l.change(.BlockNotices(wire.OpBlockNotices { block: one.block.block, notices }), [])? }
+    if out.json { out.answer(Set { terminals: [f.at.text() for f in found], mode }) }
+    0
+}

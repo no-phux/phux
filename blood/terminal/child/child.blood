@@ -1,0 +1,267 @@
+/// A program in a terminal. Nothing in here waits: what is not there yet is asked for again when the poll
+/// says so.
+namespace terminal
+
+/// The same calls on Linux and macOS.
+pub shareable extern service Sys {
+    priv fn start(
+        argv: [u8], env: [u8], folders: [u8], strict: i32, own: u32, note: [u8], cols: u32, rows: u32, width: u32, height: u32,
+        mut fd: i32, mut pid: i32, mut said: i32,
+    ) -> i32 fails { std.os.Errno } = "phux_start"
+    priv fn beside(
+        argv: [u8], env: [u8], folder: [u8], input: i32, out: i32, err: i32, bound: i32, private: i32, mut pid: i32, mut go: i32, mut said: i32,
+    ) -> i32 fails { std.os.Errno } = "phux_beside"
+    priv fn pipe(mut r#from: i32, mut to: i32) -> i32 fails { std.os.Errno } = "phux_pipe"
+    priv fn watch(pid: i32) -> i32 fails { std.os.Errno } = "phux_watch"
+    priv fn ended(pid: i32) -> i32 fails { std.os.Errno } = "phux_ended"
+    priv fn resize(fd: i32, cols: u32, rows: u32, width: u32, height: u32) -> i32 fails { std.os.Errno } = "phux_resize"
+    priv fn reads(fd: i32) -> i32 fails { std.os.Errno } = "phux_reads"
+    priv fn longest_line(fd: i32) -> i32 = "phux_longest_line"
+    priv fn send_fd(sock: i32, fd: i32) -> i32 fails { std.os.Errno } = "phux_send_fd"
+    priv fn recv_fd(sock: i32) -> i32 fails { std.os.Errno } = "phux_recv_fd"
+    priv fn start_helper(argv: [u8], words: i32, hands: i32) -> i32 fails { std.os.Errno } = "phux_start_helper"
+    priv fn send_hand(sock: i32, fd: i32, number: u64) -> i32 fails { std.os.Errno } = "phux_send_hand"
+    priv fn recv_hand(sock: i32, mut number: u64) -> i32 fails { std.os.Errno } = "phux_recv_hand"
+    priv fn send_with(sock: i32, bytes: [u8], fd: i32) -> i64 fails { std.os.Errno } = "phux_send_with"
+    priv fn recv_with(sock: i32, mut bytes: [u8], mut fds: [i32]) -> i64 fails { std.os.Errno } = "phux_recv_with"
+    priv fn ignores(signal: i32) -> i32 = "phux_ignores"
+    priv fn goes_without(what: i32) = "phux_goes_without"
+    priv fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
+    priv fn leader(fd: i32) -> i32 fails { std.os.Errno } = "tcgetpgrp"
+}
+
+/// What a terminal needs of the system.
+bundle Tty = { Sys, std.os.Libc }
+
+/// A size in cells, and that of one cell in pixels.
+@derive(Copy, Eq, Show)
+pub struct Size { pub cols: u16, pub rows: u16, pub cell_w: u16 = 8, pub cell_h: u16 = 16 }
+
+/// The engine has no more columns or rows than this.
+pub const MOST_CELLS: u32 = 4096
+
+/// Whether this process was started to let that signal pass, as `nohup` does.
+pub fn ignores(signal: i32) -> bool needs { Tty } { Sys.ignores(signal) != 0 }
+
+/// As near to what was asked for as there is. Whoever asked sees what it became.
+pub fn Size.of(cols: u32, rows: u32, cell_w: u16, cell_h: u16) -> Size {
+    Size { cols: std.num.clamp(cols, 1, MOST_CELLS).to_u16(), rows: std.num.clamp(rows, 1, MOST_CELLS).to_u16(), cell_w, cell_h }
+}
+
+priv fn Size.width(s: Size) -> u32 { std.num.min(s.cols.to_u32() * s.cell_w.to_u32(), 65535) }
+priv fn Size.height(s: Size) -> u32 { std.num.min(s.rows.to_u32() * s.cell_h.to_u32(), 65535) }
+
+/// What to run, and where.
+pub struct Command {
+    pub argv: Vec<str>,
+    pub env: std.sys.EnvMap,
+    /// The first of them that it can enter. With `strict` it does not start when that is none of its own.
+    pub folders: Vec<str>,
+    pub strict: bool = false,
+    /// It was meant for one of the first so many. When it can enter none of them, it begins with this and why.
+    pub own: u64 = 0,
+    pub note: str = "",
+}
+
+/// Why a program is not there.
+@derive(Eq, Show)
+pub struct NotStarted { pub stage: str, pub errno: i32 }
+
+/// How a program ended.
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    Exited(i32),
+    Signaled(i32),
+    /// It is gone, and another process has to know how.
+    Unobserved,
+}
+
+/// What a read or a write came to.
+@derive(Copy, Eq, Show)
+pub enum Moved { Some(u64), Nothing, End }
+
+pub linear struct Child {
+    pub fd: std.os.Fd,
+    /// It leads a process group, and a session, of this number.
+    pub pid: i32,
+    /// Can be read once the program has ended. None when the system can not say so.
+    pub ends: Option<std.os.Fd>,
+    /// Says whether it is there. None once that is known.
+    pub starts: Option<std.os.Fd>,
+    pub outcome: Option<Outcome> = .None,
+}
+
+/// The strings, each with a 0 after it. One that has a 0 itself can not be given to a program.
+priv fn listed(all: Vec<str>) -> std.bytes.Bytes fails { NotStarted } {
+    let out = std.bytes.Bytes.new()
+    for one in all {
+        if one.contains("\0") { fail NotStarted { stage: "exec", errno: std.os.EINVAL } }
+        out.push_str(one)
+        out.push_byte(0)
+    }
+    out
+}
+
+priv fn env_listed(env: std.sys.EnvMap) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for e in env.entries_bytes() { out.push_bytes(e.key.view_of()); out.push_byte('='); out.push_bytes(e.value.view_of()); out.push_byte(0) }
+    out
+}
+
+pub fn Child.start(c: Command, size: Size) -> Child needs { Tty } fails { NotStarted } {
+    if c.argv.is_empty() || c.argv[0] == "" { fail NotStarted { stage: "exec", errno: std.os.EINVAL } }
+    let env = env_listed(c.env)
+    let (fd, pid, said): (i32, i32, i32) = (-1, -1, -1)
+    let started = try Sys.start(
+        listed(c.argv)?.view_of(), env.view_of(), listed(c.folders)?.view_of(), if c.strict { 1 } else { 0 }, c.own.to_u32(), std.bytes.of_str(c.note).view_of(),
+        size.cols.to_u32(), size.rows.to_u32(), size.width(), size.height(), mut fd, mut pid, mut said,
+    )
+    if started is .Err(e) { fail NotStarted { stage: "spawn", errno: e.code } }
+    Child { fd: std.os.from_raw(fd), pid, ends: watched(pid), starts: .Some(std.os.from_raw(said)) }
+}
+
+/// What can be read once that child of this program has ended, if the system has that.
+pub fn watched(pid: i32) -> Option<std.os.Fd> needs { Tty } {
+    match try Sys.watch(pid) { .Ok(fd) => .Some(std.os.from_raw(fd)), .Err(_) => .None }
+}
+
+/// Goes on with a program that another process started, or this one before an exec. A number that is no
+/// process's would have a signal go to others.
+pub fn Child.adopt(move fd: std.os.Fd, pid: i32) -> Child needs { Tty } fails { std.os.Errno } {
+    if pid <= 1 { std.os.close_quiet(move fd); fail std.os.Errno { code: std.os.EINVAL } }
+    std.sys.close_on_exec(fd.borrow().raw_fd()) ?? {}
+    set_waits(fd, false)
+    Child { fd, pid, ends: watched(pid), starts: .None }
+}
+
+/// Whether reading this terminal waits. Whoever has the descriptor too sees the same.
+priv fn set_waits(fd: std.os.Fd, waits: bool) needs { std.os.Libc } {
+    let raw = fd.borrow().raw_fd()
+    let flags = std.os.Libc.fcntl(raw, std.os.F_GETFL, 0) ?? { return }
+    let _ = std.os.Libc.fcntl(raw, std.os.F_SETFL, if waits { flags & ~std.os.O_NONBLOCK } else { flags | std.os.O_NONBLOCK }) ?? 0
+}
+
+/// Whether the program is there, or why not. None while nobody knows.
+pub fn Child.started(mut c: Child) -> Option<Result<(), NotStarted>> needs { std.os.Libc } {
+    let .Some(fd) = c.starts else { return .Some(.Ok(())) }
+    let said = told_by(fd)?
+    shut(std.mem.take(mut c.starts))
+    .Some(said)
+}
+
+/// What a program that is being started says of it. None while nobody knows.
+priv fn told_by(fd: std.os.Fd) -> Option<Result<(), NotStarted>> needs { std.os.Libc } {
+    let said = std.bytes.Bytes.new()
+    if (try said.read_from_fd_upto(fd, 8)) is .Err(e) { if e.code == std.os.EAGAIN { return .None } }
+    if said.len() < 8 { return .Some(.Ok(())) }
+    let stage = match std.bytes.load_u32_le(said.view_of(), 0) { 1 => "cwd", 2 => "exec", _ => "spawn" }
+    .Some(.Err(NotStarted { stage, errno: std.bytes.load_u32_le(said.view_of(), 4).to_i32() }))
+}
+
+/// Takes what the program wrote. Linux says `EIO` when nobody has the terminal open any more, macOS nothing.
+pub fn Child.read(c: Child, mut into: std.bytes.Bytes, most: u64) -> Moved needs { std.os.Libc } {
+    match try into.read_from_fd_upto(c.fd, most) {
+        .Ok(0) => .End,
+        .Ok(n) => .Some(n),
+        .Err(e) => if e.code == std.os.EAGAIN { .Nothing } else { .End },
+    }
+}
+
+pub fn Child.write(c: Child, bytes: [u8]) -> Moved needs { std.os.Libc } {
+    match try std.os.Libc.write(c.fd.borrow().raw_fd(), bytes) {
+        .Ok(n) => if n > 0 { .Some(n.to_u64()) } else { .End },
+        .Err(e) => if e.code == std.os.EAGAIN || e.code == std.os.EINTR { .Nothing } else { .End },
+    }
+}
+
+/// Whether the system took it.
+pub fn Child.resize(c: Child, size: Size) -> bool needs { Tty } {
+    (try Sys.resize(c.fd.borrow().raw_fd(), size.cols.to_u32(), size.rows.to_u32(), size.width(), size.height())).is_ok()
+}
+
+/// How it ended, if it has. The system tells that once, so it is kept. With `is_gone` its watch said that it has
+/// ended; a process that is another one's child can still be there then.
+pub fn Child.ended(mut c: Child, is_gone: bool = false) -> Option<Outcome> needs { Tty } {
+    if c.outcome is .None { c.outcome = ended(c.pid, is_gone) }
+    c.outcome
+}
+
+priv fn ended(pid: i32, is_gone: bool) -> Option<Outcome> needs { Tty } {
+    match try Sys.ended(pid) {
+        .Ok(n) => .Some(if n < 256 { Outcome.Exited(n) } else { Outcome.Signaled(n - 256) }),
+        .Err(e) if e.code == std.os.EAGAIN || e.code == std.os.EINTR => .None,
+        // It is not a child of this process.
+        .Err(_) => if !is_gone && exists(pid) { .None } else { .Some(.Unobserved) },
+    }
+}
+
+/// Whether there is a process of this number, or with a negative one a process group.
+pub fn exists(pid: i32) -> bool needs { Tty } {
+    match try Sys.kill(pid, 0) { .Ok(_) => true, .Err(e) => e.code != std.os.ESRCH }
+}
+
+/// The process group that has the terminal now.
+pub fn Child.leader(c: Child) -> Option<i32> needs { Tty } {
+    match try Sys.leader(c.fd.borrow().raw_fd()) { .Ok(g) if g > 0 => .Some(g), _ => .None }
+}
+
+/// Whether whole lines are read, and whether what is typed then is not shown.
+pub fn Child.reads(c: Child) -> Option<Reads> needs { Tty } {
+    let how = Sys.reads(c.fd.borrow().raw_fd()) ?? { return .None }
+    .Some(Reads { lines: how & 1 != 0, password: how & 1 != 0 && how & 4 != 0 })
+}
+
+/// Sends a signal to a process group.
+pub fn signal_group(group: i32, signal: i32) needs { Tty } fails { std.os.Errno } {
+    if group <= 1 { fail std.os.Errno { code: std.os.ESRCH } }
+    let _ = Sys.kill(-group, signal)?
+}
+
+/// Why these bytes can not be typed now: the program reads whole lines, and the system would cut one that is
+/// longer, with its end.
+pub fn Child.refuses(c: Child, bytes: [u8]) -> Option<str> needs { Tty } {
+    // Every system has room for so much.
+    if bytes.len() <= 255 { return .None }
+    let raw = c.fd.borrow().raw_fd()
+    let reads = Sys.reads(raw) ?? { return .None }
+    let most = Sys.longest_line(raw).to_u64()
+    if reads & 1 == 0 || longest_line(bytes, reads & 2 != 0) <= most { return .None }
+    .Some("the program reads lines of at most $most bytes")
+}
+
+pub fn longest_line(bytes: [u8], cr_ends: bool) -> u64 {
+    let (run, most): (u64, u64) = (0, 0)
+    for b in bytes {
+        run = if b == '\n' || (cr_ends && b == '\r') { 0 } else { run + 1 }
+        most = std.num.max(most, run)
+    }
+    most
+}
+
+/// Whether a program that this process becomes has the terminal too.
+pub fn Child.stays_open(c: Child, stays: bool) needs { Tty } fails { std.os.Errno } {
+    let _ = std.os.Libc.fcntl(c.fd.borrow().raw_fd(), std.os.F_SETFD, if stays { 0 } else { std.os.FD_CLOEXEC })?
+}
+
+/// Lets go of it and gives the terminal to the caller. The program notices nothing.
+pub fn Child.leave(move c: Child) -> std.os.Fd needs { std.os.Libc } {
+    let Child { fd, ends, starts, .. } = move c
+    shut(move ends)
+    shut(move starts)
+    fd
+}
+
+pub fn shut(move fd: Option<std.os.Fd>) needs { std.os.Libc } { if move fd is .Some(f) { std.os.close_quiet(move f) } }
+
+/// Closes the terminal.
+pub fn Child.close(move c: Child) needs { std.os.Libc } { std.os.close_quiet((move c).leave()) }
+
+/// Gives a terminal to the process at the other end of a Unix socket. It can not ask for a program that is not
+/// its child how that ended.
+pub fn send_terminal(sock: std.os.Fd, c: Child) needs { Tty } fails { std.os.Errno } {
+    let _ = Sys.send_fd(sock.borrow().raw_fd(), c.fd.borrow().raw_fd())?
+}
+
+pub fn receive_terminal(sock: std.os.Fd) -> std.os.Fd needs { Tty } fails { std.os.Errno } {
+    std.os.from_raw(Sys.recv_fd(sock.borrow().raw_fd())?)
+}

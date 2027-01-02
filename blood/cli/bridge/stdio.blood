@@ -1,0 +1,39 @@
+/// `phux stdio-bridge`: the far end of every way over ssh. Any phux runs it, also one of 1.x and the hub, so its words on
+/// stderr and its exit codes stay as they are: crates/phux-client-runtime/src/connection/ssh/far_command.rs reads them.
+namespace phux.bridge
+
+/// Bridge stdin/stdout to the local server socket for SSH-stdio transport.
+///
+/// The remote end of the SSH-stdio transport: `ssh HOST phux stdio-bridge` gives the dialing side a byte-transparent pipe
+/// to the phux server's Unix socket on HOST — a hub dials `ssh://` linked machines through it. The bridge neither parses
+/// nor injects bytes; stdout is protocol-only and diagnostics go to stderr. Exits when either side closes.
+@derive(Copy, phux.Verb)
+@phux.Verb(name: "stdio-bridge", hidden: true)
+pub struct Stdio {}
+
+pub fn stdio(out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    if place.forbidden(socket) is .Some(why) { fail phux.failed("stdio-bridge: ${why}") }
+    if place.shared(socket) is .Some(why) { fail phux.failed("stdio-bridge: ${why}") }
+    let fd = std.sys.Unix.connect(socket) catch { e => fail no_server(socket, e) }
+    defer std.sys.close_quiet(move fd)
+    let from = origin(std.sys.Env.var("SSH_CONNECTION"), std.sys.Env.var("SSH_CLIENT"))
+    let s = Splice { input: 0, output: 1, server: fd.borrow().raw_fd(), patience: patience(), opening: Opening.of(from) }
+    match try s.runs() {
+        .Err(Broken { why, is_gone: false }) => fail phux.failed("stdio-bridge: ${why}"),
+        .Ok(_) | .Err(_) => 0,
+    }
+}
+
+/// Whoever called looks for 2.0, and this computer may still be in 1.x.
+priv fn no_server(socket: str, e: std.sys.IoError) -> phux.Refusal needs { phux.Io } {
+    let old = if phux.old.beside(socket) is .Some(_) { "; a phux 1.x server runs there" } else { "" }
+    phux.failed("stdio-bridge: cannot connect to server socket ${socket}: ${phux.line.in_words(e)}${old}")
+}
+
+/// A test does not wait as long. A release reads no such thing.
+priv fn patience() -> u64 needs { std.sys.Env, std.sys.Process } {
+    if !place.is_dev() { return PATIENCE }
+    let ms: Option<u64> = try std.num.parse_u64(std.sys.Env.var("PHUX_BRIDGE_WRITE_TIMEOUT_MS") ?? "")
+    if ms is .Some(n) { n * phux.MS } else { PATIENCE }
+}

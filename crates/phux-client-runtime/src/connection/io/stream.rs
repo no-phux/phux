@@ -3,7 +3,7 @@
 use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use super::read::{read_stream_frames, refused_or};
+use super::read::{failed, read_stream_frames};
 use super::{ChildLink, LinkError, QuicLink, write_stream_batch};
 
 pub(super) async fn read_frames(
@@ -77,8 +77,9 @@ impl StreamWrite<'_> {
         &mut self,
         frames: &[F],
     ) -> Result<(), LinkError> {
-        write_stream_batch(self.writer.as_mut(), frames)
-            .await
-            .map_err(|error| refused_or(error, self.quic))
+        match write_stream_batch(self.writer.as_mut(), frames).await {
+            Err(error) => Err(failed(error, self.quic).await),
+            written => written,
+        }
     }
 }

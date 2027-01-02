@@ -1,0 +1,149 @@
+/// `phux forward`: what may be asked for, and what there has to be before it begins. `forward/` does it.
+namespace phux.forward
+
+/// Forward ports or your ssh-agent to or from the server
+///
+/// Listen on this machine and carry each TCP connection to a port on the machine the phux server runs on, like `ssh -L`,
+/// through the phux connection you already have.
+///
+/// `-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; `-L 5173` alone is `-L
+/// 5173:localhost:5173`. The server dials only its own loopback unless its `[forward] allow` lists the target. A target
+/// that is an absolute path is a Unix socket. `@3` forwards the ports pane @3 listens on; `@3:5173` only that one.
+///
+/// `-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on its own loopback and each connection
+/// reaches this machine. Port 0 lets the server pick.
+///
+/// `-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C; listeners come back after a reconnect. `phux forward
+/// ls` lists every forward listener on the server and `phux forward close ID` stops one.
+///
+/// `--agent` serves this machine's ssh-agent to the panes on that server, like `ssh -A`, when the server has `[forward]
+/// agent = true`; every signature is shown here for a yes or no first.
+@derive(phux.Verb)
+@phux.Verb(name: "forward", heading: "Machines", order: 95,
+    examples: "phux forward -L 3000:localhost:8080\nphux forward @3\nphux forward ls")
+pub struct Begin {
+    /// A pane whose listening ports to forward: `@N`, or `@N:PORT` for one. `HOST/@N` is one on a computer you added.
+    @phux.Verb(complete: "targets", conflicts: "--agent")
+    pub pane: Option<str>,
+    /// What to forward: `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`, `[BIND_ADDR:]LOCAL_PORT:/SOCKET` for a Unix
+    /// socket there, or `PORT` for `PORT:localhost:PORT`. Repeat for more than one.
+    @phux.Verb(flag: "-L", value: "SPEC", conflicts: "--agent")
+    pub local: Vec<str>,
+    /// What to forward back: `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`, `[BIND_ADDR:]SERVER_PORT:/SOCKET`, or
+    /// `PORT`. Repeat for more than one.
+    @phux.Verb(flag: "-R", value: "SPEC", conflicts: "--agent")
+    pub reverse: Vec<str>,
+    /// Serve this machine's ssh-agent (`SSH_AUTH_SOCK`) to the server's panes, asking here before each signature.
+    @phux.Verb(flag: "--agent")
+    pub agent: bool,
+    /// With `--agent`: sign without asking. Any process in any pane on that server can then use your keys while this runs,
+    /// the same risk as `ssh -A`.
+    @phux.Verb(flag: "--yes", needs: "--agent")
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+/// List every forward listener on the server, from every client
+@derive(phux.Verb)
+@phux.Verb(name: "ls")
+pub struct Ls {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Listed>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+/// Stop a forward listener, whichever client holds it
+@derive(phux.Verb)
+@phux.Verb(name: "close")
+pub struct Close {
+    /// The listener's ID, as `phux forward ls` prints it.
+    pub id: u64,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Closed>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Closed { pub schema_version: u32 = 1, pub closed: u64 }
+
+@derive(phux.Family)
+@phux.Family(name: "forward", heading: "Machines", order: 95)
+pub enum Forward { @phux.Family(itself: true) Begin(Begin), Close(Close), Ls(Ls) }
+
+pub fn run(c: Forward, mut out: phux.Out) -> u8 needs { phux.Io, Resets } fails { phux.Refusal } {
+    match c {
+        .Begin(one) => provide { std.sys.Dns.Live } { begin(one, mut out)? },
+        .Close(one) => {
+            let l = phux.link.at(mut out, one.remote, false)?
+            let _ = try { l.host_says("host.forward.stop", "{\"id\":${one.id}}")? } catch { why => fail phux.link.refusal(why) }
+            if out.json { out.answer(Closed { closed: one.id }) } else { out.line("Closed forward listener ${one.id}") }
+            0
+        },
+        .Ls(one) => {
+            let l = phux.link.at(mut out, one.remote, false)?
+            let said = match l.read_host_json("host.forward.list")? { .Ok(said) => said, .Err(no) => fail phux.link.refusal(.Refused(no)) }
+            let all = std.json.decode<Vec<Listener>>(said) catch { _ => fail phux.failed("the server does not make sense: that is no list of listeners") }
+            if out.json { out.answer(Listed { listeners: [one.row() for one in all] }) } else { for line in table(all) { out.line(line) } }
+            0
+        },
+    }
+}
+
+priv fn begin(c: Begin, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
+    if place.machine_policy() is .Some(_) { may_begin(phux.there.edge([]) ?? [], c.agent)? }
+    if c.agent { return lend(c, mut out)? }
+    let (l, pane) = if c.pane is .Some(typed) && c.remote.remote is .None { phux.link.of_read(mut out, typed)? } else { (phux.link.at(mut out, c.remote, false)?, (c.pane ?? "").clone()) }
+    let here = read_all("-L", c.local)?
+    let there = read_all("-R", c.reverse)?
+    for i in 0..there.len() { there[i].for_server() catch { no => fail wrong("-R ${c.reverse[i]}: ${no.why}", 2) } }
+    let of: Option<OfPane> = if c.pane is .Some(typed) { .Some(OfPane.read(pane) catch { no => fail wrong("forward $typed: ${no.why}", 2) }) } else { .None }
+    if here.is_empty() && there.is_empty() && of is .None { fail wrong("nothing to forward: give -L, -R, a pane (@N), or --agent", 2) }
+    let ports: Vec<u16> = if of is .Some(one) { of_pane(mut l, one)? } else { [] }
+    let all = Forwards.new(all_here(here, ports)?, [There.of(s) for s in there])
+    all.run(mut l, mut out)?
+}
+
+/// Only a sentence, as 1.x has it.
+pub fn wrong(why: str, exit: u8 = 1) -> phux.Refusal { phux.Refusal { code: "", message: why.clone(), exit } }
+
+priv fn read_all(flag: str, typed: Vec<str>) -> Vec<Spec> fails { phux.Refusal } {
+    let all: Vec<Spec> = []
+    for text in typed { all.push(Spec.read(text) catch { no => fail wrong("$flag $text: ${no.why}", 2) }) }
+    all
+}
+
+priv fn of_pane(mut l: phux.link.Link, of: OfPane) -> Vec<u16> needs { phux.Io } fails { phux.Refusal } {
+    let found = l.block(of.text())?
+    let called = found.at.text()
+    let said = phux.resource.ports(mut l, found)? ?? { fail phux.refused("cli_error", "cannot tell which ports $called listens on: its ${found.made_by.flavor.text()} does not say", "", 1) }
+    of.pick(called, [(p.address.clone(), p.port) for p in said.ports]) catch { no => fail wrong(no.why) }
+}
+
+/// Listens for all of it, or for nothing.
+priv fn all_here(specs: Vec<Spec>, ports: Vec<u16>) -> Vec<Here> needs { Sockets } fails { phux.Refusal } {
+    let all: Vec<Here> = []
+    for s in specs {
+        let b = listens(s.bind, s.listen_port) catch { no => fail wrong("cannot listen on ${s.bind}:${s.listen_port}: ${no.why}") }
+        all.push(Here.of(all.len(), b, s.host, s.port, s.is_unix))
+    }
+    for port in ports {
+        let b = listens_as(port) catch { no => fail wrong("cannot forward the pane's port $port: ${no.why}") }
+        all.push(Here.of(all.len(), b, "localhost", port, false))
+    }
+    all
+}
+
+/// All that decides which keys are lent is known before anything goes to the server.
+priv fn lend(c: Begin, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
+    let agent = phux.lend.agent_here()?
+    let name = (c.remote.remote ?? "").trim().clone()
+    let allowed = if c.remote.remote is .None { Option<Vec<str>>.None } else { phux.lend.keys_for(phux.cfg.in_use()?, name)? }
+    let consent: Consent = if c.yes { .Always } else if out.asks { .Ask } else { .Never }
+    let l = phux.link.at(mut out, c.remote, false)?
+    let looks = phux.link.at(mut out, c.remote, false)?
+    let f = lends(agent, if name.is_empty() { "the local phux server" } else { name }, allowed, consent)
+    f.run(mut l, mut looks, mut out)?
+}

@@ -14,13 +14,15 @@ import { sh } from "./shell.ts";
 const REPO = "no-phux/phux";
 export const PIN = ".config/old-phux.json";
 export const TYPING_PIN = ".config/typing-phux.json";
+/** The phux that people have, from and to which the one in Blood goes. */
+export const RELEASED_PIN = ".config/released-phux.json";
 
 /** What the release has: its tools are a program of their own. */
 const PROGRAMS = ["phux", "phux-mcp"] as const;
 type Sums = Readonly<Record<"archive" | (typeof PROGRAMS)[number], string>>;
 
 export interface OldPhux {
-  /** A released X.Y.Z, or `blood.` and the commit. */
+  /** A released X.Y.Z, or `next.` and the commit, or `blood.` for one from before next had that name. */
   readonly version: string;
   /** The digests of the release's archive and of the programs in it, by target. */
   readonly archives: Readonly<Record<string, Sums>>;
@@ -29,8 +31,8 @@ export interface OldPhux {
 function parseOldPhux(text: string, pin = PIN): OldPhux {
   const root = table(JSON.parse(text));
   const version = str(root["version"]) ?? "";
-  if (!/^(\d+\.\d+\.\d+|blood\.[0-9a-f]{40})$/.test(version))
-    throw new Failure(`${pin}: version must be X.Y.Z or blood.COMMIT`);
+  if (!/^(\d+\.\d+\.\d+|(next|blood)\.[0-9a-f]{40})$/.test(version))
+    throw new Failure(`${pin}: version must be X.Y.Z or next.COMMIT`);
   const archives: Record<string, Sums> = {};
   for (const [target, sums] of Object.entries(table(root["archives"]))) {
     const digest = (name: string): string => {
@@ -61,13 +63,16 @@ function download(tag: string, archive: string, directory: string): void {
   step(["curl", "-fsSL", ...limits, url, "-o", archive], directory);
 }
 
-const isBlood = ({ version }: OldPhux): boolean => version.startsWith("blood.");
+/** The release that has the build of a commit. */
+const channelOf = ({ version }: OldPhux): string | undefined =>
+  /^(next|blood)\./.exec(version)?.[1];
 
 export const readPin = (pin: string): OldPhux =>
   parseOldPhux(readFileSync(join(ROOT, pin), "utf8"), pin);
 
-/** The commit of the blood build that a letter is timed against. The channel may not drop it. */
-export const typingCommit = (): string => readPin(TYPING_PIN).version.replace("blood.", "");
+/** The commit of the build that a letter is timed against. Its channel may not drop it. */
+export const typingCommit = (pin = readPin(TYPING_PIN)): string =>
+  pin.version.replace(/^(next|blood)\./, "");
 
 /** Gets the pinned program once, and says where it is. Several jobs may do so at a time. */
 export function oldPhux(
@@ -90,11 +95,11 @@ export function oldPhux(
   mkdirSync(dest, { recursive: true });
   const stage = mkdtempSync(join(old, ".download."));
   try {
-    const label = isBlood(pin) ? pin.version : `v${pin.version}`;
+    const label = channelOf(pin) === undefined ? `v${pin.version}` : pin.version;
     const name = `phux-${label}-${host}`;
     const archive = `${name}.tar.gz`;
     status("info", `downloading ${archive}`);
-    download(isBlood(pin) ? "blood" : label, archive, stage);
+    download(channelOf(pin) ?? label, archive, stage);
     if (sha256(join(stage, archive)) !== sums.archive)
       throw new Failure(`${archive}: checksum mismatch`);
     step(["tar", "-xzf", archive, ...missing.map((file) => `${name}/${file}`)], stage);

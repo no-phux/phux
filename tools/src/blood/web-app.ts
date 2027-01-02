@@ -1,9 +1,10 @@
 // Builds the client for a browser: `blood/web` as WebAssembly, and its page beside it.
 import { brotliCompressSync, gzipSync } from "node:zlib";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
+import { capture } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { desk } from "./desk.ts";
 
@@ -23,6 +24,18 @@ export function packed(directory: string, names: readonly string[]): Buffer {
   const files = names.map((name) => readFileSync(join(directory, name)));
   const head = names.map((name, at) => `${name} ${files[at]?.length ?? 0}\n`).join("");
   return Buffer.concat([Buffer.from(`${head}\n`), ...files]);
+}
+
+/**
+ * The linker that comes with our Rust. It compiles the module too, and the one of Ubuntu 24.04, of
+ * LLVM 20.1.2, crashes on Blood's base64. A system without our Rust links with its own.
+ * It can go when https://github.com/anomalyco/blood/issues/14914 is done.
+ */
+function linker(): Record<string, string> {
+  if (Bun.which("rustc") === null) return {};
+  const rust = (what: string) => capture(["rustc", "--print", what], { cwd: ROOT }).trim();
+  const found = join(rust("sysroot"), "lib/rustlib", rust("host-tuple"), "bin/gcc-ld/wasm-ld");
+  return existsSync(found) ? { BLOOD_WASM_LD: found } : {};
 }
 
 /** Builds the page into OUT. */
@@ -45,8 +58,14 @@ export async function webBuild(out: string): Promise<number> {
       wasm,
     ],
     "web",
+    linker(),
   );
-  if (code !== 0) return code;
+  return code === 0 ? webPage(to) : code;
+}
+
+/** Puts all that belongs to the module in TO beside it, and packs the page. */
+export async function webPage(to: string): Promise<number> {
+  const wasm = join(to, "phux.wasm");
   const made = await Bun.build({
     entrypoints: [join(PAGE, "main.ts")],
     minify: true,
@@ -70,7 +89,7 @@ export async function webBuild(out: string): Promise<number> {
   const size = brotliCompressSync(module).length;
   if (size > MOST)
     throw new Failure(`the module takes ${size} bytes after brotli, and may take ${MOST}`);
-  status("ok", `${out}: the module takes ${size} bytes after brotli`);
+  status("ok", `${to}: the module takes ${size} bytes after brotli`);
   return 0;
 }
 

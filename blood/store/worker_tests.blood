@@ -1,0 +1,92 @@
+namespace store
+
+test "the worker answers in the order it was asked, and after a failure keeps nothing that was built on it" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk, std.tasks.Tasks.Live } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        make(path)?
+        let board = asked(1, [])?
+        let poll = std.sys.Poll.open()?
+        let waker = std.sys.Poller.waker(mut poll, std.sys.Token { raw: 1 })?
+        let w = match try again(path) {
+            .Ok(store) => Worker.new(move store, waker),
+            .Err(why) => { waker.release(); fail why },
+        }
+        let got: Vec<(u64, Answer)> = []
+        scope {
+            let keeps = fork { w.keep() }
+            let copies = fork { w.make_copies() }
+            for n in 0..20u64 { w.give(n, .Commit(puts(n, n, "s$n")), NOW) }
+            w.give(20, .Commit(puts(30, 30, "too early")), NOW)
+            w.give(21, .Commit(puts(31, 31, "on top of it")), NOW)
+            w.give(22, .Register(board.clone()), NOW)
+            w.give(23, .CopyEachDay, NOW)
+            // One that has to be tried again would end with the server.
+            let ready: Vec<std.sys.PollEvent> = []
+            while !got.any({ one => one.0 == 23 }) {
+                let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(1_000_000_000)) ?? { 0 }
+                while w.take() is .Some(one) { got.push(move one) }
+            }
+            w.finish()
+            keeps.join()
+            copies.join()
+        }
+        while w.take() is .Some(one) { got.push(move one) }
+        assert got.len() == 24
+        got.sort_by { a, b => a.0.cmp(b.0) }
+        for n in 0..20u64 { assert got[n].1 is .Done }
+        assert got[20].1 is .Failed(.OutOfOrder { .. }) && got[21].1 is .Failed(.OutOfOrder { .. })
+        if got[23].1 is .Failed(why) { std.test.assert_eq("the copy: $why", "$why", "") }
+        assert got[22].1 is .Registered(_) && got[23].1 is .Copied(.Some(_))
+        w.release()
+        waker.release()
+        std.sys.Poll.close(mut poll)?
+        let again = look_in(path)?
+        assert again.journal_seq == 20 && again.rows.sessions.len() == 21 && again.backups.len() == 1
+    }
+}
+
+/// What was wrong with it.
+priv fn of_copy(a: Answer) -> str { match a { .Copied(.Some(_)) => "", .Failed(why) => "$why", _ => "nothing" } }
+
+test "a copy is made while commits come one after the other" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk, std.tasks.Tasks.Live } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        make(path)?
+        let poll = std.sys.Poll.open()?
+        let waker = std.sys.Poller.waker(mut poll, std.sys.Token { raw: 1 })?
+        let w = match try again(path) {
+            .Ok(store) => Worker.new(move store, waker),
+            .Err(why) => { waker.release(); fail why },
+        }
+        let said = "no answer"
+        scope {
+            let keeps = fork { w.keep() }
+            let copies = fork { w.make_copies() }
+            w.give(1000, .Snapshot("busy"), NOW)
+            // Each by itself, and not as one with what was asked meanwhile.
+            let ready: Vec<std.sys.PollEvent> = []
+            for n in 0..60u64 {
+                w.give(n, .Commit(puts(n, n, "s$n")), NOW)
+                let done = false
+                while !done {
+                    let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(1_000_000_000)) ?? { 0 }
+                    while w.take() is .Some(one) { if one.0 == 1000 { said = of_copy(one.1) } else { done = true } }
+                }
+            }
+            while said == "no answer" {
+                let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(1_000_000_000)) ?? { 0 }
+                while w.take() is .Some(one) { said = of_copy(one.1) }
+            }
+            w.finish()
+            keeps.join()
+            copies.join()
+        }
+        assert(!w.passes(60_000_000_000))
+        w.release()
+        waker.release()
+        std.sys.Poll.close(mut poll)?
+        std.test.assert_eq("the copy: $said", said, "")
+    }
+}

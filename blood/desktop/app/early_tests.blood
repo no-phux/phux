@@ -287,6 +287,21 @@ test "a paste that could run something is asked about before the keys after it g
     std.test.assert_eq("refused", left(mut a, 0), "1:b ")
 }
 
+test "a paste whose text is there already is asked about at once" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].replica.phase = .Live
+    a.lines[0].core.client.panes[0].replica.gen.bootstrap = 1
+    tap(mut a, "a")
+    let _ = a.settle()
+    std.test.assert_eq("first", left(mut a, 0), "1:a ")
+    let _ = a.catch_up(false)
+    // Nothing else comes that would make the app look.
+    a.paste_text(0, "c\nd")
+    let _ = a.catch_up(false)
+    assert a.windows[0].top() is .Some(o) && o.what == "paste"
+    assert left(mut a, 0) == "" && !a.effects.any({ e => e is .Paste { .. } })
+}
+
 test "a key for the program alone is not to be seen, and one that brings the picture back is" {
     let a = typing_app()
     let win = a.windows[0].id
@@ -320,13 +335,27 @@ test "the second of two keys never reaches the pane, however fast it comes" {
 
 test "a question goes when the server knows that its program is gone" {
     let a = typing_app()
-    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?", at: .Program })
     let _ = a.settle()
     assert a.waiting().len() == 1 && a.windows[0].facts.waiting_n() == 1 && tabs_of(a.lines[0])[0].panes[0].mark is .Asks
     a.lines[0].core.client.panes[0].asker_gone = true
     assert a.waiting().is_empty()
     let p = tabs_of(a.lines[0])[0].panes[0].clone()
     assert !p.asks && !(p.mark is .Asks)
+}
+
+test "a question asked from outside waits for the person though the shell there is at its prompt" {
+    let a = typing_app()
+    let ask = bphux.state.Question { id: "q", text: "Ship it?" }
+    a.lines[0].core.client.panes[0].ask = .Some(ask.clone())
+    a.lines[0].core.client.panes[0].asker_gone = true
+    let _ = a.settle()
+    assert a.waiting().len() == 1 && a.windows[0].facts.waiting_n() == 1
+    let p = tabs_of(a.lines[0])[0].panes[0].clone()
+    assert p.asks && p.mark is .Asks
+    // It is answered there too, and then it waits for the server alone.
+    ask.at = .Sent
+    assert ask.waits(true)
 }
 
 test "two programs that call their questions the same are two questions, and neither has the name of an approval" {

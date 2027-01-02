@@ -1,0 +1,267 @@
+/// A file or a script that runs, and what it asks for.
+///
+/// Whoever runs one gives it work and then calls `step` until that is done. What a step asks goes to phux, or to the
+/// person, and the answer goes back with `answer` or `refuse`. Keys, programs and all that a grant decides are done here.
+namespace lua
+
+pub bundle Io = { Library, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
+
+@derive(Eq)
+pub struct Trouble { pub why: str }
+
+pub struct Options {
+    /// A script hears events and has timers. Without it this is the file of a person, which declares things.
+    pub is_script: bool = false,
+    pub args: std.json.Value = .Null,
+    pub session: Option<str> = .None,
+    pub block: Option<str> = .None,
+    /// Whether it hears all sessions, and not only its own.
+    pub hears_all: bool = false,
+    /// Seconds. The script ends then.
+    pub runs_for: Option<f64> = .None,
+    /// Whether the first mistake in a handler ends it.
+    pub fails_fast: bool = false,
+    /// Standard output belongs to somebody else.
+    pub is_quiet: bool = false,
+    /// Puts the time before what it prints.
+    pub with_time: bool = false,
+    /// The folder with a `rex` for the plugins that run one.
+    pub rex_bin: Option<str> = .None,
+    pub may: Capabilities = Capabilities.all(),
+    pub most: Most = Most {},
+}
+
+/// What one piece of work may use: loading a file, an action, a handler. 0 is no limit.
+@derive(Copy)
+pub struct Most {
+    pub instructions: u64 = 0,
+    /// Bytes, on top of what Lua needs itself.
+    pub memory: u64 = 0,
+    /// Seconds of the processor between two questions. It ends what the instructions do not, such as a pattern that never
+    /// finishes, and the script with it.
+    pub processor: f64 = 0.0,
+}
+
+pub const FOR_PLUGINS: Most = Most { instructions: 50_000_000, memory: 64 * 1024 * 1024, processor: 30.0 }
+
+/// Something that only who runs it can do.
+pub enum Ask {
+    /// A method of the server, or of another one that is known by this name.
+    Call { server: Option<str>, method: str, args: std.json.Value },
+    /// What only a client can do.
+    Perform { action: str, args: std.json.Value, scope: std.json.Value },
+    /// An action of somebody else.
+    Invoke { action: str, args: std.json.Value, scope: std.json.Value },
+    Prompt { prompt: std.json.Value, scope: std.json.Value },
+    Log { level: str, message: str },
+    /// It wants to hear events from now on: of these sessions, or of all.
+    Listen(Option<Vec<str>>),
+    Servers,
+    Server(str),
+}
+
+pub enum Step {
+    Asks(Ask),
+    Done(std.json.Value),
+    /// Nothing to do for so many nanoseconds, unless an event comes before.
+    Waits(u64),
+}
+
+/// What Lua waits for.
+@derive(Copy)
+pub struct Wait { id: Option<u64>, hears: bool, until: u64 }
+
+pub linear struct Runtime {
+    priv vm: Vm,
+    priv options: Options,
+    priv procs: Vec<Proc>,
+    priv schemas: Vec<(str, std.json.Value)> = [],
+    priv waits: Option<Wait> = .None,
+    priv events: std.VecDeque<std.json.Value>,
+    /// No server is there any more that could tell it something.
+    priv is_alone: bool = false,
+    priv heard: Vec<Output> = [],
+    /// What loads a file also ends the programs that it waits for.
+    priv late: Option<u64> = .None,
+    priv cpu: f64 = 0.0,
+}
+
+pub fn Runtime.open(options: Options) -> Runtime needs { Io } fails { Trouble } {
+    let own = Options { may: options.may.resolved(), ..options.clone() }
+    let rt = Runtime { vm: Vm.open()?, options: own, procs: Vec.new_linear<Proc>(), events: std.VecDeque.new() }
+    let ready = try {
+        rt.settle("")?
+        rt.work("start", [
+            ("script", .Bool { value: options.is_script }), ("args", options.args.clone()), ("session_id", or_null(options.session)), ("block_id", or_null(options.block)),
+            ("all", .Bool { value: options.hears_all }), ("run_for", if options.runs_for is .Some(s) { number(s) } else { .Null }),
+            ("fail_fast", .Bool { value: options.fails_fast }), ("quiet", .Bool { value: options.is_quiet }), ("stamps", .Bool { value: options.with_time }),
+            ("limited", .Bool { value: !options.may.is_all() }), ("rex_bin", or_null(options.rex_bin)),
+            ("instructions", number(options.most.instructions.to_f64())), ("memory", number(options.most.memory.to_f64())),
+        ])
+        rt.settle("it did not start")?
+    }
+    if ready is .Err(why) { (move rt).close(); fail why }
+    rt
+}
+
+/// Until the work is done, which asks for nothing.
+priv fn Runtime.settle(mut rt: Runtime, what: str) needs { Io } fails { Trouble } {
+    loop {
+        match rt.vm.wait(1000) {
+            .Runs => {},
+            .Done => return,
+            .Broken => fail Trouble { why: rt.vm.said() },
+            .Asks => fail Trouble { why: what.clone() },
+        }
+    }
+}
+
+priv fn Runtime.work(mut rt: Runtime, op: str, fields: Vec<(str, std.json.Value)>) needs { Library } {
+    let all: Vec<(str, std.json.Value)> = [("op", text(op))]
+    all.append_cloned(fields)
+    rt.go(object(all))
+}
+
+/// The next of what it reads: work, or an answer as it is, for what `rex.ui` asks.
+pub fn Runtime.go(mut rt: Runtime, what: std.json.Value) needs { Library } {
+    rt.cpu = Library.cpu()
+    rt.vm.go(what.encode())
+}
+
+/// Loads the file of a person. What it declared comes with `Done`, also when it stopped halfway. 0 seconds is no limit.
+pub fn Runtime.load(mut rt: Runtime, path: str, seconds: f64) needs { Io } {
+    rt.late = if seconds > 0.0 { .Some(std.sys.Clock.now() + to_ns(seconds)) } else { .None }
+    rt.work("load", [("path", text(path)), ("seconds", number(seconds))])
+}
+
+/// The same for text. `name` stands for the file.
+pub fn Runtime.load_text(mut rt: Runtime, name: str, code: str, seconds: f64) needs { Io } {
+    rt.late = if seconds > 0.0 { .Some(std.sys.Clock.now() + to_ns(seconds)) } else { .None }
+    rt.work("load", [("name", text(name)), ("code", text(code)), ("seconds", number(seconds))])
+}
+
+pub fn Runtime.run_file(mut rt: Runtime, path: str) needs { Library } { rt.work("script", [("path", text(path))]) }
+/// `name` stands for the file in what it says of a mistake.
+pub fn Runtime.run_text(mut rt: Runtime, name: str, code: str) needs { Library } { rt.work("script", [("name", text(name)), ("code", text(code))]) }
+pub fn Runtime.run_action(mut rt: Runtime, name: str, args: std.json.Value, scope: std.json.Value) needs { Library } {
+    rt.work("action", [("name", text(name)), ("args", args.clone()), ("scope", scope.clone())])
+}
+/// Presses a key that a function is bound to.
+pub fn Runtime.press(mut rt: Runtime, key: str, scope: std.json.Value) needs { Library } { rt.work("press", [("key", text(key)), ("scope", scope.clone())]) }
+
+/// What the arguments of an action are checked against.
+pub fn Runtime.schema(rt: Runtime, action: str) -> Option<std.json.Value> { for (name, schema) in rt.schemas { if name == action { return .Some(schema.clone()) } }; .None }
+
+/// Something happened that a script may hear: { name, session_id, block_id, fields }.
+pub fn Runtime.tell(mut rt: Runtime, event: std.json.Value) { rt.events.push_back(event.clone()) }
+/// The server is gone for good: whoever waits for news hears so.
+pub fn Runtime.loses_server(mut rt: Runtime) { rt.is_alone = true }
+
+pub fn Runtime.answer(mut rt: Runtime, ok: std.json.Value) needs { Library } { rt.go(object([("ok", ok.clone())])) }
+pub fn Runtime.refuse(mut rt: Runtime, code: str, message: str) needs { Library } { rt.go(object([("error", object([("code", text(code)), ("message", text(message))]))])) }
+pub fn Runtime.denies(mut rt: Runtime, message: str) needs { Library } { rt.go(object([("error", object([("message", text(message))]))])) }
+
+/// Goes on until somebody else has something to do. After a failure it can only be closed.
+pub fn Runtime.step(mut rt: Runtime) -> Step needs { Io } fails { Trouble } {
+    loop {
+        if rt.waits is .Some(wait) {
+            let .Some(answer) = rt.came(wait) else { return .Waits(rt.rests(wait)) }
+            rt.waits = .None
+            rt.go(answer)
+        }
+        match rt.vm.wait(20) {
+            .Runs => { rt.is_not_stuck()?; return .Waits(0) },
+            .Broken => fail Trouble { why: rt.vm.said() },
+            .Done => { rt.late = .None; return .Done(rt.said()?) },
+            .Asks => { let said = rt.said()?; if rt.hear(said) is .Some(ask) { return .Asks(ask) } },
+        }
+    }
+}
+
+pub fn Runtime.said(rt: Runtime) -> std.json.Value needs { Library } fails { Trouble } { std.json.Value.parse(rt.vm.said()) ?? { fail Trouble { why: "Lua said what is no JSON" } } }
+
+priv fn Runtime.is_not_stuck(rt: Runtime) needs { Library, std.sys.Clock } fails { Trouble } {
+    let most = rt.options.most.processor
+    if rt.late is .Some(late) { if std.sys.Clock.now() > late + ENDS_NS { fail Trouble { why: "the file took too long and could not be stopped" } } }
+    if most > 0.0 && Library.cpu() - rt.cpu > most { fail Trouble { why: "budget exceeded: processor: the work ran more than $most seconds and could not be stopped" } }
+}
+
+/// Answers a question, or hands it on.
+priv fn Runtime.hear(mut rt: Runtime, asked: std.json.Value) -> Option<Ask> needs { Io } {
+    let op = text_in(asked, "op") ?? ""
+    if rt.hears_exec(op, asked) { return .None }
+    match op {
+        "key" => rt.hears_key(text_in(asked, "text") ?? ""),
+        "may" => if rt.denied(asked) is .Some(no) { rt.denies(no.text()) } else { rt.answer(.Null) },
+        "schema" => match try schema_of(part(asked, "args")) {
+            .Ok(schema) => {
+                let name = text_in(asked, "action") ?? ""
+                rt.schemas.retain { one => one.0 != name }
+                rt.schemas.push((name, schema))
+                rt.answer(.Null)
+            },
+            .Err(no) => rt.denies(no.why),
+        },
+        "check" => {
+            let schema = rt.schema(text_in(asked, "action") ?? "") ?? std.json.Value.Null
+            if (try check_args(schema, part(asked, "args"))) is .Err(no) { rt.denies(no.why) } else { rt.answer(.Null) }
+        },
+        _ => {
+            let (ask, no) = rt.passes_on(op, asked)
+            if no is .Some(no) { rt.denies(no.text()); return .None }
+            return .Some(ask)
+        },
+    }
+    .None
+}
+
+pub fn part(v: std.json.Value, name: str) -> std.json.Value { if v.get_view(name).cloned() is .Some(found) { found } else { .Null } }
+
+priv fn Runtime.hears_key(mut rt: Runtime, said: str) needs { Library } {
+    let .Some(key) = Key.read(said) else { return rt.denies("unknown key ${config.escaped(said)}") }
+    rt.answer(object([("mode", or_null(key.mode)), ("key", text(key.chord_text())), ("text", text(key.text()))]))
+}
+
+priv fn Runtime.denied(rt: Runtime, asked: std.json.Value) -> Option<Denied> needs { Io } {
+    let may = rt.options.may
+    let checked = try {
+        if text_in(asked, "call") is .Some(name) { may.may_perform(name, part(asked, "args"))? }
+        if text_in(asked, "read") is .Some(path) { may.may_read(path)? }
+        if text_in(asked, "write") is .Some(path) { may.may_write(path)? }
+        if text_in(asked, "native") is .Some(what) { may.may_be_native(what)? }
+    }
+    if checked is .Err(no) { .Some(no) } else { .None }
+}
+
+/// What others do, and why it may not ask for that.
+priv fn Runtime.passes_on(rt: Runtime, op: str, asked: std.json.Value) -> (Ask, Option<Denied>) {
+    let (action, args, scope) = (text_in(asked, "action") ?? "", part(asked, "args"), part(asked, "scope"))
+    let ask: Ask = match op {
+        "call" => .Call { server: text_in(asked, "server"), method: text_in(asked, "method") ?? "", args },
+        "perform" => .Perform { action, args, scope },
+        "invoke" => .Invoke { action, args, scope },
+        "prompt" => .Prompt { prompt: part(asked, "prompt"), scope },
+        "listen" => .Listen(if is_true(asked, "all") { .None } else { .Some([one.as_str() ?? "" for one in items_in(asked, "sessions")]) }),
+        "servers" => .Servers,
+        "server" => .Server(text_in(asked, "label") ?? ""),
+        _ => .Log { level: text_in(asked, "level") ?? "info", message: text_in(asked, "message") ?? "" },
+    }
+    let may = rt.options.may
+    let checked = try {
+        match ask {
+            .Call { server, method, args } => { if server is .Some(name) { may.may_connect("rex.server(${config.escaped(name)})")? }; may.may_call(method, args)? },
+            .Perform { action, args, .. } => may.may_perform(action, args)?,
+            .Invoke { action, .. } => may.may_invoke(action)?,
+            .Server(name) => may.may_connect("rex.server(${config.escaped(name)})")?,
+            _ => {},
+        }
+    }
+    (ask, if checked is .Err(no) { .Some(no) } else { .None })
+}
+
+/// Ends what still runs for it, but for what was to go on. Lua that hangs ends with the process.
+pub fn Runtime.close(move rt: Runtime) needs { Io } {
+    let Runtime { vm, procs, .. } = move rt
+    (move procs).drain_with { move p => (move p).leave() }
+    (move vm).close()
+}

@@ -121,7 +121,7 @@ test("a failure of any job on main opens an issue, and a report that fails turns
   expect(needsOf(job(workflow("blood.yml"), "report")).toSorted()).toEqual(others.toSorted());
 });
 
-test("the blood channel is built beside the tests and published after those that judge it", () => {
+test("next is built beside the tests and published after those that judge it", () => {
   const blood = workflow("blood.yml");
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
@@ -138,16 +138,9 @@ test("the blood channel is built beside the tests and published after those that
   expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
   // A Mac builds its own engine, and is what everybody waits for.
   expect(needsOf(job(blood, "cli-mac"))).toEqual(["plan"]);
-  // next.yml publishes the same channel.
-  expect(table(publish["concurrency"])["group"]).toBe("next-blood");
   // They wait in turn, and none cancels another's publish.
-  for (const owner of [publish, workflow("next.yml")]) {
-    expect(table(owner["concurrency"])["queue"]).toBe("max");
-  }
-  // A push waits for no other run before that.
-  expect(table(blood["concurrency"])["group"]).toBe(
-    "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
-  );
+  expect(table(publish["concurrency"])["group"]).toBe("next-next");
+  expect(table(publish["concurrency"])["queue"]).toBe("max");
   // Nothing on main is stopped halfway.
   expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
     "${{ github.ref != 'refs/heads/main' }}",
@@ -318,17 +311,17 @@ test("a published phux never runs in a job that has Apple's keys", () => {
       .map((step) => [name, step["if"]]),
   );
   const condition =
-    "inputs.channel != 'stable' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "(inputs.channel != 'stable' || env.KEYLESS) && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
     "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
   expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
   // Neither the file, a step nor another job says that it has no keys.
-  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(2);
+  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(3);
   const upgrade = job(build, "mac-upgrade");
   expect(table(upgrade["env"])["KEYLESS"]).toBe("true");
   expect(JSON.stringify(upgrade)).not.toContain("secrets");
   // What people get waits for it, by the whole call.
   expect(needsOf(upgrade)).toEqual(["mac"]);
-  expect(upgrade["if"]).toBe("inputs.channel != 'stable' && inputs.sign && !inputs.built");
+  expect(upgrade["if"]).toBe("inputs.sign");
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
@@ -343,30 +336,18 @@ test("only main signs and publishes", () => {
     }
     expect(table(job(blood, id)["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/main' }}");
   }
-  // Everything in next.yml waits for its clock, which a branch does not get past.
+  // The clock does no more than start blood.yml on main, from whichever branch.
   const next = workflow("next.yml");
-  expect(str(job(next, "clock")["if"])).toBe("github.ref == 'refs/heads/main'");
-  for (const id of ["blood", "plan"]) {
-    expect(needsOf(job(next, id))).toEqual(["clock"]);
-    expect(job(next, id)["if"]).toContain("needs.clock.outputs.go == 'true'");
-  }
-  for (const id of ["cli", "publish", "desk", "desk-proof", "publish-desk"]) {
-    expect(needsOf(job(next, id))).toContain("plan");
-  }
+  expect(Object.keys(jobs(next))).toEqual(["clock", "blood"]);
+  expect(next["permissions"]).toEqual({ actions: "read" });
+  expect(steps(job(next, "blood")).map(run)).toEqual(["gh workflow run blood.yml --ref main"]);
   // The switch may go off while the app is built.
-  for (const file of [blood, next]) {
-    expect(job(file, "publish-desk")["if"]).toContain("vars.BLOOD_DESKTOP == 'on'");
-  }
+  expect(job(blood, "publish-desk")["if"]).toContain("vars.BLOOD_DESKTOP == 'on'");
   // Nothing for Linux is signed by Apple, and what tries the app has no secrets.
   expect(job(blood, "cli")["secrets"]).toBeUndefined();
   expect(job(blood, "desk-proof")["secrets"]).toBeUndefined();
   // A release that somebody downloads is always signed.
-  for (const [file, id] of [
-    ["next.yml", "cli"],
-    ["release.yml", "cli-build"],
-  ] as const) {
-    expect(table(job(workflow(file), id)["with"])["sign"]).toBeUndefined();
-  }
+  expect(table(job(workflow("release.yml"), "cli-build")["with"])["sign"]).toBeUndefined();
 });
 
 test("the app's own tests start no phux, so a new setting never waits for a published one", () => {

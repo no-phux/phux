@@ -20,7 +20,7 @@ type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// Where a folder may be shared. A Mac's own temporary folder is in `/private`,
 /// which never is; beside this program is a folder of whoever builds it.
-fn place() -> Tested<TempDir> {
+pub fn place() -> Tested<TempDir> {
     if !cfg!(target_os = "macos") {
         return Ok(tempfile::tempdir()?);
     }

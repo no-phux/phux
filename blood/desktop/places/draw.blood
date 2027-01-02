@@ -5,6 +5,7 @@ priv const WIDE: f32 = 480.0
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let all = rows(s, f, o.what)
+    let at = s.chosen(all)
     // A dialog of ssh asks something, and has more room around it than one with rows.
     if is_sign_in(o.what) {
         desk.base.dialog(f, "Sign in", .Middle, WIDE, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| { if s.signing is .Some(x) { sign_dialog(x, f, mut v) } }) { mut v => v.on_input { move _e => .Pass } }
@@ -15,21 +16,21 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
         if o.what == "phone-code" { phone_code(s, f, mut v) }
         v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * f.row_high(), f.low() * 0.5) } }) { mut v =>
-            desk.base.rows(f, 0, all.len(), .Some(s.at), mut v) { i, mut v => entry(f, all[i], i, mut v) }
+            desk.base.rows(f, 0, all.len(), .Some(at), mut v) { i, mut v => entry(f, all[i], mut v) }
         }
         foot(s, f, mut v)
-        let keys: Vec<(str, str)> = if s.at < all.len() && all[s.at].run is .Some(_) { [(desk.base.sign(f, .Enter), "choose")] } else { [] }
+        let keys: Vec<(str, str)> = if at < all.len() && all[at].run is .Some(_) { [(desk.base.sign(f, .Enter), "choose")] } else { [] }
         desk.base.hint(f, "", keys, mut v)
     }) { mut v => v.on_input { move e => pressed(e) } }
 }
 
-priv fn entry(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+priv fn entry(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let detail = [(r.detail.clone(), if r.warns { f.look.warn } else { f.look.quiet })]
-    let press = Msg.Take { row: .Some(i) }
-    if !r.connecting { desk.base.row(f, i, r.title, detail, move press, mut v); return }
-    v.row_at("connecting", i, ui.Box { w: .Fill, h: .Fixed { pt: f.row_high() }, align: .Center }) { mut v =>
+    let press = Msg.Take { row: .Some(r.name.clone()) }
+    if !r.connecting { desk.base.row(f, r.name, r.title, detail, move press, mut v); return }
+    v.row("connecting ${r.name}", ui.Box { w: .Fill, h: .Fixed { pt: f.row_high() }, align: .Center }) { mut v =>
         desk.base.spinner(f, "progress", 14.0, mut v)
-        desk.base.row(f, i, r.title, detail, move press, mut v)
+        desk.base.row(f, r.name, r.title, detail, move press, mut v)
     }
 }
 
@@ -71,11 +72,12 @@ priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 /// is typed answers it.
 pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(q) = f.sign else { return }
-    desk.base.card(f, .Sign, 0, f.look.warn, signer_words(f, q), mut v) { mut v =>
+    let asked = q.asked()
+    desk.base.card(f, .Sign, asked, f.look.warn, signer_words(f, q), mut v) { mut v =>
         if q.pane is .Some(_) { desk.base.card_row(f, "who", mut v) { mut v => desk.base.button(f, "show", "Show the Pane", .Bare, mut v, .Signer) } }
         desk.base.card_row(f, "answers", mut v) { mut v =>
-            desk.base.button(f, "no", "Do Not Sign", .Calm, mut v, .Sign { yes: false })
-            if q.armed { desk.base.button(f, "yes", "Sign Once", .Calm, mut v, .Sign { yes: true }) } else { desk.base.button_later(f, "yes", "Sign Once", mut v, .Sign { yes: true }) }
+            desk.base.button(f, "no", "Do Not Sign", .Calm, mut v, .Sign { yes: false, asked: asked.clone() })
+            if q.armed { desk.base.button(f, "yes", "Sign Once", .Calm, mut v, .Sign { yes: true, asked: asked.clone() }) } else { desk.base.button_later(f, "yes", "Sign Once", mut v, .Sign { yes: true, asked: asked.clone() }) }
         }
     }
 }

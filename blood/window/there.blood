@@ -1,0 +1,155 @@
+/// What a Mac shows in a tile. It has no private screens: a program that is opened here is on the person's own, and its tile
+/// shows its window.
+namespace window
+
+/// How long a tile waits for its program, and how long the one that starts it does. macOS may start one late.
+priv const WAITS: u64 = 20_000 * tile.MS
+priv const STARTS_LATE_S: i32 = 300
+/// A program that is asked to quit is looked at so often.
+pub const ENDS_EVERY: u64 = 50 * tile.MS
+
+/// The program that was started for a tile, and the one of phux that started it and ends it.
+pub linear struct Started { pid: i32, priv end: std.sys.IoChild }
+
+pub fn Started.close(move s: Started) needs { Io } {
+    let Started { pid, end } = move s
+    if terminal.runs(pid) { terminal.signal(pid, std.sys.SIGKILL) }
+    ends(move end)
+}
+
+/// Asks it to quit. It may ask the person first whether to save.
+pub fn Started.quits(s: Started) needs { Mac, std.sys.Stdio } {
+    if !(std.os.target() is .MacOs) { return }
+    let said = Mac.quits(s.pid)
+    if said <= 0 { std.sys.Stdio.eprintln("it is not asked to quit: $said") }
+}
+
+/// Starts another one of that program. What is a file is opened in it, and all else is for the program.
+priv fn starts_there(argv: [str], cwd: Option<str>, home: str) -> Started needs { Io } fails { Gone } {
+    if argv.is_empty() { fail gone("only Linux has a screen of its own for a terminal") }
+    let (files, rest): (Vec<str>, Vec<str>) = ([], [])
+    for arg in argv[1..] {
+        let path = if arg.starts_with("/") { arg.clone() } else { "${cwd ?? ""}/$arg" }
+        if !arg.starts_with("-") && (std.sys.Fs.exists(path) ?? false) { files.push(path) } else { rest.push(arg.clone()) }
+    }
+    let said = "{\"name\":${q(argv[0])},\"files\":${texts(files)},\"args\":${texts(rest)}}"
+    let own = std.sys.Process.self_path() catch { why => fail gone("phux does not know where its own program is: $why") }
+    let log: std.sys.Stream = .File { path: "$home/${tile.LOG}", append: true }
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: log, own_group: true, reset_sigpipe: true, detached: true }
+    let end = std.sys.spawn_io(std.sys.argv_command([own, "creator", "window", "--starts"]), options) catch { why => fail gone("nothing would start it: $why") }
+    match try started_by(mut end, said) {
+        .Ok(pid) => Started { pid, end: move end },
+        .Err(no) => { lets_go(move end); fail no },
+    }
+}
+
+/// It goes on alone: what macOS starts after this it ends at once.
+priv fn lets_go(move end: std.sys.IoChild) needs { Io } {
+    match move (move end).detach() { .Ok(_) => {}, .Err(no) => { let std.sys.IoDetachError { child, .. } = move no; (move child).abort() } }
+}
+
+/// The pid that it says, or why there is none.
+priv fn started_by(mut end: std.sys.IoChild, said: str) -> i32 needs { Io } fails { Gone } {
+    end.write_all(std.bytes.of_str("$said\n")) catch { why => fail gone("nothing would start it: $why") }
+    let (heard, by) = (std.bytes.Bytes.new(), std.sys.Clock.now() + WAITS)
+    while !is_line(heard.view_of()) {
+        let now = std.sys.Clock.now()
+        if now >= by || heard.len() > tile.LARGEST { fail gone("it did not start in time") }
+        if (end.read_stdout_within(mut heard, by - now) catch { _ => fail gone("it did not start in time") }) == 0 { fail gone("what starts it ended") }
+    }
+    pid_in(std.text.from_utf8_lossy(heard.view_of()).trim())?
+}
+
+priv fn is_line(said: [u8]) -> bool { !said.is_empty() && said[said.len() - 1] == '\n' }
+
+/// What is no number is why there is none.
+priv fn pid_in(line: str) -> i32 fails { Gone } {
+    let pid = std.num.parse_u64(line) ?? { fail gone(line) }
+    if pid < 2 || pid > 0x7fff_ffff { fail gone("it has no number") }
+    pid.to_i32()
+}
+
+/// Starts one program of this Mac, says its pid, and ends it once whoever asked is gone, however that went: then their end of
+/// the pipe closes. That may be before macOS started it. It is a process of its own, as all else is ended with the tile.
+pub fn starts_one() needs { Io } {
+    terminal.ignores(std.os.SIGPIPE)
+    let pid = started_here() catch { no => { says_line(no.why.replace("\n", " ")); return } }
+    says_line("$pid")
+    let _ = hears_line(0)
+    if terminal.runs(pid) { terminal.signal(pid, std.sys.SIGKILL) }
+}
+
+priv fn started_here() -> i32 needs { Io } fails { Gone } {
+    let said = hears_line(2 * tile.LARGEST)
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
+    if !loads() { fail gone("this macOS lacks what phux needs") }
+    let pid = Mac.starts(said, STARTS_LATE_S)
+    if done(pid)? { pid.to_i32() } else { fail gone("macOS does not say what it started") }
+}
+
+priv fn says_line(text: str) needs { Io } { let _ = std.os.Libc.write(1, std.bytes.of_str("$text\n")) ?? 0 }
+
+/// What comes in until the line or the input ends, and at most so much. With 0 nothing is kept, and it is until the input ends.
+priv fn hears_line(most: u64) -> Vec<u8> needs { Io } {
+    let (all, room): (Vec<u8>, Vec<u8>) = ([], Vec.filled(65536, 0))
+    loop {
+        let n = match try std.os.Libc.read(0, mut room) { .Ok(n) => n, .Err(e) => if e.code == std.os.EINTR { continue } else { 0 } }
+        if n <= 0 { return all }
+        if most == 0 { continue }
+        all.append_cloned(room[..n.to_u64()].to_vec())
+        if all.len() >= most || is_line(all) { return all }
+    }
+}
+
+priv fn texts(all: [str]) -> str { "[${std.text.join([q(one) for one in all], ",")}]" }
+
+/// The front window of the program that is called so, or the front one of those with `title` in theirs.
+priv fn window_of(all: [Open], program: str, title: str) -> Open fails { Gone } {
+    let (name, part) = (program.lower(), title.lower())
+    let its = [one.clone() for one in all if one.program.lower() == name]
+    if its.is_empty() { fail gone("no window of $program is on the screen of that Mac now. If it is open, it may be minimized, hidden or on another space, as it is while something else is full screen. Bring it into view and try again") }
+    for one in its { if one.title.lower().contains(part) { return one.clone() } }
+    fail gone("no window of $program has that in its title")
+}
+
+/// Joins what was asked for. Nobody is asked for a permission that would not help, and nothing is started that could not be
+/// shown.
+pub fn joins_mac(home: str, told: Told, a: Around) -> Holder needs { Io } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
+    let given = wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(told.options) }
+    if told.flavor != APP {
+        let one = if told.flavor == WINDOW { its_window(given)? } else { its_screen(given)? }
+        return Holder { v: one.view(told.size, a) }
+    }
+    let o = Options.read(given) catch { no => fail gone(no.why) }
+    if !o.argv.is_empty() { may_see()? }
+    let one = starts_there(o.argv, if o.cwd is .Some(at) { .Some(at.clone()) } else { told.directory.clone() }, home)?
+    let name = last_of(o.argv[0].split("/"))
+    if name.ends_with(".app") { name = name[..name.len() - 4].clone() }
+    let v = Found { target: .Program(one.pid), name }.view(told.size, a)
+    let started: Vec<Started> = []
+    started.push(move one)
+    Holder { v: move v, started: move started }
+}
+
+priv struct Found { target: Target, name: str, held: i64 = 0 }
+
+priv fn Found.view(f: Found, size: Size, a: Around) -> View { View { screen: of_mac(f.target, f.held, a), size, is_theirs: true, title: f.name.clone() } }
+
+priv fn its_window(given: wire.Opaque) -> Found needs { Io } fails { Gone } {
+    let v = tile.fields(given, ["program", "title"]) catch { no => fail gone(no.why) }
+    may_see()?
+    let one = window_of(open(), tile.word(v, "program") ?? "", tile.word(v, "title") ?? "")?
+    // Everyone in the session reads the name, so it is not the title of the window.
+    Found { target: .Window(one.id, one.pid), name: one.program.clone(), held: one.held() }
+}
+
+priv fn its_screen(given: wire.Opaque) -> Found needs { Io } fails { Gone } {
+    let v = tile.fields(given, ["of"]) catch { no => fail gone(no.why) }
+    may_see()?
+    let number = std.num.parse_u64(tile.word(v, "of") ?? "1") ?? 0
+    if number == 0 || number > 32 { fail gone("screens of a Mac are 1, 2 and so on") }
+    let target: Target = .Display(number.to_u32() - 1)
+    if target.place()? is .None { fail gone("there is no such screen, or it is asleep") }
+    Found { target, name: "Screen" }
+}

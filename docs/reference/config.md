@@ -344,8 +344,9 @@ keep-awake = "off"
 # (a server systemd, launchd or ssh started has little of it); `--env` on
 # one spawn still wins. On Linux, panes also get what /etc/environment
 # sets and the server lacks, as an ssh login does; on macOS, the per-user
-# TMPDIR when the server has none. Values are never logged. Read when the
-# server starts.
+# TMPDIR when the server has none. So where /etc/environment names another
+# XDG_CONFIG_HOME, phux in a pane reads other settings than the server.
+# Values are never logged. Read when the server starts.
 #
 # [defaults.env]
 # GH_HOST = "github.example.com"
@@ -641,6 +642,7 @@ agent-tools = false
 browser = true
 continuum = false
 host-stats = false
+teleport = false
 usage = false
 
 # What a plugin wants to know from you, in a table named by the plugin's id.

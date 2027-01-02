@@ -1,0 +1,22 @@
+/// Programs with windows, each on a screen of its own, and the screen of whoever sits at this computer.
+Package {
+    name: "window"
+    version: "0.1.0"
+    caps: [.Env, .Fs]
+    deps: [
+        Dep { name: "wire", caps: [] }
+        Dep { name: "engine", caps: [.Env] }
+        Dep { name: "terminal", caps: [.Env, .Fs], allow_ffi: true }
+        Dep { name: "tile", caps: [.Env, .Fs], allow_ffi: true }
+        Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/image" }, caps: [] }
+    ]
+    ffi: Ffi {
+        symbols: ["phux_window_*"]
+        macos: Link {
+            // Apple's frameworks are loaded by the program that shows a tile, and by no other.
+            c_sources: ["mac/apple_mac.m", "mac/window_mac.m", "mac/hands_mac.m", "mac/film_mac.m", "mac/tree_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            libs: ["objc"]
+        }
+    }
+}

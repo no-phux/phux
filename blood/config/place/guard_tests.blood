@@ -1,0 +1,26 @@
+namespace place.guard
+
+test "no variable makes a try of the place where somebody works" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/srv/ann")
+        std.sys.Env.Test.set("TMPDIR", "/srv")
+        assert kept_from("/srv/ann/.local/state/phux") is .Some(_)
+        assert kept_from("/srv/ann/.local/state/phux-dev") is .None
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/srv/state")
+        assert kept_from("/srv/state/phux") is .Some(_)
+        // The temporary files of a system are a try, but for the socket of somebody who works.
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/tmp/a/state")
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/tmp/a/run")
+        assert kept_from("/tmp/a/state/phux", "/tmp/a/run/phux/phux2.sock") is .None
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/srv/run")
+        assert kept_from("/tmp/a/state/phux", "/srv/run/phux/phux2.sock") == Option.Some("/srv/run/phux/phux2.sock")
+        assert kept_from("/tmp/a/state/phux", "/srv/run/phux-dev/phux2.sock") is .None
+    }
+}
+
+test "the system says where a person's folder is" {
+    assert home_in("ann:x:1000:100:Ann:/home/ann:/bin/sh") == Option.Some("/home/ann")
+    // What `id -P` of a Mac says has three more.
+    assert home_in("ann:********:501:20::0:0:Ann B.:/Volumes/homes/ann:/bin/zsh\n") == Option.Some("/Volumes/homes/ann")
+    assert home_in("") is .None && home_in("ann:x:1:1::nowhere:/bin/sh") is .None
+}

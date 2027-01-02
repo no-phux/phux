@@ -1,0 +1,48 @@
+/// The number of a block, with the computer that it is on.
+namespace phux.address
+
+/// Where a block is, seen from who reads the answer.
+@derive(Eq, Show)
+pub enum Home {
+    /// On the computer that this command was typed on.
+    Here,
+    /// On the one of this name.
+    On(str),
+}
+
+/// `@3`, or `box/@3`. Numbers are counted on each computer anew, so a bare one that came from elsewhere means another
+/// block here. `text` and `parts` have the computer too, and `local` has nothing for a block that is not here. `wire.Alias`
+/// is what the server says, and nothing prints one.
+@derive(Eq, Show)
+pub struct Address { priv number: u32, priv home: Home }
+
+pub fn Address.of(alias: wire.Alias, home: Home) -> Address { Address { number: alias.n, home: home.clone() } }
+
+pub fn Address.text(a: Address) -> str {
+    match a.home { .Here => "@${a.number}", .On(computer) => "${computer}/@${a.number}" }
+}
+
+/// Its number, for a record that has no room for a computer. Nothing for a block of another one.
+pub fn Address.local(a: Address) -> Option<u32> { if a.home is .Here { .Some(a.number) } else { .None } }
+
+/// Both parts, for a record that has a field for each.
+pub fn Address.parts(a: Address) -> (Option<str>, u32) { (if a.home is .On(computer) { .Some(computer.clone()) } else { .None }, a.number) }
+
+/// Each `@3` in `words` as it is named from here, when they came from `computer`. What names the computer after it stays.
+pub fn named_here(words: str, computer: str) -> str {
+    if words.contains(" on '${computer}'") { return words.clone() }
+    let all = std.bytes.of_str(words)
+    let (out, from): (str, u64) = ("", 0)
+    for i in 0..all.len() {
+        let is_number = all[i] == '@' && i + 1 < all.len() && is_digit(all[i + 1])
+        if !is_number || i > 0 && is_in_word(all[i - 1]) { continue }
+        out = "${out}${words[from..i]}${computer}/"
+        from = i
+    }
+    "${out}${words[from..]}"
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// `box/@3` has its computer, and `me@10.0.0.1` is no block.
+priv fn is_in_word(b: u8) -> bool { is_digit(b) || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= 0x80 || b == '/' || b == '.' || b == '_' || b == '-' }

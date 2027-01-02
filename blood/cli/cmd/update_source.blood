@@ -1,0 +1,160 @@
+/// Where this phux came from, by where its program lies once all links are followed. An update overwrites only what it
+/// knows for a release that phux itself put there, and refuses everything else.
+namespace phux.update
+
+@derive(Copy, Eq, Show)
+pub enum Source {
+    /// The archive of a release, unpacked by the installer or by hand. Only here an update writes.
+    Direct,
+    Homebrew, Mise, Nix, Pacman, Apt, Dnf,
+    /// A checkout that somebody builds.
+    Checkout,
+    Unknown,
+}
+
+/// As scripts know it.
+pub fn Source.name(s: Source) -> str {
+    match s {
+        .Direct => "direct-release", .Homebrew => "homebrew", .Mise => "mise", .Nix => "nix",
+        .Pacman => "pacman", .Apt => "apt", .Dnf => "dnf", .Checkout | .Unknown => "unknown",
+    }
+}
+
+@derive(Eq, Show)
+pub struct Install { pub source: Source, pub program: str, pub nixos: bool = false }
+
+pub fn Install.is_ours(i: Install) -> bool { i.source is .Direct }
+
+/// Where its programs are.
+pub fn Install.bin(i: Install) -> str { place.folder(i.program) }
+
+/// The command that updates it, where that is not `phux update`.
+pub fn Install.native(i: Install) -> Option<str> {
+    match i.source {
+        .Direct | .Checkout | .Unknown => .None,
+        .Homebrew => .Some("brew upgrade no-phux/tap/phux"),
+        .Pacman => .Some("sudo pacman -Syu"),
+        .Apt => .Some("sudo apt update && sudo apt install --only-upgrade phux"),
+        .Dnf => .Some("sudo dnf upgrade phux"),
+        .Mise => .Some(if i.program.contains("/installs/github-no-phux-phux/") { "mise upgrade github:no-phux/phux" } else { "mise upgrade phux" }),
+        .Nix => .Some(if i.nixos {
+            "update the flake input that provides phux, then rebuild:\n  nix flake update phux\n  sudo nixos-rebuild switch"
+        } else { "nix profile upgrade phux\n(home-manager installs: update the input, then `home-manager switch`)" }),
+    }
+}
+
+/// What the answer is made from. Folders that are not known are empty.
+pub struct Probe {
+    pub program: str,
+    pub home: str = "",
+    /// From `CARGO_HOME`, `PHUX_INSTALL_DIR`, `NIX_STORE`, `HOMEBREW_PREFIX`, and `MISE_DATA_DIR` or `XDG_DATA_HOME`.
+    pub cargo: str = "",
+    pub chosen: str = "",
+    pub store: str = "",
+    pub brew: str = "",
+    pub mise: str = "",
+    pub nixos: bool = false,
+    pub pacman: bool = false,
+    /// Whether dpkg or rpm says that the program is of a package.
+    pub system: Option<Source> = .None,
+}
+
+/// With links followed, since a program reached by a link is another file than the link.
+pub fn probed() -> Probe needs { phux.Io } fails { phux.Refusal } {
+    let raw = try { phux.place.program()? } catch { e => fail phux.refused("internal_error", "could not resolve this binary's own path: ${said(e)}", "phux update needs to know which file it would replace", 1) }
+    let program = real(raw)
+    let data = if set("XDG_DATA_HOME").is_empty() { "" } else { "${set("XDG_DATA_HOME")}/mise" }
+    Probe {
+        home: real(set("HOME")), chosen: real(set("PHUX_INSTALL_DIR")), cargo: set("CARGO_HOME"), store: set("NIX_STORE"), brew: set("HOMEBREW_PREFIX"),
+        mise: std.sys.Env.var_non_empty("MISE_DATA_DIR") ?? data,
+        nixos: there("/etc/NIXOS"), pacman: there("/var/lib/pacman/local"),
+        system: if place.folder(program) == "/usr/bin" { packaged(program) } else { .None },
+        program,
+    }
+}
+
+priv fn set(name: str) -> str needs { std.sys.Env } { std.sys.Env.var_non_empty(name) ?? "" }
+
+/// Without the links on the way to it, where it is there.
+pub fn real(path: str) -> str needs { std.sys.Fs } {
+    if path.is_empty() { return "" }
+    std.sys.Fs.resolve(path) ?? path.clone()
+}
+
+/// Whether anything is at `path`, if only a link that leads nowhere.
+pub fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// Nothing but a package puts phux in `/usr/bin`.
+priv fn packaged(program: str) -> Option<Source> needs { phux.Io } {
+    for (tool, flag, source) in [("dpkg-query", "-S", Source.Apt), ("rpm", "-qf", Source.Dnf)] {
+        let ran = try std.sys.Process.run_status(reading([tool.clone(), flag.clone(), program.clone()]))
+        if ran is .Ok(out) && out.status is .Code { code: 0 } { return .Some(source) }
+    }
+    .None
+}
+
+pub fn detect(p: Probe) -> Install { Install { source: source_of(p), program: p.program.clone(), nixos: p.nixos } }
+
+/// The most certain sign first: a store may lie under a folder that says something else.
+priv fn source_of(p: Probe) -> Source {
+    let (program, bin) = (p.program.clone(), place.folder(p.program))
+    if is_under(program, if p.store.is_empty() { "/nix/store" } else { p.store.clone() }) { return .Nix }
+    if "${bin}/".contains("/Cellar/") || is_under(program, p.brew) || is_under(program, "/home/linuxbrew/.linuxbrew") { return .Homebrew }
+    if is_mise(p) { return .Mise }
+    for dir in direct(p) { if is_same(bin, dir) { return .Direct } }
+    if p.pacman && bin == "/usr/bin" { return .Pacman }
+    if p.system is .Some(s) { return s }
+    let leaf = place.leaf(bin)
+    if (leaf == "debug" || leaf == "release") && "${bin}/".contains("/target/") { .Checkout } else { .Unknown }
+}
+
+/// Where a release is unpacked.
+priv fn direct(p: Probe) -> Vec<str> {
+    let all: Vec<str> = []
+    if !p.chosen.is_empty() { all.push(p.chosen.clone()) }
+    if !p.home.is_empty() { all.append_cloned(["${p.home}/.local/bin", "${p.home}/bin"]) }
+    // Cargo builds only the phux before this one. In its place the installer put this.
+    let cargo = if p.cargo.is_empty() && !p.home.is_empty() { "${p.home}/.cargo" } else { trimmed(p.cargo) }
+    if !cargo.is_empty() { all.push("${cargo}/bin") }
+    all.append_cloned(["/usr/local/bin", "/opt/phux/bin"])
+    all
+}
+
+/// `…/installs/TOOL/VERSION/phux` where mise keeps its things, or in a folder `mise` anywhere.
+priv fn is_mise(p: Probe) -> bool {
+    let data = if p.mise.is_empty() && !p.home.is_empty() { "${p.home}/.local/share/mise" } else { trimmed(p.mise) }
+    let installs = "${data}/installs/"
+    let rest = if !data.is_empty() && p.program.starts_with(installs) { p.program[installs.len()..].clone() } else { "" }
+    if rest.split("/").len() == 3 { return true }
+    let parts = p.program.split("/")
+    for i in 0..parts.len() { if i + 4 < parts.len() && parts[i] == "mise" && parts[i + 1] == "installs" { return true } }
+    false
+}
+
+priv fn trimmed(dir: str) -> str {
+    let out = dir.clone()
+    while out.len() > 1 && out.ends_with("/") { out = out[..out.len() - 1].clone() }
+    out
+}
+
+priv fn is_same(a: str, b: str) -> bool { trimmed(a) == trimmed(b) }
+
+/// Whether `path` is `dir` or below it. Nothing is below a folder that is not known.
+pub fn is_under(path: str, dir: str) -> bool {
+    let d = trimmed(dir)
+    !d.is_empty() && (path == d || path.starts_with(if d == "/" { "/" } else { "${d}/" }))
+}
+
+/// Why an update leaves it alone, if it does.
+pub fn left_to_others(i: Install) -> Option<phux.Refusal> {
+    let (code, message) = match i.source {
+        .Direct => return .None,
+        .Nix => ("update_immutable_store", "${i.program} is a read-only Nix store path; phux will not modify it"),
+        .Checkout | .Unknown => ("update_source_unsupported", "${i.program} is not a recognized phux install location, so phux will not overwrite it"),
+        _ => ("update_package_managed", "${i.program} is managed by ${i.source.name()}; phux will not modify files another package manager owns"),
+    }
+    let way = if i.native() is .Some(command) { command } else {
+        "phux updates installs under $$PHUX_INSTALL_DIR, ~/.local/bin, ~/bin, /usr/local/bin, or /opt/phux/bin.\n${if i.source is .Checkout { "This looks like a build directory; rebuild the checkout instead (`just install-dev`)." } else { "Reinstall into one of those with the curl installer in docs/install.md, or set PHUX_INSTALL_DIR to this directory." }}"
+    }
+    .Some(phux.Refusal { code, message, remedy: way, exit: 2 })
+}

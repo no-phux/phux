@@ -43,6 +43,7 @@ pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move link:
     core.opens = old.opens
     core.state_dir = old.state_dir.clone()
     core.client.plugins = std.mem.take(mut old.client.plugins)
+    core.client.keepers = std.mem.take(mut old.client.keepers)
     core.look_everywhere()
     core.marks = std.mem.take(mut old.marks)
     // Said of the start, or of the server that was left, and not read yet.

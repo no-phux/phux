@@ -18,6 +18,8 @@ pub struct PluginRight { pub right: str, pub words: str, pub given: bool }
 /// What an action asks the person: one or `several` of `rows`, or a line of text that begins with `text`.
 @derive(Eq)
 pub struct PluginAsk {
+    /// Who asks, and which of their questions it is, as far as they say that.
+    pub of: str = "",
     pub title: str,
     pub rows: Vec<PluginRow> = [],
     pub text: Option<str> = .None,
@@ -31,12 +33,19 @@ pub struct PluginAsk {
 }
 
 @derive(Eq)
-pub struct PluginRow { pub id: str, pub label: str, pub detail: str, pub ticked: bool = false }
+pub struct PluginRow {
+    /// What it is and does, and no other row. The area fills it in.
+    pub name: str = "",
+    pub id: str,
+    pub label: str,
+    pub detail: str,
+    pub ticked: bool = false,
+}
 
 @derive(Eq)
 pub enum PluginCard {
-    /// It wants to do these things for the first time.
-    May { name: str, wants: Vec<str> },
+    /// It wants to do these things for the first time. `of` is the plugin and its action.
+    May { of: str, name: str, wants: Vec<str> },
     /// Something failed: how, the end of what it printed, and what the button for once more says, if there is one.
     Failed { name: str, how: str, said: Vec<str>, again: str },
 }

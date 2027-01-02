@@ -1,0 +1,215 @@
+/// `phux launch`.
+namespace phux.launch
+
+/// Start an agent integration in a new pane
+///
+/// Resolves INTEGRATION (a `phux launch --list` id) to the `[launch]` command of an enabled plugin's integration
+/// template and creates a pane running it, with its agent name and kind set. Extra agent arguments follow `--`:
+/// `phux launch codex -- --model o3`.
+@derive(phux.Verb)
+@phux.Verb(name: "launch", heading: "Agents", order: 61, tool: "acts", examples: "phux launch --list\nphux launch codex -- --model o3\nphux launch --target @7 --split vertical codex",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Launch a configured agent integration, optionally creating it beside a split leaf in the shared arrangement.")
+pub struct Launch {
+    /// Integration id to launch (from `phux launch --list`).
+    @phux.Verb(value: "INTEGRATION", tool: "integration")
+    pub integration: Option<str>,
+    /// List launchable integrations from enabled plugins and exit.
+    @phux.Verb(flag: "--list", tool: "list")
+    pub list: bool,
+    /// Resolve and print the launch argv (and cwd) without spawning a pane.
+    @phux.Verb(flag: "--print", also: "dry-run")
+    pub print: bool,
+    /// Use the integration's declared ACP agent, never terminal input.
+    @phux.Verb(flag: "--acp")
+    pub acp: bool,
+    /// Open a new tab in this existing local session.
+    @phux.Verb(flag: "--session", names: true, value: "SESSION", conflicts: "--target")
+    pub session: Option<str>,
+    /// Call the new tab NAME.
+    @phux.Verb(flag: "--name", value: "NAME", conflicts: "--list, --print, --acp, --target")
+    pub name: Option<str>,
+    /// Keep the pane with its last screen after the agent exits, until somebody removes it.
+    @phux.Verb(flag: "--retain", conflicts: "--list, --print, --acp")
+    pub retain: bool,
+    /// Make the launch safe to retry: a repeat with the same key (32 hex digits) and the same request answers the first
+    /// pane instead of starting another agent.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--list, --print, --acp")
+    pub idempotency_key: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Either<Launched, Listed>>,
+    /// Existing local pane beside which to place the launched pane.
+    @phux.Verb(flag: "--target", value: "TARGET", conflicts: "--list, --print, --acp", complete: "targets", tool: "target")
+    pub target: Option<str>,
+    /// Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side (requires `--target`).
+    @phux.Verb(flag: "--split", default: "horizontal", needs: "--target", tool: "split", schema: r#"{"enum":["horizontal","vertical"]}"#,
+        says: "Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side (requires `target`).")
+    pub split: phux.layout.Split,
+    /// Fraction of the split retained by TARGET (requires `--target`).
+    @phux.Verb(flag: "--ratio", default: "0.5", needs: "--target", tool: "ratio", schema: r#"{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}"#,
+        says: "Fraction of the split retained by TARGET (requires `target`).")
+    pub ratio: phux.layout.Ratio,
+    /// Working directory for a `working_directory = "workspace"` template. Defaults to the current directory.
+    @phux.Verb(flag: "-c, --cwd", value: "DIR", tool: "cwd")
+    pub cwd: Option<str>,
+    /// Extra arguments appended to the agent command, after `--`.
+    @phux.Verb(dashed: true, tool: "extra")
+    pub extra: Vec<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Launched { pub schema_version: u32 = 1, pub terminal_id: u32, pub integration: str, pub plugin: str, pub argv: Vec<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listed { pub schema_version: u32 = 1, pub integrations: Vec<Offer> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Offer {
+    pub integration: str,
+    pub plugin: str,
+    pub display_name: Option<str>,
+    /// The sort of program, such as `terminal-agent`.
+    pub kind: Option<str>,
+    /// What `phux agent start --kind` finds it by.
+    pub agent_kind: Option<str>,
+    pub native: bool,
+    pub native_available: bool,
+    pub native_detail: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Printed {
+    pub schema_version: u32 = 1,
+    pub integration: str,
+    pub plugin: str,
+    pub cwd: str,
+    pub working_directory: str,
+    pub argv: Vec<str>,
+    pub native: Option<Native>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Native { pub backend: str, pub provider: str }
+
+/// The launch templates come with a layer of settings that a fresh install does not use.
+priv const GET: str = "Launch templates for Claude Code, Codex, OpenCode, pi and other agents ship with phux: run `phux config distro use starter` to turn them on. Any agent also runs in a plain pane: `phux new -- opencode`. Per-agent setup: https://docs.phux.sh/agents#agent-setup"
+
+pub fn run(c: Launch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if (if c.target is .Some(_) { c.target.clone() } else { c.session.clone() }) is .Some(typed) { phux.far.stays(mut out, typed, phux.agent.STARTS_HERE)? }
+    let mode: plugin.LaunchMode = if c.acp { .Acp } else { .Terminal }
+    if c.list {
+        let offers = plugin.launchable(try { all()? } catch { why => fail refusal(why) }, mode)
+        list(offers, mut out)
+        return 0
+    }
+    let operation = phux.link.keyed(c.idempotency_key)?
+    let integration = c.integration.clone() ?? { fail phux.refused("usage_error", "launch requires an INTEGRATION name (or --list)", "`phux launch --list` names the integrations enabled plugins provide", 2) }
+    let here = c.cwd.clone() ?? (std.sys.cwd() ?? { fail phux.refused("io", "launch could not read the current directory", "pass `-c DIR`, or run from a directory that still exists", 1) })
+    let found = try { plugin.launch_of(all()?, plugin.LaunchAsk { integration, extra: c.extra.clone(), cwd: here, mode })? } catch { why => fail refusal(why) }
+    if c.acp {
+        if c.print { print(found, found.argv, mut out); return 0 }
+        fail phux.only_in_one("`--acp`", "leave it out: the agent gets a terminal")
+    }
+    let talk = talk_for(found, operation) catch { why => fail phux.failed("could not prepare agent session: ${why.message}") }
+    let argv = if talk is .Some(t) { t.argv.clone() } else { found.argv.clone() }
+    if c.print { print(found, argv, mut out); return 0 }
+
+    let l = phux.link.here(mut out, false)?
+    let at = try where_to(mut l, c)
+    let env: Vec<phux.Assignment> = if talk is .Some(t) { [t.variable.clone()] } else { [] }
+    let record: Option<str> = if talk is .Some(t) { .Some(t.record.clone()) } else { .None }
+    let o = phux.link.terminal(argv, .Some(found.cwd.clone()), env, record)?
+    if c.retain { o.block.on_end = .Keep }
+    let made = l.put(o, operation, at)?
+    let id = made.number()?
+    if out.json { out.answer(Launched { terminal_id: id, integration: found.integration.clone(), plugin: found.plugin.clone(), argv }); return 0 }
+    let name = made.at()
+    out.created(name, "Launched ${found.integration} in pane ${name}. Next: `phux agent show ${name}`.")
+    0
+}
+
+/// Beside a block, or in a new tab.
+priv fn where_to(mut l: phux.link.Link, c: Launch) -> wire.PlaceAt needs { phux.Io } fails { phux.Refusal } {
+    if c.target is .Some(target) { return phux.layout.beside(l.block(target)?.block.block, c.split, c.ratio)? }
+    .NewTab(wire.PlaceAtNewTab { session: l.for_a_new_one(c.session)?, name: c.name.clone() })
+}
+
+/// The block of an agent for somebody who makes it together with others.
+pub fn opening(integration: str, cwd: str, env: Vec<phux.Assignment>) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
+    let found = try { plugin.launch_of(all()?, plugin.LaunchAsk { integration: integration.clone(), extra: [], cwd: cwd.clone() })? } catch { why => fail refusal(why) }
+    let talk = talk_for(found) catch { why => fail phux.failed("could not prepare agent session: ${why.message}") }
+    let own = env.clone()
+    let .Some(t) = talk else { return phux.link.terminal(found.argv, .Some(cwd.clone()), own)? }
+    own.push(t.variable.clone())
+    phux.link.terminal(t.argv, .Some(cwd.clone()), own, .Some(t.record.clone()))?
+}
+
+/// The agents that can be started here, as the config says.
+pub fn all() -> Vec<plugin.Found> needs { phux.Io } fails { plugin.NoLaunch } {
+    let known = phux.plugins.known() catch { why => fail .Config(why.text()) }
+    plugin.integrations(known.all)?
+}
+
+priv fn refusal(why: plugin.NoLaunch) -> phux.Refusal {
+    match why {
+        .NotFound { name, available } => if available.is_empty() {
+            phux.refused("unknown_integration", "no launchable integration named ${phux.quoted(name)}: no agent integrations are enabled", GET, 1)
+        } else {
+            phux.refused("unknown_integration", "no launchable integration named ${phux.quoted(name)}; available: ${std.text.join(available, ", ")}", "`phux launch --list` names what is launchable; `phux plugin list` shows what is enabled", 1)
+        },
+        .NoCommand(name) => phux.refused("registry", "no enabled plugin has a terminal launch template for ${phux.quoted(name)}", GET, 1),
+        .Config(said) => phux.refused("invalid_config", "launch failed: ${said}", "run `phux config check` to see what is wrong with the config", 1),
+        .Other(said) => phux.refused("registry", "launch failed: ${said}", "run `phux plugin validate` on the plugin that provides this integration", 1),
+    }
+}
+
+priv fn missing(o: plugin.Launchable) -> Option<str> {
+    if o.speaks && !o.missing.is_empty() { .Some("Missing executing-host executable(s): ${std.text.join(o.missing, ", ")}") } else { .None }
+}
+
+priv fn list(offers: Vec<plugin.Launchable>, mut out: phux.Out) needs { phux.Io } {
+    if out.json {
+        out.answer(Listed { integrations: [Offer {
+            integration: o.integration.clone(), plugin: o.plugin.clone(), display_name: o.display_name.clone(), kind: o.kind.clone(), agent_kind: o.agent_kind.clone(),
+            native: o.speaks, native_available: o.speaks && o.missing.is_empty(), native_detail: missing(o),
+        } for o in offers] })
+        return
+    }
+    if offers.is_empty() { out.line("No agent integrations available. ${GET}"); return }
+    let t = phux.Table.of(["INTEGRATION", "NAME", "PLUGIN"])
+    for o in offers { t.row([o.integration.clone(), o.display_name.clone() ?? o.integration.clone(), o.plugin.clone()]) }
+    out.table(t)
+}
+
+priv fn print(l: plugin.Launch, argv: Vec<str>, mut out: phux.Out) needs { phux.Io } {
+    if out.json {
+        out.answer(Printed {
+            integration: l.integration.clone(), plugin: l.plugin.clone(), cwd: l.cwd.clone(), argv: argv.clone(),
+            working_directory: if l.runs_in is .PluginRoot { "plugin-root" } else { "workspace" },
+            native: if l.provider is .Some(p) { .Some(Native { backend: "acp", provider: p.clone() }) } else { .None },
+        })
+        return
+    }
+    out.line("${l.integration} (${l.plugin})")
+    out.line("  cwd: ${l.cwd}")
+    out.line("  argv: ${std.text.join(argv, " ")}")
+}
+
+/// Why no agent of a kind can be started.
+pub enum NoKind { Ambiguous(Vec<str>), Unresolved { integration: str, why: plugin.NoLaunch } }
+
+pub fn NoKind.text(n: NoKind, kind: str) -> str {
+    match n {
+        .Ambiguous(some) => "kind ${config.escaped(kind)} is claimed by more than one enabled integration: ${std.text.join(some, ", ")}",
+        .Unresolved { integration, why } => "could not resolve integration ${config.escaped(integration)}: ${why.text()}",
+    }
+}
+
+/// What starts an agent of the kind that `ask.integration` is: the integration that was named, else the only one that
+/// says so, else the one that is called like the kind.
+pub fn of_kind(all: Vec<plugin.Found>, named: Option<str>, ask: plugin.LaunchAsk) -> plugin.Launch needs { phux.Io } fails { NoKind } {
+    let claims: Vec<str> = if named is .Some(own) { [own.clone()] } else { plugin.of_kind(plugin.launchable(all, .Terminal), ask.integration) }
+    if claims.len() > 1 { fail .Ambiguous(claims) }
+    let integration = if claims.is_empty() { ask.integration.clone() } else { claims[0].clone() }
+    plugin.launch_of(all, plugin.LaunchAsk { integration: integration.clone(), extra: ask.extra.clone(), cwd: ask.cwd.clone() }) catch { why => fail .Unresolved { integration, why } }
+}

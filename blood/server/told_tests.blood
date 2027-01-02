@@ -1,0 +1,108 @@
+/// What somebody with a grant hears of what is hidden from them, and what they may decide for others.
+namespace phuxd
+
+/// The creators, each with how many blocks it has and its flavors, and who has a flavor.
+priv fn Bench.hears_of_makers(mut b: Bench, client: u32) -> str fails { wire.Fault } {
+    let (_, one) = b.next()
+    b.asks(client, .CreatorsRead(client.CreatorsRead { request_id: one }))
+    let (_, other) = b.next()
+    b.asks(client, .FlavorsRead(client.FlavorsRead { request_id: other }))
+    let heard = b.heard(client)?
+    "${std.text.join(heard.creators, ", ")}; ${std.text.join(heard.flavors, ", ")}"
+}
+
+test "who makes blocks is told to who sees or opens one, and how many only of those" {
+    let b = new_bench()?
+    b.h.starts.offers = []
+    let other = declaration()?
+    other.name = wire.CreatorName.new("acme.screen")?
+    other.flavors = [wire.Flavor { opens: true, ..other.flavors[0].clone() }]
+    other.flavors[0].open_need.class = .Some(.Known(.Display))
+    b.h.is_up(Maker { id: 2, name: other.name.clone(), declaration: other.clone(), generation: .Some(wire.CreatorGeneration { n: 1 }), line: [0; 32] })
+    let (block, _) = (b.block(b.ours)?, b.block(b.theirs)?)
+    let owner = b.owner()
+    let all = b.hears_of_makers(owner)?
+    assert all.contains("phux.terminal 2") && all.contains("acme.screen 0")
+    let (link, opens) = (state.Clause { on: .Block(block), verbs: [.Observe] }, state.Clause { on: .Session(b.ours), verbs: [.Create] })
+    for (clause, creators, flavors) in [(link, "phux.terminal 1", 1u64), (opens, "phux.terminal 0", 2), (everywhere([.Signal]), "", 0)] {
+        let guest = b.guest([clause.clone()])
+        let heard = b.hears_of_makers(guest)?
+        let parts = heard.split("; ")
+        std.test.assert_eq(heard, parts[0].clone(), creators)
+        assert !parts[1].contains("acme") && (flavors == 0) == parts[1].is_empty() && (flavors != 1 || !parts[1].contains(","))
+    }
+    // Who may open only there sees who makes that, and no block of theirs.
+    let screens = b.guest([state.Clause { on: .Class(.Display), verbs: [.Create] }])
+    assert b.hears_of_makers(screens)?.starts_with("acme.screen 0; acme.screen/")
+}
+
+test "a guest who names no session gets none that is hidden from them" {
+    for hears in [false, true] {
+        let name = if hears { "ours" } else { "theirs" }
+        let b = new_bench()?
+        b.h.rules.now.defaults.attach_session = .Some(name.clone())
+        let guest = b.guest([state.Clause { on: .Session(b.ours), verbs: state.all_verbs() }, everywhere([.Create])])
+        let (_, request_id) = b.next()
+        b.asks(guest, .HostRead(client.HostRead { request_id }))
+        assert b.heard(guest)?.opens == [if hears { name } else { "" }]
+        let before = b.h.m.sessions.len()
+        b.changes(guest, .SessionEnsure(wire.OpSessionEnsure { name: "", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] }))
+        std.test.assert_eq("why", b.reason(guest)?, "")
+        std.test.assert_eq("more", b.h.m.sessions.len() - before, if hears { 0u64 } else { 1 })
+    }
+}
+
+/// It is silent for everybody, so whoever was given that block alone does not decide it, nor takes back what was decided.
+test "a block is silenced by who arranges its session" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let owner = b.owner()
+    let (operation, request_id) = b.next()
+    b.asks(owner, .Apply(client.Apply { request_id, operation, op: .BlockNotices(wire.OpBlockNotices { block, notices: .Off }) }))
+    assert b.reason(owner)? == ""
+    let on: wire.Op = .BlockNotices(wire.OpBlockNotices { block, notices: .On })
+    let alone = b.guest([state.Clause { on: .Block(block), verbs: state.all_verbs() }])
+    for op in [on.clone(), .Undo(wire.OpUndo { original: operation })] {
+        b.changes(alone, op)
+        assert b.reason(alone)? == "not_allowed"
+    }
+    b.changes(alone, .BlockRename(wire.OpBlockRename { block, name: .Some("mine") }))
+    assert b.reason(alone)? == ""
+    for (arranges, says) in [(false, "not_allowed"), (true, "")] {
+        let verbs: Vec<wire.Verb> = if arranges { [.Observe, .Organize] } else { [.Observe] }
+        let guest = b.guest([state.Clause { on: .Session(b.ours), verbs }])
+        b.changes(guest, on)
+        std.test.assert_eq("arranges", b.reason(guest)?, says)
+    }
+}
+
+/// Each person comes back to where they were, and nobody hears where another one is.
+test "a person is told where they were, and nobody else" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let tab = b.h.m.tabs.keys_cloned()[0]
+    let (agent, owner, looks, phone) = (b.owner(), b.owner(), b.guest([everywhere([.Inventory, .Observe])]), b.guest([everywhere([.Inventory, .Observe, .Bind])]))
+    for (who, is_person) in [(agent, false), (looks, true), (phone, true)] { if b.h.at(who) is .Some(i) { b.h.clients[i].viewer.is_person = is_person } }
+    b.was_in(owner, wire.SessionKey { hi: 9, lo: 9 }, tab, block)
+    for who in [agent, looks] { b.was_in(who, b.ours, tab, block) }
+    for who in [owner, phone] { assert b.place_of(who)? == (false, false) }
+    b.was_in(owner, b.ours, tab, block)
+    assert b.place_of(owner)? == (true, true) && b.place_of(phone)? == (false, false)
+    b.was_in(phone, b.ours, tab, block)
+    assert b.place_of(phone)? == (true, true)
+    // Nothing of a session is kept that has ended.
+    b.does(closes(.Session(b.ours)))?
+    assert b.h.places.of.len() == 2
+    b.h.places.of.for_each { _k, was => assert was.shown.is_empty() && was.places.is_empty() }
+}
+
+priv fn Bench.was_in(mut b: Bench, client: u32, session: wire.SessionKey, tab: wire.TabKey, block: wire.BlockKey) {
+    b.asks(client, .Showing(client.Showing { session: .Some(session), tab: .Some(tab), block: .Some(block), visible: .Some([block]) }))
+}
+
+/// Whether it is told when it was shown a session, and where in it.
+priv fn Bench.place_of(mut b: Bench, client: u32) -> (bool, bool) fails { state.Refusal } {
+    let i = b.h.at(client) ?? { fail .Invalid("gone") }
+    let (all, one) = (b.h.view_of_host(i), b.h.live.session_view(b.h.m, b.h.server, b.ours, b.h.clients[i].viewer) ?? { fail .Invalid("no session") })
+    (all.sessions.any({ line => line.shown_at is .Some(_) }), b.h.last_shown(i, b.ours, one) is .Some(_))
+}

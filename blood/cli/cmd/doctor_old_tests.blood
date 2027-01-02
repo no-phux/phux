@@ -1,0 +1,100 @@
+namespace phux.doctor
+
+priv struct Home { at: str }
+
+priv fn Home.has(h: Home, file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${h.at}/${file}"
+    std.sys.Fs.make_dir_all(place.folder(path))?
+    std.sys.write_text(path, text)?
+}
+
+priv fn Home.says(h: Home) -> Vec<str> needs { std.sys.Fs } {
+    ["${c.detail}: ${c.hint ?? ""}" for c in among(Places { home: h.at.clone(), claude: "${h.at}/.claude", apps: ["${h.at}/apps"] })]
+}
+
+priv fn it(version: str) -> str { "{\"name\":\"it\",\"version\":\"${version}\"}" }
+
+/// As the real programs leave them: Claude Code, Grok, pi, omp, OpenCode and the old app.
+priv fn Home.all_at(h: Home, v: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    h.has(".claude/plugins/installed_plugins.json", "{\"plugins\":{\"phux@phux\":[{\"scope\":\"user\",\"version\":\"${v[0]}\"}]}}")?
+    h.has(".grok/installed-plugins/registry.json", "{\"repos\":{\"other-1\":{\"plugins\":{}},\"grok-6\":{\"plugins\":{\"phux\":{\"version\":\"${v[1]}\"}}}}}")?
+    h.has(".pi/agent/settings.json", "{\"packages\":[\"npm:@phux/pi\"]}")?
+    h.has(".pi/agent/npm/node_modules/@phux/pi/package.json", it(v[2]))?
+    h.has(".omp/plugins/node_modules/@phux/omp/package.json", it(v[3]))?
+    h.has(".config/opencode/opencode.jsonc", "{// mine\n\"plugin\":[\"@phux/opencode\"]}")?
+    h.has(".cache/opencode/npm/@phux/opencode@latest/999/node_modules/@phux/opencode/package.json", it("0.1.0"))?
+    h.has(".cache/opencode/npm/@phux/opencode@latest/1000/node_modules/@phux/opencode/package.json", it(v[4]))?
+    h.has("apps/phux-rune/phux-rune.release", "${v[5]}\n")?
+}
+
+test "each that knows only the old phux is named" {
+    provide { std.sys.Host } {
+        let h = Home { at: std.r#test.tmp_root()? }
+        assert h.says().is_empty()
+        h.all_at(["0.9.0", "0.5.6", "0.13.1", "0.9.4", "0.16.4", "0.1.107"])?
+        let said = h.says()
+        assert said.len() == 6
+        assert said[0] == "the phux plugin of Claude Code 0.9.0 does not work with phux 2.0: `claude plugin update phux@phux`"
+        assert said[4].contains("OpenCode 0.16.4 ")
+        h.all_at(["0.9.1", "0.5.7", "0.13.2", "0.9.5", "0.16.5", "0.1.108"])?
+        let app = h.says()
+        assert app.len() == 1 && app[0].starts_with("the old Phux app 0.1.108 does not work with phux 2.0: ")
+        h.has("apps/phux-blood/phux-build", "")?
+        assert h.says().is_empty()
+    }
+}
+
+test "a pinned one is said to be pinned" {
+    provide { std.sys.Host } {
+        let h = Home { at: std.r#test.tmp_root()? }
+        h.has(".config/opencode/opencode.json", "[\"@phux/opencode@0.15.4\"]")?
+        h.has(".cache/opencode/npm/@phux/opencode@0.15.4/1/node_modules/@phux/opencode/package.json", it("0.15.4"))?
+        let said = h.says()
+        assert said.len() == 1 && said[0].contains("take its version out of ") && said[0].contains("opencode.json, then `opencode plugin")
+    }
+}
+
+priv fn info(id: str) -> str { "<dict><key>CFBundleIdentifier</key>\n\t<string>${id}</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>0.1.90</string></dict>" }
+
+test "an app of a Mac says its version" {
+    provide { std.sys.Host } {
+        let h = Home { at: std.r#test.tmp_root()? }
+        h.has("apps/Phux.app/Contents/Info.plist", info("sh.phux.rune"))?
+        let said = h.says()
+        assert said.len() == 1 && said[0].starts_with("the old Phux app 0.1.90 does not")
+        // Ours has that name now, and so may anybody's.
+        for id in ["sh.phux.blood", "org.other"] {
+            h.has("apps/Phux.app/Contents/Info.plist", info(id))?
+            assert h.says().is_empty()
+        }
+    }
+}
+
+test "what can not be read is not named" {
+    provide { std.sys.Host } {
+        let h = Home { at: std.r#test.tmp_root()? }
+        h.all_at(["\x1b[2J", "", "1", "1.2", "1.2.3.4", "99999999999999999999.0.0"])?
+        assert h.says().is_empty()
+    }
+}
+
+test "a skill that somebody else wrote is none of ours" {
+    provide { std.sys.Host } {
+        let h = Home { at: std.r#test.tmp_root()? }
+        assert skill_in(h.at) is .Missing
+        h.has("using-phux/SKILL.md", "the guide")?
+        assert skill_in(h.at) is .Present
+        h.has("phux/SKILL.md", "my own")?
+        assert skill_in(h.at) is .Missing
+        h.has("phux/SKILL.md", "---\n  phux-stub: 1\n---\n")?
+        assert skill_in(h.at) is .Stale
+    }
+}
+
+test "what nobody can look at may be there" {
+    provide { std.sys.Host } {
+        let h = Home { at: std.r#test.tmp_root()? }
+        h.has("file", "")?
+        assert !may_be("${h.at}/none") && may_be("${h.at}/file/below")
+    }
+}

@@ -1,0 +1,212 @@
+/// `phux attach`, and `phux` alone.
+namespace phux.attach
+
+/// Attach to a session, here or on a registered host
+///
+/// Interactive: requires a TTY. With no name, attaches to the most-recently-focused session, starting a server if none is
+/// running. Attach never creates a session on a running server (`phux new NAME` does). A name registered with `phux host
+/// add` dials that host instead of the local session of the same name; `--socket` forces the local one.
+@derive(phux.Verb)
+@phux.Verb(name: "attach", also: "a", heading: "Sessions", order: 10,
+    examples: "phux attach\nphux attach work\nphux attach --remote me@mini\nphux attach --viewer work")
+pub struct Attach {
+    /// Session name, or a target in it: `@N`, `NAME:TAB`, a `phux://` link.
+    ///
+    /// Omit to attach to the most-recently-focused session.
+    @phux.Verb(names: true, complete: "targets")
+    pub session: Option<str>,
+    /// Attach over QUIC to a remote `phux server --quic` listener at this `HOST:PORT` instead of the local Unix socket. Any
+    /// non-loopback address requires `--cert-fingerprint`.
+    @phux.Verb(flag: "--quic", value: "HOST:PORT", group: "remote_transport", heading: "Direct dial")
+    pub quic: Option<str>,
+    /// Attach over WebSocket to a `phux server --listen` endpoint: `ws://HOST:PORT` for loopback, or `wss://HOST:PORT` with
+    /// `--token` and `--cert-fingerprint`. The TCP fallback when UDP is blocked.
+    @phux.Verb(flag: "--ws", value: "URL", group: "remote_transport", heading: "Direct dial")
+    pub ws: Option<str>,
+    /// Bearer pairing token (hex) minted by `phux pair`. Requires `--quic` or `--ws`.
+    @phux.Verb(flag: "--token", heading: "Direct dial")
+    pub token: Option<str>,
+    /// Pin the QUIC server's certificate by its SHA-256 fingerprint (the value `phux pair` prints). Required to dial any
+    /// non-loopback `--quic`/`--ws wss://` address. Requires `--quic` or `--ws`.
+    @phux.Verb(flag: "--cert-fingerprint", value: "FP", heading: "Direct dial")
+    pub cert_fingerprint: Option<str>,
+    /// TLS server name (SNI) to offer the remote listener. With `--quic` it names a relay route and `--ca-fingerprint` is
+    /// required. WebSocket defaults to the URL host. Requires `--quic` or `--ws`.
+    @phux.Verb(flag: "--tls-server-name", value: "NAME", heading: "Direct dial")
+    pub tls_server_name: Option<str>,
+    /// The certificate authority of the server behind a relay route (`sha256:` and 64 hex digits, as `phux pair
+    /// --relay-route` prints). Requires `--quic` and `--tls-server-name`.
+    @phux.Verb(flag: "--ca-fingerprint", value: "SHA256", heading: "Direct dial")
+    pub ca_fingerprint: Option<str>,
+    /// Attach to a phux server on another machine, ssh-style: `--remote me@mini`. An unregistered host is paired first (over
+    /// `--code`, or over ssh) and registered, so later attaches dial QUIC directly. PORT defaults to 8788.
+    @phux.Verb(flag: "--remote", value: "HOST", complete: "hosts", conflicts: "--quic, --ws, --ssh", heading: "Remote host")
+    pub remote: Option<str>,
+    /// Pair `--remote` from a `https://phux.sh/connect?...` link, as `phux pair` prints, instead of over ssh. Quote it: it
+    /// contains `&`.
+    @phux.Verb(flag: "--code", value: "LINK", needs: "--remote", heading: "Remote host")
+    pub code: Option<str>,
+    /// Never shell out to ssh for `--remote`. An unregistered host is refused with its remedies named instead of paired.
+    @phux.Verb(flag: "--no-enroll", needs: "--remote", heading: "Remote host")
+    pub no_enroll: bool,
+    /// Attach mosh-style over ssh: run `phux bootstrap` on the host, which opens a QUIC listener for this attach alone, then
+    /// dial it directly. The host needs `[policy] mode = "paired"` and an enrolled client certificate; otherwise the client
+    /// attaches through ssh itself.
+    @phux.Verb(flag: "--ssh", value: "[USER@]HOST", conflicts: "--quic, --ws, --remote", heading: "Remote host")
+    pub ssh: Option<str>,
+    /// The `phux` to run on the `--ssh` host, for when a non-interactive ssh shell's `PATH` does not find it (a Homebrew or
+    /// Nix install).
+    @phux.Verb(flag: "--remote-phux", value: "PATH", needs: "--ssh", default: "phux", heading: "Remote host")
+    pub remote_phux: str,
+    /// Bind the `--ssh` host's listener to a UDP port in this inclusive range, e.g. `60000-61000`, so one firewall rule
+    /// covers every attach. Any free port by default.
+    @phux.Verb(flag: "--udp-ports", value: "MIN-MAX", needs: "--ssh", heading: "Remote host")
+    pub udp_ports: Option<str>,
+    /// Attach as a viewer: watch every pane, type into none. Your viewport still sizes the panes.
+    @phux.Verb(flag: "--viewer", conflicts: "--take", heading: "Attach role")
+    pub viewer: bool,
+    /// Attach and take the input lease of every pane this attach opens. The `give-input` key or a detach hands it back.
+    @phux.Verb(flag: "--take", conflicts: "--viewer", heading: "Attach role")
+    pub take: bool,
+    /// Lock this client's view size: while it is attached, other clients see its panes letterboxed or cropped instead of
+    /// resizing them. `defaults.lock-size = true` makes it the default; the palette's "Unlock view size" releases it.
+    @phux.Verb(flag: "--lock-size", heading: "Attach role")
+    pub lock_size: bool,
+    /// Record this session (.cast, .gif, or .apng)
+    @phux.Verb(flag: "--rec", value: "PATH", heading: "Recording")
+    pub rec: Option<str>,
+    /// Recording format, overriding PATH's extension
+    @phux.Verb(flag: "--rec-format", value: "FMT", needs: "--rec", heading: "Recording")
+    pub rec_format: Option<phux.RecFormat>,
+}
+
+/// How long the look before the terminal waits for the server.
+priv const LOOKS_WITHIN: u64 = 2 * phux.SECOND
+
+pub fn run(c: Attach, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    if !out.asks || !out.screen { if c.unseen(out) is .Some(no) { fail no } }
+    out.needs_terminal()?
+    c.check(out)?
+    let role: phux.tui.Role = if c.viewer { .Viewer } else if c.take { .Take } else { .Usual }
+    let what = phux.tui.What { role, locked: c.lock_size, rec: recorded(c.rec, c.rec_format)? }
+    if c.quic is .Some(_) || c.ws is .Some(_) { return c.by_address(what, mut out)? }
+    if c.ssh is .Some(to) { return c.over_ssh(to, what, mut out)? }
+    if c.goes_to(mut out)? is .Some(to) { return to.present(what, mut out)? }
+    let l = opened(mut out, !c.viewer)?
+    l.present_at(c.session, what, mut out)?
+}
+
+/// `phux` without a word: the session that was shown last.
+pub fn alone(asked: phux.Root, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    out.needs_terminal()?
+    let what = phux.tui.What { rec: recorded(asked.rec, asked.rec_format)? }
+    if asked.remote is .Some(name) { return there_now(name, .None, Asked {})?.present(what, mut out)? }
+    let l = opened(mut out, true)?
+    l.present(what, mut out)?
+}
+
+/// Refuses before anything is started what would be a surprise after it.
+priv fn recorded(path: Option<str>, format: Option<phux.RecFormat>) -> Option<phux.rec.Plan> needs { phux.Io } fails { phux.Refusal } {
+    let .Some(to) = path else { return .None }
+    let plan = phux.rec.plan(to, format) catch { no => fail phux.refused("cli_error", no.message, no.remedy, no.exit) }
+    .Some(plan)
+}
+
+/// Without a terminal nothing is shown. But that there is no such session is the real mistake, and nobody starts a server
+/// to find out.
+priv fn Attach.unseen(c: Attach, out: phux.Out) -> Option<phux.Refusal> needs { phux.Io } {
+    let .Some(name) = c.session else { return .None }
+    if c.quic is .Some(_) || c.ws is .Some(_) || c.ssh is .Some(_) || c.remote is .Some(_) { return .None }
+    let quiet = phux.Out.silent()
+    quiet.socket = out.socket.clone()
+    if out.socket.is_empty() {
+        if !(phux.far.known(name) is .Here) { return .None }
+        match try phux.far.split(mut quiet, name, .Reads) { .Ok((.Here, _)) => {}, _ => return .None }
+    }
+    let l = match try phux.link.quick(phux.place.chosen(out), LOOKS_WITHIN) { .Ok(l) => l, .Err(no) => return if no.code == "no_server" { .Some(no_session(name)) } else { .None } }
+    match try phux.far.has_name(mut l, name) { .Ok(false) => .Some(no_session(name)), _ => .None }
+}
+
+/// What the parser can't say of several options together.
+pub fn Attach.check(c: Attach, out: phux.Out) fails { phux.Refusal } {
+    let is_direct = c.quic is .Some(_) || c.ws is .Some(_)
+    if !out.socket.is_empty() && (is_direct || c.ssh is .Some(_)) { fail phux.refused("usage_error", "--socket dials a local UDS and cannot combine with --quic/--ws/--ssh; drop one", "", 2) }
+    if !is_direct && (c.token is .Some(_) || c.cert_fingerprint is .Some(_) || c.tls_server_name is .Some(_)) {
+        fail phux.refused("usage_error", "--token, --cert-fingerprint, and --tls-server-name need --quic or --ws", "", 2)
+    }
+    if c.ca_fingerprint is .Some(_) && (c.quic is .None || c.tls_server_name is .None) { fail phux.refused("usage_error", "--ca-fingerprint needs --quic and --tls-server-name", "", 2) }
+}
+
+/// A computer goes before a session here that is called the same.
+priv fn Attach.goes_to(c: Attach, mut out: phux.Out) -> Option<There> needs { phux.Io } fails { phux.Refusal } {
+    if c.remote is .Some(name) { return .Some(there_now(name, c.session, Asked { link: c.code.clone(), alone: c.no_enroll })?) }
+    let .Some(text) = c.session else { return .None }
+    if !out.socket.is_empty() { return .None }
+    if !(phux.far.known(text) is .Here) { return .Some(there(text, .None)?) }
+    let (way, rest) = phux.far.split(mut out, text, .Reads)?
+    if way is .Here { .None } else { .Some(there(way.computer(), .Some(rest))?) }
+}
+
+/// The server of this computer. Who only looks starts none: it would have nothing to show.
+pub fn opened(mut out: phux.Out, starts: bool) -> phux.link.Link needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, starts)?
+    if starts { phux.old.say(l.socket, mut out) }
+    l
+}
+
+pub fn no_session(name: str) -> phux.Refusal { phux.refused("no_such_target", "there is no session or computer called `${name}`", "`phux ls` lists the sessions, `phux host ls` the computers", 1) }
+
+/// The session that `typed` names or that has what it names, and where in it the keyboard goes.
+pub fn phux.link.Link.place_in(mut l: phux.link.Link, typed: Option<str>) -> (Option<str>, Option<phux.tui.Start>) needs { phux.Io } fails { phux.Refusal } {
+    let .Some(name) = typed else { return (.None, .None) }
+    if l.session_called(name)? is .Some(line) { return (.Some(line.session.name.clone()), .None) }
+    let held = match try l.thing(name) {
+        .Ok(held) => held,
+        .Err(no) => fail if no.code == "no_such_target" && phux.link.read(name)? is .Named(_) { l.not_found(name) } else { no },
+    }
+    let s = held.view
+    let start: Option<phux.tui.Start> = match held.thing {
+        .Session(_) => .None,
+        .Tab(key) => if (s.tabs.find_index { t => t.key == key }) is .Some(i) { .Some(.Tab(i)) } else { .None },
+        .Block(key) => if (s.blocks.find { b => b.block.key == key }) is .Some(b) {
+            // The client knows such a tile by its number there, which here is another pane's or none's.
+            if b.block.borrowed { fail phux.refused("usage_error", "${name} runs on another computer, and an attach can't begin there", "`phux attach ${s.session.name}` shows it", 2) }
+            .Some(.Block(b.block.alias.n))
+        } else { .None },
+    }
+    (.Some(s.session.name.clone()), start)
+}
+
+priv fn phux.link.Link.not_found(l: phux.link.Link, name: str) -> phux.Refusal {
+    let .On(computer) = l.home else { return no_session(name) }
+    phux.refused("no_such_target", "there is no session called `${name}` on '${computer}'", "`phux ls ${computer}` lists them", 1)
+}
+
+/// Refuses to show a session in a block of the same server, unless its person has said that they want that.
+pub fn phux.link.Link.check_outside(mut l: phux.link.Link) needs { phux.Io } fails { phux.Refusal } {
+    if !(std.sys.Env.var("PHUX_ALLOW_NESTED") ?? "").is_empty() { return }
+    let .Some(own) = l.own()? else { return }
+    fail phux.refused("cli_error", "this is already in ${own.at.text()} of that server",
+        "switch sessions with the switcher there, or run this elsewhere; PHUX_ALLOW_NESTED=1 shows it all the same", 2)
+}
+
+/// Shows the session that `typed` names, with the keyboard where it says.
+pub fn phux.link.Link.present_at(mut l: phux.link.Link, typed: Option<str>, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let (session, start) = l.place_in(typed)?
+    let s = what.clone()
+    s.session = session
+    s.start = start
+    l.present(s, mut out)?
+}
+
+/// Shows a session until the person leaves.
+pub fn phux.link.Link.present(mut l: phux.link.Link, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    l.check_outside()?
+    let s = what.clone()
+    s.socket = l.socket.clone()
+    if s.far.name.is_empty() { s.card = phux.old.card(l.socket) }
+    if !s.locked { let c: Option<config.Config> = try phux.cfg.in_use(); s.locked = c is .Some(had) && had.defaults.lock_size }
+    // The client has a connection of its own.
+    l.close()
+    phux.tui.shown(s, mut out)?
+}

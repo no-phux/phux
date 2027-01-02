@@ -1,0 +1,186 @@
+/// The creator `phux.agent`: the session of an agent, which is a block without a view, bound to the block that the agent
+/// runs in. What runs an agent adds records to it, and who may look reads them. It has no process: it is there until
+/// its block goes.
+namespace phuxd
+
+pub const SESSIONS: str = "phux.agent"
+priv const SESSION: str = "session"
+priv const ABOUT: str = "agent.session/1"
+priv const RECORDS: str = "agent.records/1"
+priv const RECORDED: str = "recorded"
+/// Most at a time. One whose agent said that it is over makes room.
+priv const MOST_SESSIONS: u64 = 256
+/// Most bytes of records in all together. Then the session that gets another one gives its oldest.
+priv const MOST_RECORDS: u64 = 64 * 1024 * 1024
+
+priv struct AgentSession { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, log: agents.Log, talking: Talking = Talking {} }
+
+pub struct Sessions {
+    all: Vec<AgentSession> = [],
+    says: Vec<wire.FromCreator> = [],
+    /// Most bytes of records in one.
+    most: u64,
+    /// Who reads conversations.
+    talkers: Vec<Talker> = [],
+    /// What the keeper of the programs beside the server is to hear.
+    tells: Vec<Tell> = [],
+    /// Another server takes over, so nothing new is begun.
+    pub is_leaving: bool = false,
+    /// The number that the last conversation or wish had.
+    numbered: u64 = agents.FIRST_WISH,
+    /// The clock that only goes on.
+    pub clock: u64 = 0,
+}
+
+pub fn Sessions.new(most: u64) -> Sessions { Sessions { most } }
+
+/// Whoever may bind a block may report for it, as in 1.x.
+pub fn sessions_declared() -> wire.Declaration fails { wire.Fault } {
+    wire.Declaration {
+        name: wire.CreatorName.new(SESSIONS)?, version: VERSION, contract: CONTRACT, takes_flavors: false,
+        flavors: [wire.Flavor {
+            name: wire.FlavorName.new(SESSION)?, title: "Agent session", options_format: ABOUT,
+                outputs: [wire.OutputSpec { name: agents.TALK_OUTPUT, delivery: .Known(.Stream), formats: [agents.TALK], watch: wire.Need { verbs: [.Known(.Observe), .Known(.Input)], class: .None } }],
+            methods: [method("add", .Write, .Bind, 10_000), method("read", .Read, .Observe, 10_000), typed("tell", .Safe), typed("stop", .Once)],
+            events: [wire.EventSpec { name: RECORDED, need: needs(.Observe) }],
+            facts: wire.Facts { placeable: false, needs_binding: true, can_be_bound_to: false, can_run_again: false, controllable: true, ends_with: .Server, holds_server: false },
+        }],
+    }
+}
+
+/// What is typed for an agent and does not go through its pane. It takes what typing there takes.
+priv fn typed(name: str, repeat: wire.Repeat) -> wire.MethodSpec {
+    wire.MethodSpec { drives: true, names: .Some(wire.BlockArg { arg: "pane", need: needs(.Input) }), repeat: .Known(repeat), ..method(name, .Write, .Input, 10_000) }
+}
+
+pub fn Sessions.take_says(mut s: Sessions) -> Vec<wire.FromCreator> { std.mem.take(mut s.says) }
+
+pub fn Sessions.at(s: Sessions, block: wire.BlockKey, run: wire.RunId) -> Option<u64> { s.all.find_index { one => one.block == block && one.run == run } }
+
+/// What is gone takes no room.
+pub fn Sessions.keep_only(mut s: Sessions, is_there: (wire.BlockKey, wire.RunId) -> bool) {
+    for i in 0..s.all.len() { if !is_there(s.all[i].block, s.all[i].run) { s.hangs_up(i) } }
+    s.all.retain { one => is_there(one.block, one.run) }
+}
+
+pub fn Sessions.told(mut s: Sessions, what: wire.ToCreator, now: wire.Stamp) {
+    match what {
+        .Start(m) => s.start(m) catch { no =>
+            // People see the stage of a start that failed.
+            s.says.push(.StartFailed(creator.StartFailed { generation: m.generation, block: m.block, run: m.run, stage: if no.why == full() { full() } else { "options" }, message: no.why }))
+        },
+        .Stop(m) => if s.at(m.block, m.run) is .Some(i) { s.ends(i) },
+        .MethodCall(m) => if m.method == "tell" || m.method == "stop" { s.wants_of_agent(m) } else { s.answers(m.request_id, m.generation, try s.add(m, now)) },
+        .MethodRead(m) => s.answers(m.request_id, m.generation, try s.read(m)),
+        .View(m) => s.shows_talk(m),
+        .OutputWatched(m) => if s.at(m.block, m.run) is .Some(i) { s.watched(i, m.watched) },
+        .AnswerGiven(m) => s.answer_for_agent(m, now),
+        .Review(m) => s.fails(m.request_id, m.generation, .Refused, "an agent's session is not started again"),
+        _ => {},
+    }
+}
+
+pub fn Sessions.fails(mut s: Sessions, request_id: u32, generation: wire.CreatorGeneration, failure: wire.Failure, why: str) {
+    s.says.push(.RequestFailed(creator.RequestFailed { request_id, generation, failure, why: why.clone() }))
+}
+
+pub fn Sessions.answers(mut s: Sessions, request_id: u32, generation: wire.CreatorGeneration, said: Result<wire.Opaque, terminal.Refused>) {
+    match said {
+        .Ok(result) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result: result.clone() })),
+        .Err(no) => s.fails(request_id, generation, .Refused, no.why),
+    }
+}
+
+pub fn Sessions.ends(mut s: Sessions, i: u64) {
+    s.hangs_up(i)
+    let one = s.all.remove(i) ?? { return }
+    s.says.push(.Ended(creator.Ended { generation: one.generation, block: one.block, run: one.run, outcome: .Known(.Finished(wire.OutcomeFinished { ok: true })) }))
+}
+
+priv fn full() -> str { "$MOST_SESSIONS agents have a session" }
+
+pub fn Sessions.start(mut s: Sessions, m: creator.Start) fails { terminal.Refused } {
+    if s.at(m.block, m.run) is .None {
+        if m.options.format != ABOUT { fail no_because("its options are $ABOUT") }
+        let about = std.json.decode_bytes<agents.SessionAbout>(m.options.bytes) ?? { fail no_because("its options can't be read") }
+        about.check() catch { no => fail no_because(no.why) }
+        let log = agents.Log.new(about, s.most)
+        // Whose it is stands in there, and may be too long.
+        checks_status(log.status()) catch { no => fail no_because(no.why) }
+        s.makes_room()?
+        s.all.push(AgentSession { block: m.block, run: m.run, generation: m.generation, log })
+    }
+    s.says.push(.Started(creator.Started { generation: m.generation, block: m.block, run: m.run }))
+    if s.at(m.block, m.run) is .Some(i) { s.status(i) }
+}
+
+/// The one that is over for longest goes, if there are too many.
+pub fn Sessions.makes_room(mut s: Sessions) fails { terminal.Refused } {
+    if s.all.len() < MOST_SESSIONS { return }
+    let oldest: Option<(u64, u64)> = .None
+    for i in 0..s.all.len() {
+        let ended = s.all[i].log.ended ?? { continue }
+        let is_older = if oldest is .Some(o) { ended < o.1 } else { true }
+        if is_older { oldest = .Some((i, ended)) }
+    }
+    let .Some(o) = oldest else { fail no_because(full()) }
+    s.ends(o.0)
+}
+
+pub fn Sessions.status(mut s: Sessions, i: u64) {
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    s.says.push(.StatusChanged(creator.StatusChanged { generation, block, run, status: s.all[i].log.status() }))
+}
+
+pub fn Sessions.asked(s: Sessions, block: Option<wire.BlockKey>, run: Option<wire.RunId>, args: wire.Opaque, format: str) -> u64 fails { terminal.Refused } {
+    let gone = no_because("it is gone")
+    let i = s.at(block ?? { fail gone }, run ?? { fail gone }) ?? { fail gone }
+    if args.format != format { fail no_because("its arguments are $format") }
+    i
+}
+
+pub fn Sessions.add(mut s: Sessions, m: creator.MethodCall, now: wire.Stamp) -> wire.Opaque fails { terminal.Refused } {
+    if m.method != "add" { fail no_because("no method ${m.method}") }
+    let i = s.asked(m.block, m.run, m.args, RECORDS)?
+    if s.all[i].log.had(m.operation) is .Some(had) { return wire.Opaque { format: "agent.added/1", bytes: std.bytes.of_str(std.json.encode(had)) } }
+    let (about, does, was) = (s.all[i].log.about.clone(), s.all[i].log.does, s.all[i].log.ended)
+    let asked = s.all[i].log.is_asking()
+    let (added, lines) = s.all[i].log.add(m.operation, m.args.bytes, now.n) catch { no => fail no_because(no.why) }
+    let all: u64 = 0
+    for one in s.all { all += one.log.bytes }
+    while all > MOST_RECORDS { let free = s.all[i].log.forget(); if free == 0 { break }; all -= free }
+    if s.all[i].log.about != about || s.all[i].log.does != does || s.all[i].log.ended != was { s.status(i) }
+    if s.all[i].log.is_asking() != asked { s.is_wanted_anew(i, !asked) }
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    for line in lines {
+        s.says.push(.Reported(creator.Reported { generation, block, run, name: RECORDED, body: .Some(wire.Opaque { format: RECORDS, bytes: std.bytes.of_str(line) }) }))
+    }
+    wire.Opaque { format: "agent.added/1", bytes: std.bytes.of_str(std.json.encode(added)) }
+}
+
+pub fn Sessions.read(s: Sessions, m: creator.MethodRead) -> wire.Opaque fails { terminal.Refused } {
+    if m.method != "read" { fail no_because("no method ${m.method}") }
+    let i = s.asked(m.block, m.run, m.args, "agent.read/1")?
+    let which = std.json.decode_bytes<agents.LogRead>(m.args.bytes) ?? { fail no_because("its arguments can't be read") }
+    wire.Opaque { format: "agent.page/1", bytes: std.bytes.of_str(s.all[i].log.page(which)) }
+}
+
+// ---- For the next server process ----
+
+pub fn Sessions.carry(s: Sessions) -> Vec<GoesOn> {
+    let out: Vec<GoesOn> = []
+    for one in s.all { out.push(GoesOn { creator: SESSIONS, block: one.block, run: one.run, carried: terminal.Carried { format: agents.CARRIED_LOG, bytes: terminal.owned(std.bytes.of_str(one.log.written())) } }) }
+    out
+}
+
+/// The log that is in there.
+pub fn log_carried(c: terminal.Carried, most: u64) -> agents.Log fails { terminal.Refused } {
+    if c.format != agents.CARRIED_LOG { fail no_because("${c.format} is not ${agents.CARRIED_LOG}") }
+    agents.log_from(std.text.from_utf8_lossy(c.bytes.view_of()), most) catch { no => fail no_because(no.why) }
+}
+
+/// One that another process had is this one's now.
+pub fn Sessions.goes_on(mut s: Sessions, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, c: terminal.Carried) fails { terminal.Refused } {
+    s.all.push(AgentSession { block, run, generation, log: log_carried(c, s.most)? })
+    s.status(s.all.len() - 1)
+}

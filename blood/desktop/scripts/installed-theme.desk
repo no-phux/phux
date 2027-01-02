@@ -1,0 +1,9 @@
+# The theme that `phux theme set` chose is worn here too. A program hears it when it asks what is behind its text, and asks until the theme was read.
+# before mkdir -p "$HOME/dusk"; (for c in background=20102a foreground=f0e0ff cursor=f0e0ff; do echo "${c%=*} = \"#${c#*=}\""; done; i=0; for c in 000000 ff5f5f 5fff87 ffd75f 5fafff d787ff 5fd7d7 ffffff 555555 ff8f8f 8fffa7 ffe78f 8fcfff e7a7ff 8fe7e7 ffffff; do echo "color$i = \"#$c\""; i=$((i+1)); done) > "$HOME/dusk/colors.toml"; phux theme install "$HOME/dusk"; printf "[theme]\nname = \"dusk\"\n" >> "$XDG_CONFIG_HOME/phux/config.toml"
+focus
+size 1000 760
+wait $
+type while printf '\033]11;?\033\\'; do sleep 1; done & cat -v
+key enter
+wait rgb:2020/1010/2a2a
+shot installed-theme.png

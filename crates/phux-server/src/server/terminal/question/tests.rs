@@ -7,8 +7,9 @@ use phux_resource::creator::{Answer, AnswerVerdict, Ask, MAX_ASK_BYTES, Reply, W
 use phux_terminal_api::input::{DetachedInput, InputPort};
 
 use super::{
-    Activity, AgentInFront, AskForm, AskRef, AskState, By, LINK_SECS, MAX_STATUS_TEXT_BYTES,
-    MOST_OVER, Question, Stamp, now_stamp, proc_query, text_of, typing,
+    Activity, AgentInFront, AskForm, AskRef, AskState, By, Duration, Instant, LAPSE_SECS,
+    LINK_SECS, MAX_STATUS_TEXT_BYTES, MOST_OVER, Question, Stamp, now_stamp, proc_query, text_of,
+    typing,
 };
 use crate::server::host::owner;
 
@@ -128,6 +129,7 @@ fn of(id: &str, revision: Option<u64>) -> AskRef {
     AskRef {
         id: id.to_owned(),
         revision,
+        waits: None,
     }
 }
 
@@ -168,6 +170,51 @@ fn an_answer_to_a_command_is_kept_and_not_typed() -> Result<(), String> {
     }
     assert_eq!(question.state_of(&second), None);
     assert_eq!(question.state_of(&of("other", None)), None);
+    Ok(())
+}
+
+/// A command that was killed says nothing more. One that gave up said so, and
+/// one that never waited promised nothing.
+#[test]
+fn a_question_is_over_when_whoever_waited_for_it_is_gone() -> Result<(), String> {
+    let long_ago = || {
+        let ago = Duration::from_secs(LAPSE_SECS);
+        Instant::now().checked_sub(ago).ok_or("no such time")
+    };
+    for (says, is_over) in [
+        (&[][..], false),
+        (&[true], true),
+        (&[true, false], false),
+        (&[false, true], true),
+    ] {
+        let mut question = Question::default();
+        question.open_named("go", asked(&["yes"]), None, By::Command)?;
+        for &waits in says {
+            question.hears(&AskRef {
+                waits: Some(waits),
+                ..of("go", None)
+            });
+        }
+        assert_eq!(question.lapse(), None, "it has just said so");
+        // The next server process gives it the whole time again.
+        let kept = serde_json::to_vec(&question).map_err(|why| why.to_string())?;
+        let kept: Question = serde_json::from_slice(&kept).map_err(|why| why.to_string())?;
+        let mut kept = kept.goes_on();
+        assert_eq!(kept.lapses().is_some(), is_over);
+        assert_eq!(kept.lapse(), None);
+
+        question.heard = long_ago()?;
+        assert_eq!(question.lapse().is_some(), is_over, "{says:?}");
+        let state = if is_over {
+            AskState::Withdrawn
+        } else {
+            AskState::Open
+        };
+        assert_eq!(question.state_of(&of("go", None)), Some(state));
+        // Nobody waits for the next one yet.
+        question.open_named("next", asked(&[]), None, By::Command)?;
+        assert_eq!(question.lapses(), None);
+    }
     Ok(())
 }
 
@@ -360,10 +407,59 @@ fn a_question_about_a_link_is_over_after_a_while() -> Result<(), String> {
     let of = AskRef {
         id: "page".to_owned(),
         revision: None,
+        waits: None,
     };
     assert_eq!(question.state_of(&of), Some(AskState::Withdrawn));
     question.open = Some(over);
     let again = question.open_named("page", asked(&[]), Some(link), By::Command)?;
     assert!(again.ask.is_some_and(|ask| ask.revision > turn.revision));
+    Ok(())
+}
+
+/// The next run is told the names, never the words, and which one was open.
+#[test]
+fn the_next_run_knows_what_was_asked_before() -> Result<(), String> {
+    let mut question = Question::default();
+    let mut open = |id: &str| question.open_named(id, asked(&[]), None, By::Command);
+    open("first")?;
+    open("second")?;
+    let names = question.names();
+    let told: Vec<_> = names.iter().map(|it| (&*it.id, it.is_open)).collect();
+    assert_eq!(told, [("first", false), ("second", true)]);
+
+    let mut next = Question::after(names);
+    let of = |id: &str| AskRef {
+        id: id.to_owned(),
+        revision: None,
+        waits: None,
+    };
+    assert!(next.is_lost(&of("second")) && !next.is_lost(&of("third")));
+    assert_eq!(next.state_of(&of("second")), None);
+    // Asked again, it is a question like any other.
+    next.open_named("second", asked(&[]), None, By::Command)?;
+    assert_eq!(next.state_of(&of("second")), Some(AskState::Open));
+    for n in 0..2 * MOST_OVER {
+        next.open_named(&n.to_string(), asked(&[]), None, By::Command)?;
+    }
+    assert_eq!(next.names().len(), MOST_OVER);
+    // What a program asks with its title it asks again itself.
+    let mut program = Question::default();
+    asks(&mut program, &["yes"])?;
+    assert_eq!(program.names(), []);
+    Ok(())
+}
+
+/// A server process that wrote no names may have been the one before, and this
+/// one would say at the next start that nothing was asked.
+#[tokio::test(start_paused = true)]
+async fn the_names_are_written_anew_after_an_upgrade() -> Result<(), String> {
+    let mut question = Question::default();
+    question.open_named("open", asked(&[]), None, By::Command)?;
+    let kept = serde_json::to_vec(&question).map_err(|why| why.to_string())?;
+    let kept: Question = serde_json::from_slice(&kept).map_err(|why| why.to_string())?;
+    let mut kept = kept.goes_on();
+    let told = tokio::time::timeout(Duration::from_secs(1), kept.renamed.notified()).await;
+    assert!(told.is_ok(), "nobody writes them");
+    assert_eq!(kept.names().len(), 1);
     Ok(())
 }

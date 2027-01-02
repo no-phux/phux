@@ -11,8 +11,10 @@ use phux_protocol::v2::words::Target;
 use serde_json::json;
 
 use super::aim::read;
+use super::asks::at_of;
 use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Server, codes, old};
 use crate::commands::attach::far;
+use crate::commands::link_error::with_computer;
 use crate::commands::{InsertPaneArgs, MvArgs, SlotAction, SlotArgs, SpawnSplit, SwapPaneArgs};
 
 /// Next to a block, divided as the arguments say.
@@ -87,6 +89,7 @@ fn placed_document(operation: &str, blocks: &[(&str, &One)]) -> ExitCode {
     let mut said = json!({ "schema_version": 1, "operation": operation });
     for (name, one) in blocks {
         said[format!("{name}terminal_id")] = one.number.into();
+        said[format!("{name}at")] = at_of(one.number).into();
         said[format!("{name}block")] = one.key.to_string().into();
     }
     crate::output::json(&said)
@@ -155,7 +158,16 @@ pub(super) async fn linked_there(server: &Server, computer: &str) -> Result<Serv
         link,
         json: server.json,
         socket: server.socket.clone(),
+        waits: false,
     })
+}
+
+/// `why` from the server on `computer`, with its blocks as they are named here.
+fn named_there(mut why: Refusal, computer: &str) -> Refusal {
+    for words in [&mut why.err.message, &mut why.err.remedy] {
+        *words = with_computer(words, computer);
+    }
+    why
 }
 
 /// Show a block of a linked computer beside `target`. It goes on there.
@@ -167,7 +179,9 @@ async fn show(
     there: &str,
 ) -> Done {
     let mut far = linked_there(&server, computer).await?;
-    let key = far.block_in_view(there).await?;
+    let key = far.block_in_view(there).await;
+    // This verb asks both servers, so only here is it known whose words these are.
+    let key = key.map_err(|why| named_there(why, computer))?;
     let host = far.link.host().await?.host;
     let host = same(&host).map_err(LinkError::from)?;
     let block = far.view()?.block(key).cloned();

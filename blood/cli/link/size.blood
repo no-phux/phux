@@ -1,0 +1,31 @@
+/// How large a terminal is drawn.
+namespace phux.link
+
+/// The format of an output that is written for a terminal.
+pub const VT: str = "terminal.vt/1"
+
+/// The output that a block writes for a terminal, whatever made it. `.None`: it has none.
+pub fn Link.writes(mut l: Link, of: Found) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let .Some(flavor) = l.declared(of)? else { return .Some("screen") }
+    for o in flavor.outputs { if o.formats.contains(VT) { return .Some(o.name.clone()) } }
+    .None
+}
+
+/// Shows it at that many columns and rows for a moment, which it keeps unless a client shows it. Gives the size it has
+/// then.
+pub fn Link.sized(mut l: Link, of: Found, output: str, cols: u32, rows: u32) -> (u32, u32) needs { phux.Io } fails { phux.Refusal } {
+    try { l.show_once(of.block, output, wire.Size { width: cols, height: rows, unit: .Known(.Cells) })? } catch { why => fail refusal(why) }
+    let b = view_of(l.session(of.session)?, of.block.block) ?? { return (0, 0) }
+    if b.size is .Some(kept) { (kept.size.width, kept.size.height) } else { (0, 0) }
+}
+
+priv fn Link.show_once(mut l: Link, block: wire.BlockRef, output: str, move size: wire.Size) needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.ViewOpen { request_id: id, block, output: output.clone(), formats: [VT], size: .Some(size) })?
+    let stream = loop { if l.answer(id)? is .ViewOpened(v) && v.request_id == id { break v.stream } }
+    let id = l.number()
+    l.send(client.SizeClaim { request_id: id, block, claim: .Take })?
+    loop { if l.answer(id)? is .Done(d) && d.request_id == id { break } }
+    l.send(client.ViewClose { stream })?
+    loop { if l.answer(id)? is .ViewEnd(e) && e.stream == stream { return } }
+}

@@ -1,0 +1,42 @@
+/// What a program reads of a screen.
+namespace terminal
+
+priv fn of(cols: u16, rows: u16, wrote: str) -> Screen {
+    let s = small_screen(cols, rows)
+    s.write(std.bytes.of_str(wrote).view_of())
+    s
+}
+
+test "rows are told apart, and which of them go on" {
+    let s = of(5, 2, "one  \r\nabcdefg\r\nlast")
+    let all = s.state(10, false)
+    assert all.above.lines == ["one", "abcde"]
+    assert all.above.wraps == [1]
+    assert all.screen.lines == ["fg", "last"]
+    assert all.screen.wraps.is_empty() && !all.is_cut && all.cells is .None
+    let few = s.state(1, false)
+    assert few.above.lines == ["abcde"] && few.above.wraps == [0] && few.is_cut
+    assert s.state(0, false).above.lines.is_empty()
+}
+
+test "blank rows stay, and the cursor is where it is" {
+    let s = of(10, 4, "a\r\n\r\nb\x1b[?25l")
+    let state = s.state(0, false)
+    assert state.screen.lines == ["a", "", "b", ""]
+    assert state.cursor.row == 2 && state.cursor.col == 1 && !state.is_cursor_shown
+}
+
+test "only cells that look like something are told" {
+    let s = of(10, 2, "a\x1b[1;31mb\x1b[0m\x1b]133;A\x07$$\x1b]133;B\x07c")
+    let state = s.state(0, true)
+    let .Some(cells) = state.cells else { assert false; return }
+    assert cells[0].col == 1 && cells[0].style.bold && cells[0].style.fg == .Palette(1) && cells[0].semantic is .None
+    assert cells[1].row == 1 && cells[1].col == 0 && cells[1].semantic == .Some("prompt")
+}
+
+test "what is drawn is not larger than allowed" {
+    let s = of(10, 2, "\x1b[1mbold")
+    let .Ok(html) = s.rendered(Drawing { as_html: true }, 0, 10_000) else { assert false; return }
+    assert std.text.from_utf8_lossy(html.view_of()).contains("bold")
+    assert s.rendered(Drawing {}, 0, 3) is .Err(_)
+}

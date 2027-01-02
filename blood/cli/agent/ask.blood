@@ -1,0 +1,145 @@
+/// `phux agent questions` and `answer`.
+namespace phux.agents
+
+/// Answer a pane's pending agent question by validated choice
+///
+/// Replies with one of the suggestions the asking agent published in its `asked` event, unless you pass
+/// `--allow-unlisted`. `--id` is required and the pane must still be asking that exact question: a stale id or a
+/// pane that is not asking is refused with nothing written. The answer rides one acknowledged, idempotent input
+/// batch.
+@derive(phux.Verb)
+@phux.Verb(name: "answer", order: 10, tool: "acts", tool_name: "phux_agent_answer",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Answer one exact live agent ask. The ask id must still match, and so must the `revision` that phux_agent_questions gave: pass it, so that a question that changed since is not answered. The answer must be either a 1-based published choice or explicit text. Text outside the published suggestions requires allow_unlisted=true. Delivery is one acknowledged, idempotent paste-plus-Enter batch; stale or unidentified asks write nothing.")
+pub struct Answer {
+    /// Target selector (resolves to one pane).
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The id of the ask being answered, as carried by the `asked` event. Required: answering "whatever is being asked
+    /// right now" is a level read, and a level read cannot tell one question from the next.
+    @phux.Verb(flag: "--id", value: "ID", tool: "id", schema: r#"{"minLength":1,"maxLength":4096}"#)
+    pub id: str,
+    /// The revision of the question that was read, as `phux agent questions` prints it. If the question has changed
+    /// since, nothing is sent, and the error says what is asked now. Without it the answer goes to the question as it
+    /// stands.
+    @phux.Verb(flag: "--revision", value: "N", tool: "revision", schema: r#"{"type":"integer","minimum":0}"#)
+    pub revision: Option<u64>,
+    /// Send the Nth published suggestion, 1-based, verbatim.
+    @phux.Verb(flag: "--choice", value: "N", conflicts: "--text", tool: "choice", schema: r#"{"type":"integer","minimum":1}"#)
+    pub choice: Option<u64>,
+    /// Send exactly this text. Refused when the ask published a suggestion set and this is not in it (see
+    /// `--allow-unlisted`).
+    @phux.Verb(flag: "--text", value: "TEXT", tool: "text", schema: r#"{"minLength":1,"maxLength":4096}"#)
+    pub text: Option<str>,
+    /// Permit a `--text` answer outside the ask's published suggestions.
+    @phux.Verb(flag: "--allow-unlisted", needs: "--text", tool: "allow_unlisted")
+    pub allow_unlisted: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+/// Read current questions from the server, without reading a title or transcript
+@derive(phux.Verb)
+@phux.Verb(name: "questions", order: 140, tool: "reads", tool_name: "phux_agent_questions",
+    says: "Read the server's current questions for one exact resource. Structured callbacks and advisory PTY evidence are distinct. This tool cannot answer questions or grant approval.")
+pub struct Questions {
+    /// Exact local @N or AUTHORITY/^RESOURCE, not a focus selector.
+    @phux.Verb(complete: "targets", tool: "target", exact: true, says: "Exact local @N or AUTHORITY/^RESOURCE.")
+    pub target: str,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Open { pub schema_version: u32 = 1, pub terminal: str, pub questions: Vec<phux.link.Question> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Answered {
+    pub schema_version: u32 = 1,
+    pub terminal: str,
+    pub ask: phux.link.Question,
+    pub answer: str,
+    /// `choice`, `text` or `unlisted`.
+    pub source: str,
+    pub verdict: str = "taken",
+    pub delivered: bool = true,
+    pub operation_id: str,
+}
+
+priv const REFUSED: str = "answer_refused"
+
+priv fn questions(c: Questions, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+
+    let (l, rest) = phux.link.of_read(mut out, c.target)?
+    let of = l.block(rest)?
+    out.line(std.json.encode_pretty(Open { terminal: of.at.text(), questions: [phux.link.Question.of(a) for a in asks_of(mut l, of)?] }))
+    0
+}
+
+priv fn asks_of(mut l: phux.link.Link, of: phux.link.Found) -> Vec<wire.Ask> needs { phux.Io } fails { phux.Refusal } {
+    for b in l.session(of.session)?.blocks { if b.block.key == of.block.block { return b.asks.clone() } }
+    fail phux.refused("no_such_target", "it has just gone", "", 1)
+}
+
+priv fn answer(c: Answer, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.choice is .None && c.text is .None { fail phux.refused(REFUSED, "say which answer, with --choice or --text", "nothing was typed", 2) }
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    let of = l.block(rest)?
+    let asks = asks_of(mut l, of)?
+    let at = asks.find_index({ a => a.id.text() == c.id && (c.revision is .None || c.revision == .Some(a.revision)) }) ?? { fail not_asked(of, c.id, asks) }
+    let ask = asks[at].clone()
+    let (reply, source) = reply_for(ask, c)?
+    let operation = phux.link.operation()?
+    let id = l.number()
+    let said = try {
+        l.send(client.AskAnswer { request_id: id, block: of.block, ask: ask.id.clone(), revision: ask.revision, operation, reply: .Known(reply) })?
+        loop { if l.answer(id)? is .Answered(a) && a.request_id == id { break a } }
+    } catch { why => fail phux.link.refusal(why) }
+    if said.verdict is .TooLate {
+        // It may have changed since it was read above.
+        let now = asks_of(mut l, of) ?? []
+        if now.any({ a => a.id == ask.id && a.revision != ask.revision }) { fail not_asked(of, c.id, now) }
+    }
+    match said.verdict {
+        .Taken => {},
+        .TooLate => fail phux.refused(REFUSED, "${of.at.text()}: somebody else was first", "", 1),
+        .Refused => fail phux.refused(REFUSED, said.why ?? "${of.at.text()} refused the answer", "", 1),
+        // It may have arrived, so it is not to be sent again.
+        _ => fail phux.refused("outcome_unknown", "${of.at.text()}: nobody can say whether the answer was taken", "", 1),
+    }
+    let answer = shown(ask, c)
+    if out.json { out.answer(Answered { terminal: of.at.text(), ask: phux.link.Question.of(ask), answer, source, operation_id: operation.text() }) }
+    else { out.line("answered ${phux.quoted(ask.title)} on ${of.at.text()}: ${answer}") }
+    0
+}
+
+/// The question that was read is not open. Says which ones are, so that nobody takes one for the other.
+priv fn not_asked(of: phux.link.Found, id: str, now: Vec<wire.Ask>) -> phux.Refusal {
+    let at = of.at.text()
+    let message = "${at} is not asking ${phux.quoted(id)}"
+    if !now.is_empty() { message.push(": it now asks ${std.text.join([phux.quoted(a.title) for a in now], " and ")}") }
+    for a in now { if a.id.text() == id { message = "${at} changed its question ${phux.quoted(id)}: it now asks ${phux.quoted(a.title)}"; break } }
+    phux.refused("no_active_ask", message, "nothing was typed; `phux agent questions ${at}` lists what is open", 2)
+}
+
+priv fn options_of(a: wire.Ask) -> Vec<wire.AskOption> { if a.form is .Known(.Choice(c)) { c.options.clone() } else { [] } }
+
+/// What to send, and where that comes from.
+priv fn reply_for(ask: wire.Ask, c: Answer) -> (wire.Reply, str) fails { phux.Refusal } {
+    if ask.form is .Known(.OpenLink) { fail phux.refused(REFUSED, "only the person's own client opens a link, so it is answered there", "", 1) }
+    let options = options_of(ask)
+    if c.choice is .Some(n) {
+        if n == 0 || n > options.len() { fail phux.refused(REFUSED, "--choice ${n} is not one of the ${options.len()} suggestions", "suggestions are numbered from 1", 2) }
+        return (.Choice(wire.ReplyChoice { chosen: [options[n - 1].id.clone()] }), "choice")
+    }
+    let text = (c.text ?? "").clone()
+    for o in options { if o.label == text { return (.Choice(wire.ReplyChoice { chosen: [o.id.clone()] }), "text") } }
+    if options.is_empty() { return (.Text(text), "text") }
+    if !c.allow_unlisted { fail phux.refused(REFUSED, "${phux.quoted(text)} is not one of the suggestions", "pass --allow-unlisted to send it anyway", 2) }
+    (.Choice(wire.ReplyChoice { chosen: [], custom: .Some(text) }), "unlisted")
+}
+
+priv fn shown(ask: wire.Ask, c: Answer) -> str {
+    if c.text is .Some(t) { return t.clone() }
+    let n = c.choice ?? 0
+    let options = options_of(ask)
+    if n >= 1 && n <= options.len() { options[n - 1].label.clone() } else { "${n}" }
+}

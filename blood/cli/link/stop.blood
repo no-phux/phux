@@ -1,0 +1,32 @@
+/// Ends the server on this computer.
+namespace phux.stop
+
+priv const ENDS_WITHIN: u64 = 10
+
+/// Ends it, and waits until it is gone: who starts the next one needs its socket.
+pub fn stopped(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    if place.not_a_socket(socket) is .Some(what) { fail phux.refused("cli_error", "${what}; ${phux.met.ANOTHER_PATH}", "", 1) }
+    match phux.probe.look(socket) {
+        .Absent => { out.say(.Info, "no server running at ${socket}"); return 0 },
+        .Stale => {
+            phux.probe.reap(socket)
+            out.say(.Info, "no server running at ${socket} (reaped a stale socket)")
+            return 0
+        },
+        .Live => {},
+    }
+    let pid = phux.link.here(mut out, false)?.pid() ?? 0
+    let told = pid > 0 && (try std.sys.Process.kill(pid.to_u64(), std.os.SIGTERM)) is .Ok(_)
+    if !told {
+        fail phux.refused("cli_error", "the server can't be ended from here: its process is not known, or another user's", "`phux status` says which process it is", 1)
+    }
+    let begun = std.sys.Clock.now()
+    loop {
+        let past = std.sys.Clock.now() - begun
+        if past >= ENDS_WITHIN * phux.SECOND { break }
+        if !(phux.probe.look(socket) is .Live) { phux.probe.reap(socket); out.say(.Ok, "server stopped"); return 0 }
+        phux.probe.pause(phux.probe.step(past))
+    }
+    fail phux.refused("cli_error", "the server was asked to end but is still listening on ${socket} after ${ENDS_WITHIN}s", "", 1)
+}

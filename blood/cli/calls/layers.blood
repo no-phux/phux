@@ -1,0 +1,169 @@
+/// Rex's floating layers, for scripts. In phux one is a block that no window holds, with a tag that says over which window
+/// it is, where, and whether it is minimized: so it runs on without a client, and who looks at it sees it alone. What a
+/// client opens over its own panes is a popup of that client, which `cmd/lua/wish.blood` has.
+namespace phux.calls
+
+/// How the id begins. After it is that of the block.
+pub const LAYER: str = "layer:float/"
+priv const TAG: str = "layer:"
+
+@derive(Eq)
+pub struct Layer { pub window: str, pub is_minimized: bool, pub z: f64, pub bounds: (f64, f64, f64, f64) }
+
+/// `layer:WINDOW:normal:2:0.1,0.1,0.8,0.8`
+pub fn Layer.tag(l: Layer) -> str {
+    let (x, y, w, h) = l.bounds
+    "$TAG${l.window}:${if l.is_minimized { "minimized" } else { "normal" }}:${l.z}:$x,$y,$w,$h"
+}
+
+/// People can write tags too, so one that does not say all that is none.
+pub fn Layer.read(tag: str) -> Option<Layer> {
+    let parts = (tag.strip_prefix(TAG) ?? { return .None }).split(":")
+    if parts.len() != 4 { return .None }
+    let all: Vec<f64> = []
+    for one in parts[3].split(",") { all.push(std.num.parse_f64(one) ?? { return .None }) }
+    if all.len() != 4 { return .None }
+    let is_minimized = match parts[1] { "minimized" => true, "normal" => false, _ => return .None }
+    .Some(Layer { window: parts[0].clone(), is_minimized, z: std.num.parse_f64(parts[2]) ?? { return .None }, bounds: fits((all[0], all[1], all[2], all[3]))? })
+}
+
+/// Within the window, give or take what a script's numbers are off by.
+priv fn fits(b: (f64, f64, f64, f64)) -> Option<(f64, f64, f64, f64)> {
+    let (x, y, w, h) = b
+    if x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.000001 && y + h <= 1.000001 { .Some(b) } else { .None }
+}
+
+/// As a list, or by name as older scripts send it.
+pub fn bounds(args: std.json.Value) -> (f64, f64, f64, f64) fails { Wrong } {
+    let said = lua.part(args, "bounds")
+    let all: Vec<f64> = []
+    if said is .List { .. } { for one in lua.items_in(args, "bounds") { all.push(one.as_f64() ?? { break }) } }
+    else { for name in ["x", "y", "w", "h"] { all.push(lua.part(said, name).as_f64() ?? { break }) } }
+    if all.len() != 4 { fail bad("bounds must be { x, y, w, h }") }
+    fits((all[0], all[1], all[2], all[3])) ?? { fail bad("bounds must fit in the window") }
+}
+
+/// The layer that a block is in. One that a window holds is in none, whatever its tags say.
+pub fn Whole.layer(w: Whole, b: wire.BlockView) -> Option<Layer> {
+    if phux.link.tab_with(w.view, b.block.key) is .Some(_) { return .None }
+    for tag in b.block.tags { if Layer.read(tag.text()) is .Some(l) { if w.view.tabs.any({ t => t.key.text() == l.window }) { return .Some(l) } } }
+    .None
+}
+
+/// Those over one window, the one in front last.
+pub fn Whole.layers(w: Whole, t: wire.Tab) -> Vec<(Layer, wire.BlockView)> {
+    let all: Vec<(Layer, wire.BlockView)> = []
+    for b in w.view.blocks {
+        let l = w.layer(b) ?? { continue }
+        if l.window != t.key.text() { continue }
+        let at = all.find_index({ one => one.0.z > l.z }) ?? all.len()
+        all.insert(at, (l, b.clone())) ?? {}
+    }
+    all
+}
+
+priv fn top(all: Vec<(Layer, wire.BlockView)>) -> f64 { if all.is_empty() { 1.0 } else { all[all.len() - 1].0.z + 1.0 } }
+
+/// The block and the layer that `layer_id` names.
+priv fn Calls.layer(c: Calls, args: std.json.Value, name: str = "layer_id") -> (wire.BlockView, Layer) fails { Wrong } {
+    let id = required(args, name)?
+    let none = missing("no floating layer $id")
+    let b = c.block(id.strip_prefix(LAYER) ?? { fail none })?
+    (b, c.whole()?.layer(b) ?? { fail none })
+}
+
+/// Writes down how the layer is from now on, in one change.
+priv fn Calls.puts(mut c: Calls, session: wire.SessionKey, b: wire.BlockView, l: Layer) -> std.json.Value needs { Io } fails { Wrong } {
+    let now = tag_of(l)?
+    let old = b.block.tags.filter { t => t != now && Layer.read(t.text()) is .Some(_) }
+    c.revised(session, .BlockTag(wire.OpBlockTag { block: b.block.key, add: [now], remove: old }))?
+}
+
+priv fn tag_of(l: Layer) -> wire.TagName fails { Wrong } { wire.TagName.new(l.tag()) catch { no => fail internal("${no}") } }
+
+pub fn Calls.new_layer(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let w = c.whole()?
+    let tab = if optional(args, "window_id")? is .Some(id) { c.tab(id)? } else { w.shown_tab() ?? { fail missing("the session has no window") } }
+    let s = spec(args)?
+    if s.all.len() != 1 { fail unsupported("a floating layer with more than one block") }
+    let l = Layer { window: tab.key.text(), is_minimized: false, z: top(w.layers(tab)), bounds: bounds(args)? }
+    let tag = tag_of(l)?
+    let (made, _) = c.open(s.all[0], .Detached(wire.PlaceAtDetached { session, why: .NotPlaced }))?
+    let tagged = try c.change(.BlockTag(wire.OpBlockTag { block: made.block.block, add: [tag], remove: [] }), [])
+    // Without its tag it would run where nobody sees it.
+    if tagged is .Err(_) { let _ = c.revised(session, closes(.Block(made.block.block)))? }
+    let done = (move tagged)?
+    if flag(args, "focus")? { c.shown_if_any(session, made.block.block)? }
+    let id = block_id(made.alias)
+    lua.object([("layer_id", lua.text("$LAYER$id")), ("block_ids", lua.list([lua.text(id)])), ("revision", revision(done, session))])
+}
+
+/// Nobody has to look for it to be there.
+priv fn Calls.shown_if_any(mut c: Calls, session: wire.SessionKey, block: wire.BlockKey) needs { Io } fails { Wrong } {
+    match try c.goes_to(session, { _ => Option.Some(block) }) { .Ok(_) => {}, .Err(no) => if no.code != "needs_client" && no.code != "busy" { fail no } }
+}
+
+/// A block out of its window, over it. It goes on meanwhile.
+pub fn Calls.float_block(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (id, w) = (required(args, "block_id")?, c.whole()?)
+    let b = c.block(id)?
+    let tab = w.tab(phux.link.tab_with(w.view, b.block.key) ?? { fail bad("$id is in no window's layout") }) ?? { fail missing("no window of $id") }
+    let l = Layer { window: tab.key.text(), is_minimized: false, z: top(w.layers(tab)), bounds: bounds(args)? }
+    // First the tag, which means nothing until it is out: so it is never lost on the way.
+    let _ = c.puts(session, b, l)?
+    let done = c.change(.Place(wire.OpPlace { block: b.block.key, at: .Detached(wire.PlaceAtDetached { session, why: .Hidden }) }), [])?
+    lua.object([("layer_id", lua.text("$LAYER${block_id(b.block.alias)}")), ("revision", revision(done, session))])
+}
+
+/// What changes a layer that is there.
+pub fn Calls.change_layer(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (b, l) = c.layer(args)?
+    let now = l.clone()
+    match method {
+        "session.resize_layer" => { now.bounds = bounds(args)? },
+        "session.raise_layer" | "session.lower_layer" => { now.z = c.moved(args, b, l, method == "session.raise_layer")? },
+        _ => {
+            now.is_minimized = match required(args, "state")? { "minimized" => true, "normal" => false, _ => fail bad("state must be normal or minimized") }
+            if flag(args, "focus")? {
+                if now.is_minimized { fail bad("a minimized layer can't have the focus") }
+                now.z = c.moved(lua.object([]), b, l, true)?
+            }
+        },
+    }
+    let done = if now == l { lua.object([("revision", std.json.Value.from_u64(c.whole()?.view.r#view))]) } else { c.puts(session, b, now)? }
+    if flag(args, "focus")? { c.shown_if_any(session, b.block.key)? }
+    done
+}
+
+/// Just past `relative_layer_id`, or past all others.
+priv fn Calls.moved(c: Calls, args: std.json.Value, b: wire.BlockView, l: Layer, up: bool) -> f64 fails { Wrong } {
+    let w = c.whole()?
+    let past: Option<f64> = .None
+    if optional(args, "relative_layer_id")? is .Some(_) {
+        let (_, other) = c.layer(args, "relative_layer_id")?
+        if other.window != l.window { fail bad("both layers must be over one window") }
+        past = .Some(other.z)
+    }
+    let all: Vec<f64> = []
+    for t in w.view.tabs { if t.key.text() == l.window { for (other, of) in w.layers(t) { if of.block.key != b.block.key { all.push(other.z) } } } }
+    place_past(all, past, l.z, up)
+}
+
+/// `all` are the others, in their order.
+pub fn place_past(all: Vec<f64>, past: Option<f64>, now: f64, up: bool) -> f64 {
+    if all.is_empty() { return now }
+    let .Some(from) = past else { return if up { std.num.max(now, all[all.len() - 1] + 1.0) } else { std.num.min(now, all[0] - 1.0) } }
+    let next: Option<f64> = .None
+    for z in all { if up { if z > from && next is .None { next = .Some(z) } } else if z < from { next = .Some(z) } }
+    if next is .Some(z) { (from + z) / 2.0 } else if up { from + 1.0 } else { from - 1.0 }
+}
+
+/// With what runs in it.
+pub fn Calls.close_layer(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (b, _) = c.layer(args)?
+    c.revised(session, closes(.Block(b.block.key)))?
+}

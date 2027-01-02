@@ -1,0 +1,152 @@
+/// Why the store refused. Whatever failed wrote nothing.
+namespace store
+
+@derive(Eq, Show)
+pub enum Error {
+    /// SQLite reported an error.
+    Sqlite(Fault),
+    /// A row could not be written so that it reads back.
+    Row(str),
+    /// The system refused something about a file.
+    Io { code: i32, file: str },
+    /// There is no store here.
+    Missing(str),
+    /// Only a 1.x store is here. Nothing here converts one.
+    OnlyOld(str),
+    /// The file is something else, such as a 1.x store.
+    NotOurs(str),
+    /// Making the store never finished: nothing in it or beside it holds a record. It may be made again.
+    Unfinished(str),
+    /// There is a store here already.
+    Exists(str),
+    /// Another server holds the store.
+    InUse(str),
+    /// Another connection wrote to it, so what this server knows is old.
+    StaleWriter(str),
+    /// A newer build wrote something that this one would misread.
+    TooNew { needs: u32, reads: u32 },
+    /// Damaged beyond what can be put right for certain. It was not changed. `backups` are copies from before, the
+    /// newest first.
+    Damaged { why: str, backups: Vec<str> },
+    /// The backup can't take the store's place. Nothing was changed.
+    BadBackup { backup: str, why: str },
+    /// The backup is of another host's store. Nothing was changed.
+    OtherHost(str),
+    /// The disk is full. The store is as it was.
+    Full(str),
+    /// A copy of the store at `at` would not fit beside it.
+    NoRoom { at: str, needs: u64, free: u64 },
+    /// The records to start with break a rule.
+    Seed(str),
+    /// A link where the store or one of its files should be.
+    Link(str),
+    /// A commit before this one never arrived, or this one is old.
+    OutOfOrder { needs: u64, given: u64 },
+    /// The bytes that belong to a block did not come with the request, or are not the ones it named.
+    Beside { block: wire.BlockKey, what: str, why: str },
+    /// No copy of the store was made.
+    Copy(str),
+    /// A plugin's value was not stored.
+    Refused(Refusal),
+}
+
+/// Why a plugin's value was not stored. The store is unchanged.
+@derive(Eq, Show)
+pub enum Refusal {
+    /// The key or the value is over its limit, or the place or the host is.
+    Bound(str),
+    /// The key begins with `phux.`, and is the server's.
+    Reserved,
+    /// It has another revision than expected. 0: it is not there.
+    Stale { current: u64 },
+}
+
+pub fn Refusal.text(r: Refusal) -> str {
+    match r {
+        .Bound(why) => why.clone(),
+        .Reserved => "a key beginning with phux. is the server's",
+        .Stale { current } => "it is at revision $current",
+    }
+}
+
+priv fn damaged(why: str) -> Error { .Damaged { why: why.clone(), backups: [] } }
+
+/// For a person.
+pub fn Error.text(e: Error) -> str {
+    match e {
+        .Sqlite(fault) => "2.0 store: ${fault.text}",
+        .Row(why) => "2.0 store row: $why",
+        .Io { code, file } => "2.0 store: $file: system error $code",
+        .Missing(at) => "no 2.0 store at $at",
+        .OnlyOld(at) => "$at is a 1.x store and there is no 2.0 store beside it; convert it first",
+        .NotOurs(at) => "$at is not a 2.0 store",
+        .Unfinished(at) => "the 2.0 store at $at was never finished",
+        .Exists(at) => "there is already a 2.0 store at $at",
+        .InUse(at) => "the 2.0 store at $at is held by another phux server",
+        .StaleWriter(at) => "the 2.0 store at $at changed through another connection; refusing stale writes",
+        .TooNew { needs, reads } => "the 2.0 store needs a build that reads format $needs; this one reads $reads",
+        .Damaged { why, backups } => "the 2.0 store is damaged: $why${offer(backups)}",
+        .BadBackup { backup, why } => "$backup can't be restored: $why",
+        .OtherHost(at) => "$at is a store of another host; its blocks and keys are not this one's",
+        .Full(at) => "the disk that holds the 2.0 store at $at is full; free some space and try again",
+        .NoRoom { at, needs, free } => "a new version of phux first tries itself on a copy of the store, and there is no room for that beside $at: it needs ${needs / 1_000_000 + 1} MB, and ${free / 1_000_000} MB are free",
+        .Seed(why) => "the records for a new 2.0 store are not valid: $why",
+        .Link(at) => "$at is a link; a 2.0 store must be a plain file",
+        .OutOfOrder { needs, given } => "commit $given was given to the 2.0 store, which needs $needs next",
+        .Beside { block, what, why } => "the $what of block $block $why",
+        .Copy(why) => "snapshot: $why",
+        .Refused(refusal) => refusal.text(),
+    }
+}
+
+priv fn offer(backups: Vec<str>) -> str {
+    if backups.is_empty() { return "; there is no backup of it" }
+    "; its newest backup is ${backups[0]}, which must not be copied over it by hand"
+}
+
+/// With less than this free, a failure to read or write is put down to that. SQLite needs room for its
+/// shared-memory file and for a commit.
+priv const NEEDS: u64 = 1048576
+/// A user may have no more there. `std` has no name for it, and the other system means no failure of a file by it.
+priv const QUOTA_LINUX: i32 = 122
+priv const QUOTA_MAC: i32 = 69
+
+/// On a full disk SQLite may only say "disk I/O error": it can't make a file it needs before it reads anything.
+pub fn Error.is_full(e: Error, left: Option<u64>) -> bool {
+    match e {
+        // It could not make its shared-memory file as large as it must be, or not even begin it.
+        .Sqlite(f) if f.code == SQLITE_IOERR_SHMSIZE || f.code == SQLITE_IOERR_SHMOPEN => true,
+        .Sqlite(f) => match f.kind() {
+            SQLITE_FULL => true,
+            SQLITE_IOERR | SQLITE_CANTOPEN => if left is .Some(n) { n < NEEDS } else { false },
+            _ => false,
+        },
+        .Io { code, .. } => code == std.os.ENOSPC || code == QUOTA_LINUX || code == QUOTA_MAC,
+        _ => false,
+    }
+}
+
+pub fn Error.is_damage(e: Error) -> bool {
+    match e {
+        .Sqlite(f) => match f.kind() { SQLITE_CORRUPT | SQLITE_NOTADB | SQLITE_CONSTRAINT => true, _ => false },
+        _ => false,
+    }
+}
+
+/// Whether the same may succeed later: when the disk has room or works again, or another connection is out of the way.
+/// Nothing else mends itself.
+pub fn Error.may_pass(e: Error) -> bool {
+    match e {
+        .Full(_) | .Io { .. } => true,
+        .Sqlite(f) => match f.kind() { SQLITE_IOERR | SQLITE_BUSY | SQLITE_LOCKED => true, _ => false },
+        _ => false,
+    }
+}
+
+/// What it means for the store at `path`: a full disk, or damage, for which the backups are offered.
+pub fn Error.at(move e: Error, path: str) -> Error needs { std.os.Libc, std.sys.Clock, Disk } {
+    if e.is_full(space_left(path)) { return .Full(path.clone()) }
+    if e.is_damage() { if e is .Sqlite(f) { return .Damaged { why: f.text.clone(), backups: backups(path) } } }
+    if e is .Damaged { why, .. } { return .Damaged { why: why.clone(), backups: backups(path) } }
+    e
+}

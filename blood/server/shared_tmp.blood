@@ -1,0 +1,41 @@
+/// The folder of the sockets in `/tmp`, looked at before this server uses it. Anyone may make a folder there.
+/// One made first under this person's name would give their terminals to whoever listens in it.
+/// crates/phux-config-core/src/socket/shared_tmp.rs is the reference.
+/// A copy of blood/cli/link/shared_tmp.blood, until both have it from blood/config/place.
+namespace phuxd
+
+/// Why a socket is not used whose folder in `/tmp` others control: it is a link, somebody else's, or open to them. Any
+/// other path is the choice of whoever named it.
+pub fn shared_folder(socket: str) -> Option<str> needs { std.sys.Env, std.os.Libc } {
+    let dir = fallback_of(socket, "phux-${place.user()}") ?? { return .None }
+    // Without a number of our own no folder is ours.
+    wrong_with(dir, std.os.current_euid() ?? std.u32.MAX)
+}
+
+/// The folder of `socket` if it is `/tmp/NAME` or, with a profile, `/tmp/NAME-PROFILE`. It is written without what a path
+/// does not need, because a `/` at its end would follow a link.
+priv fn fallback_of(socket: str, name: str) -> Option<str> {
+    if !socket.starts_with("/") { return .None }
+    let parts: Vec<str> = [p.clone() for p in socket.split("/") if !p.is_empty() && p != "."]
+    let _ = parts.pop() ?? ""
+    let own = parts.pop() ?? { return .None }
+    if parts != ["tmp"] && parts != ["private", "tmp"] { return .None }
+    let rest = own.strip_prefix(name) ?? { return .None }
+    if !rest.is_empty() && !rest.starts_with("-") { return .None }
+    .Some("/${std.text.join(parts, "/")}/${own}")
+}
+
+priv fn wrong_with(dir: str, uid: u32) -> Option<str> needs { std.os.Libc } {
+    let stat = match try std.os.lstat_bytes(std.bytes.of_str(dir)) {
+        .Ok(s) => s,
+        // No folder, no server: whoever connects hears it.
+        .Err(e) if e.code == std.os.ENOENT => return .None,
+        .Err(e) => return .Some("refusing to use ${dir}: ${e}"),
+    }
+    let mode = std.sys.stat_mode(stat)
+    let wrong = if mode & 0o170000 != 0o040000 { "is not a directory" }
+        else if std.sys.stat_uid(stat) != uid { "belongs to another user" }
+        else if mode & 0o022 != 0 { "can be written by other users" }
+        else { return .None }
+    .Some("refusing to use ${dir}: it ${wrong}")
+}

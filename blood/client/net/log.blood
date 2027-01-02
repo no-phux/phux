@@ -1,0 +1,45 @@
+/// What the client did, in a file for whoever looks into it. Only who sets PHUX_LOG or RUST_LOG has one. Nothing that a
+/// person typed or a program showed is in it.
+namespace bphux.net
+
+/// Without a `path` there is none.
+pub struct ClientLog { priv path: str = "", priv json: bool = false, priv most: words.Told = .Nothing, priv was: str = "" }
+
+/// Where it goes and how much of it, if the person wants one.
+pub fn log_place(named: Option<str>, filter: Option<str>, usual: str) -> Option<(str, words.Told)> {
+    let level = if filter is .Some(f) { words.level_in(f) } else { Option<words.Told>.None }
+    if named is .Some(path) { return .Some((path.clone(), level ?? .Info)) }
+    let level = level ?? .Nothing
+    if level == .Nothing { .None } else { .Some((usual.clone(), level)) }
+}
+
+pub fn ClientLog.open(state: str) -> ClientLog needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    let usual = "${state}/client-${std.sys.Process.pid()}.log"
+    let (path, most) = log_place(std.sys.Env.var_non_empty("PHUX_LOG"), std.sys.Env.var_non_empty("RUST_LOG"), usual) ?? { return ClientLog {} }
+    if path == usual && !(std.sys.Fs.exists(state) ?? false) { std.sys.Fs.create_dir_mode(state, 0o700) ?? {} }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 0o600) catch { _ => { std.sys.Stdio.eprintln("phux: warning: no log of this client: $path can't be written"); return ClientLog {} } }
+    std.sys.Fs.close_quiet(move fd)
+    ClientLog { path, json: std.text.ascii_lower_str(std.sys.Env.var("PHUX_LOG_FORMAT") ?? "") == "json", most }
+}
+
+pub fn ClientLog.says(l: ClientLog, level: words.Told, text: str) needs { std.os.Libc, std.sys.Clock } {
+    if l.path.is_empty() || level > l.most { return }
+    // Nobody waits for a pipe.
+    let fd = std.os.open(l.path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) ?? { return }
+    std.os.write_all(fd, std.bytes.of_str(words.log_line(level, "phux", text, [], std.sys.Clock.wall(), l.json))) ?? {}
+    std.os.close_quiet(move fd)
+}
+
+/// Says how it stands with the server, when that is news.
+pub fn ClientLog.follows(mut l: ClientLog, now: bphux.state.Connection, session: str) needs { std.os.Libc, std.sys.Clock } {
+    if l.path.is_empty() { return }
+    let (level, text): (words.Told, str) = match now {
+        .Connecting => return,
+        .Attached => (.Info, "attached to ${session}"),
+        .Lost { why, .. } => (.Warning, "the connection is lost: ${why}"),
+        .Ended { why } => (.Info, if why.is_empty() { "the session is over" } else { "the session is over: ${why}" }),
+    }
+    if text == l.was { return }
+    l.says(level, text)
+    l.was = text
+}

@@ -22,7 +22,7 @@ use crate::pipe::{Found, carry, is_old, sign_in};
 use crate::policy::PolicyEngine;
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
-use crate::runtime::listeners::{IsBehind, one_is_beside};
+use crate::runtime::listeners::{ComesFirst, looked_for};
 
 /// It is the server's build or it is of no use.
 const BUILD: &str = env!("CARGO_PKG_VERSION");
@@ -202,7 +202,7 @@ fn does<E: Display>(what: impl Future<Output = Result<(), E>>) -> ExitCode {
 
 /// Write down what happens, for as long as this is kept.
 fn logs() -> impl Sized {
-    let log = crate::telemetry::init()
+    let log = crate::telemetry::init_at_once()
         .inspect_err(|why| complain(&format!("phux-edge has no log: {why}")));
     crate::telemetry::install_server_panic_hook();
     log
@@ -242,6 +242,8 @@ fn keeps_the_log(dir: &Path, words: OwnedFd) -> ExitCode {
                 SignalKind::hangup(),
                 SignalKind::terminate(),
             ])?;
+            // Here and not in the edge: a server can go on for long without that.
+            tokio::task::spawn_local(crate::telemetry::run_log_rotation_task());
             keep(stream(words)?, dir, BUILD).await
         })
     });
@@ -254,7 +256,7 @@ fn keeps_the_log(dir: &Path, words: OwnedFd) -> ExitCode {
     }
 }
 
-fn runtime() -> io::Result<tokio::runtime::Runtime> {
+pub(super) fn runtime() -> io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -390,13 +392,14 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
     let runtime = runtime().map_err(|why| why.to_string())?;
     let socket = asked.socket;
     let around = around(&socket, asked.phux)?;
-    let comes_first = Box::new(move || -> IsBehind {
+    let comes_first = Box::new(move || -> ComesFirst {
         let socket = socket.clone();
-        Box::new(move || one_is_beside(&socket))
+        Box::new(move || looked_for(&socket))
     });
     tokio::task::LocalSet::new()
         .block_on(&runtime, async {
             outlives(&[SignalKind::interrupt(), SignalKind::hangup()])?;
+            reaps()?;
             let sockets = (stream(words)?, stream(hands)?);
             Ok(serve(sockets, BUILD, listening, &seen, comes_first, around).await)
         })
@@ -420,6 +423,13 @@ pub(super) fn around(socket: &Path, phux: Option<PathBuf>) -> Result<Around, Str
 fn stream(fd: OwnedFd) -> io::Result<UnixStream> {
     rustix::io::ioctl_fionbio(&fd, true)?;
     UnixStream::from_std(fd.into())
+}
+
+/// tokio waits for a child that was dropped only once something wakes it, and hears
+/// of ended children only after that. So that one stayed for as long as the edge had
+/// nothing to do. This lets each child that ends wake it.
+pub(super) fn reaps() -> io::Result<()> {
+    outlives(&[SignalKind::child()])
 }
 
 /// A terminal sends that to the server too, which then says when to end. What

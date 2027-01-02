@@ -73,22 +73,22 @@ priv fn spaces(state: desk.finder.State, f: desk.base.Facts, o: desk.base.Over, 
                     if count > 0 { space_strip(state, f, rows, count, panes, mut v) }
                     v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: 12.0 }) { mut v =>
                         for i in count..rows.len() {
-                            desk.base.button(f, rows[i].title, rows[i].title, .Calm, mut v, .Finder(.Take { row: .Some(i) }))
+                            desk.base.button(f, rows[i].title, rows[i].title, .Calm, mut v, .Finder(.Take { row: .Some(rows[i].name.clone()) }))
                         }
                     }
                 }
                 v.describe_dialog()
                 v.describe_label("Sessions")
                 v.on_click(.Away)
-                space_keys(state, count, mut v)
+                space_keys(state, rows, count, mut v)
             }
         }
     }
 }
 
-priv fn space_keys(state: desk.finder.State, count: u64, mut v: ui.View<Msg>) {
+priv fn space_keys(state: desk.finder.State, rows: [desk.finder.Row], count: u64, mut v: ui.View<Msg>) {
     if count == 0 { return }
-    v.key(.Enter, ui.Mods {}, .Finder(.Take { row: .Some(space_row(space_index(state, count), count)) }))
+    v.key(.Enter, ui.Mods {}, .Finder(.Take { row: .Some(rows[space_row(space_index(state, count), count)].name.clone()) }))
     v.key(.Left, ui.Mods {}, .Finder(.Browse { by: -1 }))
     v.key(.Right, ui.Mods {}, .Finder(.Browse { by: 1 }))
     v.on_input { move e =>

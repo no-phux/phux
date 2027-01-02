@@ -1,0 +1,97 @@
+/// What a script waits for: an event, what a program wrote or its end, or a time.
+namespace lua
+
+/// Looks after the programs, and answers the wait if it is over.
+pub fn Runtime.came(mut rt: Runtime, wait: Wait) -> Option<std.json.Value> needs { Io } {
+    let now = std.sys.Clock.now()
+    for i in 0..rt.procs.len_linear() { rt.procs[i].look(now, rt.late, mut rt.heard) }
+    if wait.hears || wait.id is .Some(_) {
+        if !rt.heard.is_empty() {
+            let one = rt.heard.remove(0) ?? { return .None }
+            return .Some(object([("output", object([("id", number(one.id.to_f64())), ("stderr", .Bool { value: one.stderr }), ("text", text(one.text))]))]))
+        }
+    }
+    if wait.hears { if rt.events.pop_front() is .Some(event) { return .Some(object([("event", event)])) }; if rt.is_alone { return .Some(object([("lost", .Bool { value: true })])) } }
+    if wait.id is .Some(id) {
+        let .Some(i) = rt.proc_at(id) else { return .Some(object([])) }
+        if rt.procs[i].is_over(now) { return .Some(object([("over", rt.procs[i].said())])) }
+    }
+    if now >= wait.until { .Some(object([])) } else { .None }
+}
+
+/// For how long nothing has to be looked at.
+pub fn Runtime.rests(rt: Runtime, wait: Wait) -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let out = wait.until.saturating_sub(now)
+    for p in rt.procs.view_linear() { if p.exit is .None || !p.is_over(now) { out = std.num.min(out, if now < p.started + SECOND { SOON_NS } else { LATER_NS }) } }
+    out
+}
+
+priv fn Runtime.proc_at(rt: Runtime, id: u64) -> Option<u64> { for i in 0..rt.procs.len_linear() { if rt.procs[i].id == id { return .Some(i) } }; .None }
+
+pub fn until(asked: std.json.Value) -> u64 needs { std.sys.Clock } {
+    if asked.get_view("wait") is .Some(wait) { std.sys.Clock.now() + to_ns(wait.as_f64() ?? 0.0) } else { std.u64.MAX }
+}
+
+/// Does what it asks of the programs and of time, and says whether it was that.
+pub fn Runtime.hears_exec(mut rt: Runtime, op: str, asked: std.json.Value) -> bool needs { Io } {
+    let id: u64 = if asked.get_view("id") is .Some(id) { id.as_u64() ?? 0 } else { 0 }
+    match op {
+        "exec" => rt.starts(id, asked),
+        "wait" => rt.waits = .Some(Wait { id: .Some(id), hears: false, until: until(asked) }),
+        "next" => rt.waits = .Some(Wait { id: .None, hears: true, until: until(asked) }),
+        "sleep" => rt.waits = .Some(Wait { id: .None, hears: false, until: until(asked) }),
+        "stop" => {
+            for one in items_in(asked, "ids") { if rt.proc_at(one.as_u64() ?? 0) is .Some(i) { let _ = rt.procs[i].signal(std.os.SIGTERM) } }
+            rt.answer(.Null)
+        },
+        "write" | "close" | "kill" | "running" => rt.does_to(op, id, asked),
+        _ => return false,
+    }
+    true
+}
+
+priv fn Runtime.starts(mut rt: Runtime, id: u64, spec: std.json.Value) needs { Io } {
+    let argv = items_in(spec, "argv")
+    let program = if argv.is_empty() { "" } else { argv[0].as_str() ?? "" }
+    if (try rt.options.may.may_run(program)) is .Err(no) { return rt.denies(no.text()) }
+    // Those that ended and that nobody can ask about any more would only take room.
+    if rt.procs.len_linear() >= MOST_KEPT { rt.forget_one() }
+    match try start_proc(id, spec, rt.options.rex_bin) {
+        .Ok(p) => {
+            let pid = p.child.pid()
+            rt.procs.push_linear(move p)
+            rt.answer(object([("pid", number(pid.to_f64()))]))
+        },
+        .Err(no) => rt.denies(no.why),
+    }
+}
+
+/// So many programs can be asked what came of them. The oldest that ended goes first.
+priv const MOST_KEPT: u64 = 256
+
+priv fn Runtime.forget_one(mut rt: Runtime) needs { Io } {
+    let now = std.sys.Clock.now()
+    for i in 0..rt.procs.len_linear() {
+        if !rt.procs[i].is_over(now) { continue }
+        if rt.procs.try_remove(i) is .Some(p) { (move p).leave() }
+        return
+    }
+}
+
+priv fn Runtime.does_to(mut rt: Runtime, op: str, id: u64, asked: std.json.Value) needs { Io } {
+    let .Some(i) = rt.proc_at(id) else { return if op == "write" { rt.denies("the program has ended") } else { rt.answer(.Bool { value: false }) } }
+    rt.procs[i].look(std.sys.Clock.now(), rt.late, mut rt.heard)
+    match op {
+        "write" => {
+            if !rt.procs[i].keeps_stdin { return rt.denies("stdin is closed") }
+            if rt.procs[i].exit is .Some(_) { return rt.denies("Broken pipe") }
+            rt.procs[i].unsent.push_bytes(narrow(text_in(asked, "text") ?? ""))
+            rt.procs[i].feed()
+            rt.answer(.Null)
+        },
+        "close" => { rt.procs[i].keeps_stdin = false; rt.procs[i].feed(); rt.answer(.Null) },
+        "kill" => { let done = if signal_named(text_in(asked, "signal") ?? "") is .Some(n) { rt.procs[i].signal(n) } else { false }; rt.answer(.Bool { value: done }) },
+        _ => rt.answer(.Bool { value: rt.procs[i].exit is .None }),
+    }
+}

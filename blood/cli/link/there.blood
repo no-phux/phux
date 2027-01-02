@@ -1,0 +1,269 @@
+/// Another computer: `--remote [USER@]HOST[:PORT]`, and how it is reached.
+///
+/// `phux-edge pipe HOST` is the way there. It has the routes, pins and keys, and this program one end of a socket pair:
+/// one line says how it went, and frames follow as on the socket of this computer. Each connection is a new pipe.
+namespace phux.there
+
+@derive(Eq, Show)
+pub struct Place { pub user: str, pub host: str, pub port: Option<u16> }
+
+/// Greets the server of `computer`, where others see that `name` is connected. `starts` says whether one is started there
+/// when none runs.
+pub fn greeted(computer: str, starts: bool, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    try { tried(computer, starts, wait, name)? } catch { why => fail judged(computer, why) }
+}
+
+/// The same for who wants to be there: a server is started if none runs, which the second value says.
+pub fn entered(computer: str, wait: u64) -> (phux.line.Line, bool) needs { phux.Io } fails { phux.Refusal } {
+    match try greeted(computer, false, wait) {
+        .Ok(l) => return (l, false),
+        .Err(no) => if no.code != "no_server" { fail no },
+    }
+    (greeted(computer, true, if wait == 0 { 0 } else { std.num.max(wait, STARTS_WITHIN) })?, true)
+}
+
+priv const STARTS_WITHIN: u64 = 20 * phux.SECOND
+
+/// The edge has its own limits for the way, and a person may still have to sign in.
+priv fn tried(computer: str, starts: bool, wait: u64, name: str) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+    by_way(computer, opened(computer, starts)?, wait, name)?
+}
+
+/// Greets the server of `computer` at the end of a way that is being opened.
+pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+    let l = match try phux.line.way(way, wait, name) { .Ok(l) => l, .Err(why) => { std.sys.close_quiet(std.os.from_raw(way)); fail why } }
+    // 1.x may hang up before its refusal is out.
+    if (try l.enter()) is .Err(why) { l.close(); fail if why.is_lost() && is_old(computer) { .Old } else { why } }
+    l
+}
+
+/// The server of `next`, a computer that `computer` has linked.
+pub fn beyond(computer: str, next: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    try {
+        let l = phux.line.way(opened(computer, false)?, wait)?
+        l.on_to(next)?
+        l.enter()?
+        l
+    } catch { why => fail if why is .Away(_) { judged(computer, why) } else { phux.link.refusal(why) } }
+}
+
+/// Starts the way to `computer`. It ends when this end of it is closed, so also with this program.
+pub fn opened(computer: str, starts: bool) -> i32 needs { phux.Io } fails { phux.line.Trouble } {
+    (if starts { Route { name: computer.clone(), words: ["--start", computer.clone()] } } else { to_name(computer) }).opened()?
+}
+
+/// Whether a 1.x server runs there, over a way on which it can't say so itself.
+priv fn is_old(computer: str) -> bool needs { phux.Io } {
+    let c = std.sys.argv_command(edge(["is-old", computer.clone()]) ?? { return false })
+    c.stderr = .Null
+    let done = std.sys.Process.run_status(c) ?? { return false }
+    done.status is .Code { code: 0 }
+}
+
+/// What a person reads when the server there is not met.
+pub fn judged(computer: str, why: phux.line.Trouble) -> phux.Refusal needs { phux.Io } {
+    match why {
+        .Away(said) => away(computer, said),
+        .Old => phux.link.old(computer),
+        .Newer | .Refused(_) => phux.link.refusal(why),
+        .NotLetIn(_) => new_key(computer),
+        .Silent(ns) => phux.refused("timeout", "the server on '${computer}' did not answer within ${phux.line.seconds(ns)} s", "`phux host ls` says how each computer is", 4),
+        _ => not_reached(computer, why.text()),
+    }
+}
+
+/// From the line of the edge: `lost WHY`, `refused WHY` or `sign-in WHY`.
+priv fn away(computer: str, said: str) -> phux.Refusal needs { phux.Io } {
+    let at = said.find(" ") ?? said.len()
+    let why = plain(said[at..].trim())
+    let r = lost(computer, why, "`phux attach ${computer}` starts it")
+    // ssh asks nobody on this way.
+    if r.code == "transport" && said[..at] == SIGN_IN && !is_other_key(why) { r.remedy = "${SIGNS_IN}`phux attach ${phux.shell_word(computer)}`" }
+    if r.code == "transport" && said[..at] == "refused" && is_unresolved(computer, why) { r.code = "remote_unresolved" }
+    r
+}
+
+/// What the edge says when a person has to answer ssh first.
+pub const SIGN_IN: str = "sign-in"
+priv const SIGNS_IN: str = "sign in with "
+pub fn is_sign_in(no: phux.Refusal) -> bool { no.remedy.starts_with(SIGNS_IN) }
+/// Somebody else may answer there, as the edge words it. Signing in would not help, and nothing more is tried.
+priv fn is_other_key(why: str) -> bool { ["a different host key than", "host key has been revoked"].any({ said => why.contains(said) }) }
+
+/// The server here is the way to `computer`, and does not get there.
+pub fn cut_off(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
+    if why.contains(NO_SERVER) {
+        let old = if why.contains(OLD_SERVER) { " but its 1.x one, whose programs go on in it" } else { "" }
+        return phux.refused("no_server", "${NONE_RUNS}'${computer}'${old}", "`phux server` on '${computer}' starts it", 1)
+    }
+    lost(computer, "${DIALED}${why}", "")
+}
+
+priv fn lost(computer: str, why: str, starts: str) -> phux.Refusal needs { phux.Io } {
+    if why.starts_with(NONE_RUNS) { return phux.refused("no_server", why, starts, 1) }
+    if REFUSED_KEY.any({ words => why.contains(words) }) { return new_key(computer) }
+    let r = not_reached(computer, why)
+    if why.starts_with(NOBODY) || UNANSWERED.any({ words => why.contains(words) }) { r.exit = 4 }
+    r
+}
+
+/// crates/phux-client-runtime/src/connection/ssh/far_command.rs
+priv const NO_SERVER: str = "cannot connect to server socket"
+priv const OLD_SERVER: str = "a phux 1.x server runs there"
+priv const DIALED: str = "transport connect error: "
+/// An address at which nobody listens. ssh that is refused is another thing: there is a computer.
+priv const NOBODY: str = "transport connect error: dial "
+priv const NONE_RUNS: str = "no phux server runs on "
+/// crates/phux-client-runtime/src/reconnect.rs. The last is what a hub of before says.
+priv const REFUSED_KEY: [str; 3] = ["HTTP error: 401", "refused this device's credential", "pairing token refused"]
+/// crates/phux/src/exit_codes.rs, and the edge's own word for it.
+priv const UNANSWERED: [str; 5] = ["timed out", "No route to host", "Network is unreachable", "Host is down", "no answer within"]
+
+/// 4 when nobody answers there, as for every way to another computer.
+pub fn exit_for(why: str) -> u8 { if UNANSWERED.any({ words => why.contains(words) }) { 4 } else { 1 } }
+
+/// Only what is said, without who passed it on.
+priv fn plain(why: str) -> str {
+    let words = why.strip_prefix("attach loop ") ?? why
+    words = words.strip_prefix("io error: ") ?? words
+    if words.starts_with("stdio bridge closed (") { let at = words.find("): ") ?? { return words.clone() }; return words[at + 3..].clone() }
+    words.clone()
+}
+
+/// Nobody added it, or nothing goes there now: to try again would not help.
+priv fn is_unresolved(computer: str, why: str) -> bool needs { phux.Io } {
+    let c = phux.cfg.in_use() ?? { return true }
+    let host = match try read(computer, "--remote") { .Ok(p) => p.host, .Err(_) => return true }
+    let .Some(entry) = phux.far.added(c, host) else { return true }
+    entry.paused || !why.starts_with(DIALED)
+}
+
+pub fn entry_of(computer: str) -> Option<config.RemoteConfigEntry> needs { phux.Io } { phux.far.added(phux.cfg.in_use() ?? { return .None }, computer) }
+
+priv fn not_reached(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
+    phux.refused("transport", "${away_words(computer)}${why}", repairs(entry_of(computer)), 1)
+}
+
+priv fn away_words(computer: str) -> str { "the computer '${computer}' is not reached: " }
+
+/// Only the reason, for a list that names the computer.
+pub fn why_alone(computer: str, said: str) -> str { (said.strip_prefix(away_words(computer)) ?? said).clone() }
+
+/// Less still: without that it was dialed.
+pub fn bare(computer: str, said: str) -> str { let why = why_alone(computer, said); (why.strip_prefix(DIALED) ?? why).clone() }
+
+/// The name of a computer here may be nothing to ssh.
+pub fn repairs(entry: Option<config.RemoteConfigEntry>) -> str {
+    let .Some(e) = entry else { return "`phux host ls` lists the computers" }
+    if e.endpoint.starts_with("ssh://") { return "`ssh ${by_ssh(e)}` shows whether it answers; `phux host ls` lists it" }
+    "`${add_command(e)}` checks the connection and repairs it"
+}
+
+/// The server there says only that it refuses the key, and not why.
+priv fn new_key(computer: str) -> phux.Refusal needs { phux.Io } {
+    let entry = entry_of(computer)
+    let remedy = match entry {
+        .None => repairs(.None),
+        .Some(e) => how_anew(e),
+    }
+    let r = phux.refused("transport", "${away_words(computer)}it doesn't take this computer's key, which was taken back, has run out or was never right", remedy, 1)
+    r.is_final = true
+    r
+}
+
+/// How a person gets another key there. Who came with a link has no ssh to do it over.
+priv fn how_anew(e: config.RemoteConfigEntry) -> str needs { phux.Io } {
+    let command = anew(e)
+    if !is_by_ssh(e) { "ask there for a new link, then `${command}`" } else if is_to_renew(e) { "renew it with `${command}`" } else { "`${command}` adds this computer anew" }
+}
+
+pub fn anew(e: config.RemoteConfigEntry) -> str needs { phux.Io } {
+    let name = phux.shell_word(e.name)
+    if !is_by_ssh(e) { "phux host add ${name} --code LINK" } else if is_to_renew(e) { "phux host renew ${name}" } else { add_command(e) }
+}
+
+priv fn is_by_ssh(e: config.RemoteConfigEntry) -> bool { e.ssh is .Some(_) || e.endpoint.starts_with("ssh://") }
+
+/// One that was taken back has nothing to pass on. One that runs out has, and one whose renewal broke off.
+priv fn is_to_renew(e: config.RemoteConfigEntry) -> bool needs { phux.Io } {
+    if is_unfinished(e.name) { return true }
+    let .Some(s) = phux.cert.span_at(e.client_cert ?? "") else { return false }
+    s.due(phux.cert.now()) is .Some(_)
+}
+
+/// Says that the key for it runs out soon. It is dialed all the same: whoever is there decides.
+pub fn warn_of_end(computer: str, mut out: phux.Out) needs { phux.Io } {
+    let .Some(e) = entry_of(computer) else { return }
+    let .Some(path) = e.client_cert else { return }
+    if phux.cert.due_at(path) is .Some(why) { out.say_once(.Warn, "${e.name}: the workload client certificate ${why}; ${how_anew(e)}") }
+}
+
+/// Whether a renewal of its key broke off, which the next one finishes.
+priv fn is_unfinished(name: str) -> bool needs { phux.Io } {
+    match try place.at_end("${place.state_dir()}/remotes/${name}.renewal") { .Ok(s) => s.len > 0, .Err(_) => false }
+}
+
+/// What ssh is given for it, as a word to copy.
+pub fn by_ssh(e: config.RemoteConfigEntry) -> str {
+    if e.ssh is .Some(there) { return phux.shell_word(there) }
+    phux.shell_word(e.endpoint.strip_prefix("ssh://") ?? e.name)
+}
+
+/// The usual port of QUIC, which needs no word.
+priv const USUAL: str = "8788"
+
+/// The command that sets it up again over ssh.
+pub fn add_command(e: config.RemoteConfigEntry) -> str {
+    let port = ""
+    if e.endpoint.starts_with("quic://") {
+        let at = e.endpoint.rfind(":") ?? 0
+        let n = e.endpoint[at + 1..]
+        if phux.is_digits(n) && n != USUAL { port = " --quic-port ${n}" }
+    }
+    "phux host add ${by_ssh(e)} --name ${phux.shell_word(e.name)}${port}"
+}
+
+pub fn read(typed: str, label: str) -> Place fails { phux.Refusal } {
+    let raw = typed.trim()
+    if raw.is_empty() { fail no("${label} needs a target, e.g. ${label} me@mini") }
+    if raw.contains("://") {
+        fail no("${label} takes [USER@]HOST[:PORT], not a URI (got ${named(raw)}); register a full endpoint with `phux host add NAME ${raw}`")
+    }
+    let from = if raw.contains("@") { (raw.rfind("@") ?? 0) + 1 } else { 0 }
+    if from == 1 { fail no("${label} target ${named(raw)} has an empty user") }
+    let user = if from == 0 { "" } else { raw[..from - 1].clone() }
+    let (host, port) = host_and_port(raw[from..].clone(), label)?
+    if host.is_empty() { fail no("${label} target ${named(raw)} has an empty host") }
+    // ssh would take it for an option.
+    if raw.starts_with("-") || host.starts_with("-") { fail no("${label} needs [USER@]HOST[:PORT], got ${named(raw)}") }
+    let first = host.byte(0)
+    if host.contains("/") || first == '@' || first == '#' || first == '.' || first == '=' {
+        fail no("${label} host ${named(host)} must not contain '/' or start with a selector sigil (@ # . =)")
+    }
+    Place { user, host, port }
+}
+
+/// As it was typed, between double quotes.
+priv fn named(typed: str) -> str { "\"${phux.plain(typed).replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+
+priv fn no(message: str) -> phux.Refusal { phux.refused("usage_error", message, "run `phux --help` for usage", 2) }
+
+priv fn host_and_port(rest: str, label: str) -> (str, Option<u16>) from {} fails { phux.Refusal } {
+    if rest.starts_with("[") {
+        let end = rest.find("]") ?? { fail no("${label} target ${named(rest)} has an unclosed '['") }
+        let host = rest[1..end].clone()
+        let tail = rest[end + 1..].clone()
+        if tail.is_empty() { return (host, .None) }
+        if !tail.starts_with(":") { fail no("${label} target ${named(rest)} has trailing text after ']'") }
+        return (host, .Some(port_of(tail[1..], label)?))
+    }
+    let parts = rest.split(":")
+    if parts.len() != 2 { return (rest.clone(), .None) }
+    (parts[0].clone(), .Some(port_of(parts[1], label)?))
+}
+
+priv fn port_of(text: str, label: str) -> u16 fails { phux.Refusal } {
+    let n = if phux.is_digits(text) { std.text.parse_u64(text) ?? 0 } else { 0 }
+    if n == 0 || n > 65535 { fail no("${label} port ${named(text)} must be 1..=65535") }
+    n.to_u16()
+}

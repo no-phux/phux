@@ -1,0 +1,160 @@
+/// The socket where programs here find an ssh-agent, and who asks there. Each message has its length in front of it, and
+/// is answered before the next is heard.
+namespace phuxd
+
+priv const BACKLOG_KEYS: i32 = 64
+/// Served at once. One more is closed.
+priv const MOST_KEY_LINES: u64 = 64
+priv const READS_KEYS: u64 = 65536
+
+priv linear struct KeyLine {
+    id: u64,
+    fd: std.os.Fd,
+    block: Option<wire.BlockKey> = .None,
+    /// Who leads the sessions it was started in, which says of which block it is.
+    leaders: Vec<wire.ProcIdentity>,
+    rx: std.bytes.Bytes,
+    tx: std.bytes.Bytes,
+    /// The request that it waits for.
+    waits: Option<u64> = .None,
+    /// Nothing more is heard, and it goes once it has what is written for it.
+    is_last: bool = false,
+    is_gone: bool = false,
+    watched: Option<Wants> = .None,
+}
+
+pub linear struct Keys {
+    door: Option<std.os.Fd>,
+    path: str,
+    lines: Vec<KeyLine>,
+    priv last: u64 = 0,
+    is_watched: bool = false,
+}
+
+/// Listens for programs beside the socket of this server, which is its alone: what is there was left. Without it the
+/// server is as good as ever.
+pub fn Keys.open(socket: str, is_on: bool, mut notes: Vec<str>) -> Keys needs { std.sys.Fs, std.os.Libc } {
+    let path = "$socket.ssh-agent"
+    if (try unlink(path)).is_err() || !is_on { return Keys { door: .None, path, lines: [] } }
+    match try std.os.unix_listen_with_mode(path, BACKLOG_KEYS, 0o600) {
+        .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; Keys { door: .Some(move fd), path, lines: [] } },
+        .Err(why) => { notes.push("ssh-agent forwarding is off: cannot listen at $path: ${why.message()}"); Keys { door: .None, path, lines: [] } },
+    }
+}
+
+/// Where programs find it, if it is on.
+pub fn Keys.at(k: Keys) -> Option<str> { if k.door is .Some(_) { .Some(k.path.clone()) } else { .None } }
+
+/// The poll says that something is there, at the door or for one of them.
+pub fn Keys.ready(mut k: Keys, mut host: Host, id: u64, socket: str, is_gone: bool = false) needs { std.os.Libc, std.sys.Fs, std.sys.Process, Bsd } {
+    if id == 0 { return k.lets_in(host, socket) }
+    let .Some(i) = (k.lines.find_index { one => one.id == id }) else { return }
+    if is_gone && k.lines[i].is_full() { k.lines[i].is_gone = true; return }
+    k.lines[i].hears(mut host)
+}
+
+priv fn Keys.lets_in(mut k: Keys, host: Host, socket: str) needs { std.os.Libc, std.sys.Fs, std.sys.Process, Bsd } {
+    for _ in 0..AT_ONCE {
+        let came = if k.door is .Some(door) { try std.os.accept_nonblocking(door) } else { return }
+        let .Ok(fd) = move came else { return }
+        let peer = try std.os.unix_peer(fd)
+        let .Ok(who) = peer else { std.os.close_quiet(move fd); continue }
+        if !is_us(std.os.current_euid(), who.uid()) || k.lines.len() >= MOST_KEY_LINES { std.os.close_quiet(move fd); continue }
+        let leaders = peer_of(who.pid(), socket, std.sys.Process.pid().to_i32()).leaders.clone()
+        k.last += 1
+        k.lines.push(KeyLine { id: k.last, fd, leaders, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() })
+    }
+}
+
+/// There is more than one request can be that waits for its turn. Only its end is listened for then.
+priv fn KeyLine.is_full(l: KeyLine) -> bool { l.rx.len() >= 4 + LONGEST_KEY_MESSAGE }
+
+priv fn KeyLine.hears(mut l: KeyLine, mut host: Host) needs { std.os.Libc } {
+    if l.is_last || l.is_full() { return }
+    match try l.rx.read_from_fd_upto(l.fd, READS_KEYS) {
+        .Ok(n) => if n == 0 { l.is_gone = true },
+        .Err(e) => l.is_gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
+    }
+    l.asks(mut host)
+}
+
+/// It can ask before the store has that its block runs. Then it waits, or nobody would hear which block that was.
+priv fn KeyLine.is_known(mut l: KeyLine, host: Host) -> bool {
+    if l.block is .Some(_) || l.rx.is_empty() { return true }
+    if host.led_by(l.leaders) is .Some(at) { l.block = .Some(at.block); return true }
+    !host.is_about_to_know(l.leaders)
+}
+
+/// Its next messages, once they are whole and the one before is answered. Who does not read its answers is not heard.
+priv fn KeyLine.asks(mut l: KeyLine, mut host: Host) {
+    if !l.is_known(host) { return }
+    let at: u64 = 0
+    while !l.is_gone && !l.is_last && l.waits is .None && l.tx.len() <= LONGEST_KEY_MESSAGE && l.rx.len() >= at + 4 {
+        let len = std.bytes.load_u32_be(l.rx.view_of(), at).to_u64()
+        // Nobody knows where the next one begins.
+        if len == 0 || len > LONGEST_KEY_MESSAGE { l.is_last = true; l.says([KEYS_REFUSED]); break }
+        if l.rx.len() < at + 4 + len { break }
+        l.waits = host.asks_keys(l.block, l.rx.view_of()[at + 4..at + 4 + len])
+        at += 4 + len
+        if l.waits is .None { l.says([KEYS_REFUSED]) }
+    }
+    if at == 0 { return }
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(l.rx.view_of()[at..])
+    l.rx = move rest
+}
+
+priv fn KeyLine.says(mut l: KeyLine, body: [u8]) { l.tx.push_u32_be(body.len().to_u32()); l.tx.push_bytes(body) }
+
+/// Passes on what was answered, writes what there is, and drops who is gone.
+pub fn Keys.step(mut k: Keys, mut host: Host, mut poll: std.sys.Poller) needs { std.os.Libc, std.sys.Poll } {
+    host.settles_lends()
+    if k.door is .Some(door) { if !k.is_watched { k.is_watched = (try std.sys.Poll.register_fd(mut poll, door.borrow(), Whose.Key(0).token(), interest(.Read))).is_ok() } }
+    for (id, body) in host.takes_key_answers() {
+        let .Some(i) = (k.lines.find_index { one => one.waits == Option.Some(id) }) else { continue }
+        k.lines[i].waits = .None
+        k.lines[i].says(body)
+        k.lines[i].asks(mut host)
+    }
+    let i: u64 = 0
+    while i < k.lines.len() {
+        // Also of who waited until its block is known.
+        if k.lines[i].writes() || k.lines[i].tx.is_empty() { k.lines[i].asks(mut host); let _ = k.lines[i].writes() }
+        k.lines[i].watch(mut poll)
+        if !k.lines[i].is_gone { i += 1; continue }
+        let line = k.lines.remove(i) ?? { continue }
+        if line.waits is .Some(id) { host.forgets_keys(id) }
+        line.close()
+    }
+}
+
+/// Whether there is room for another answer now.
+priv fn KeyLine.writes(mut l: KeyLine) -> bool needs { std.os.Libc } {
+    if l.is_gone || l.tx.is_empty() { return false }
+    match try std.os.send(l.fd, l.tx.view_of()) {
+        .Ok(n) => { let rest = std.bytes.Bytes.new(); rest.push_bytes(l.tx.view_of()[n..]); l.tx = move rest },
+        .Err(e) => l.is_gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
+    }
+    if l.is_last && l.tx.is_empty() { l.is_gone = true }
+    l.tx.is_empty() && !l.is_gone
+}
+
+/// It is always heard, so that its end is known while it waits.
+priv fn KeyLine.watch(mut l: KeyLine, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    let wants: Option<Wants> = if l.is_gone { .None } else if l.is_last { .Some(.Write) } else if l.is_full() { .Some(if l.tx.is_empty() { .Rests } else { .Write }) } else if l.tx.is_empty() { .Some(.Read) } else { .Some(.Both) }
+    if wants == l.watched { return }
+    let token = Whose.Key(l.id).token()
+    if wants is .Some(now) {
+        let done = if l.watched is .Some(_) { try std.sys.Poll.modify_fd(mut poll, l.fd.borrow(), token, interest(now)) } else { try std.sys.Poll.register_fd(mut poll, l.fd.borrow(), token, interest(now)) }
+        if done.is_err() { l.is_gone = true }
+    } else { std.sys.Poll.deregister_fd(mut poll, l.fd.borrow()) ?? {} }
+    l.watched = wants
+}
+
+priv fn KeyLine.close(move l: KeyLine) needs { std.os.Libc } { let KeyLine { fd, .. } = move l; std.os.close_quiet(move fd) }
+
+pub fn Keys.close(move k: Keys) needs { std.os.Libc, std.sys.Fs } {
+    let Keys { door, path, lines, .. } = move k
+    for one in move lines { one.close() }
+    if move door is .Some(fd) { std.os.close_quiet(move fd); unlink(path) ?? {} }
+}

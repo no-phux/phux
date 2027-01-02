@@ -430,6 +430,7 @@ mod tests {
         for name in [
             "java/dev/phux/phone/Workspace.java",
             "java/dev/phux/phone/ChordKey.java",
+            "java/dev/phux/phone/Clip.java",
             "java/org/bloodlang/ui/BloodView.java",
             "java/dev/phux/phone/ShareActivity.java",
             "java/dev/phux/phone/PhoneActivity.java",

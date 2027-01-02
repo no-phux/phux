@@ -178,7 +178,8 @@ impl AutoSpawnedServer {
         // already bound `socket`.
         let pid = self
             .pid
-            .or_else(|| pid_from_status(&self.phux, &self.socket));
+            .or_else(|| pid_from_status(&self.phux, &self.socket))
+            .or_else(|| pid_behind(&self.socket));
 
         if pid.is_some_and(process_exists) || self.socket.exists() {
             let _ = ambient::phux_cmd(&self.phux)
@@ -245,6 +246,41 @@ fn pid_from_status(phux: &Path, socket: &Path) -> Option<u32> {
         .get("pid")?
         .as_u64()
         .and_then(|pid| u32::try_from(pid).ok())
+}
+
+/// The process that listens on `socket`, from the kernel: a server that cannot
+/// answer `status`, or no longer does, is stopped too.
+fn pid_behind(socket: &Path) -> Option<u32> {
+    use std::os::fd::AsRawFd as _;
+    let stream = std::os::unix::net::UnixStream::connect(socket).ok()?;
+    #[cfg(target_os = "linux")]
+    let (level, name, mut peer) = (
+        libc::SOL_SOCKET,
+        libc::SO_PEERCRED,
+        libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        },
+    );
+    #[cfg(target_os = "macos")]
+    let (level, name, mut peer) = (libc::SOL_LOCAL, libc::LOCAL_PEERPID, 0 as libc::pid_t);
+    let mut len = libc::socklen_t::try_from(size_of_val(&peer)).ok()?;
+    // SAFETY: `peer` is the type this option writes, and `len` is its size.
+    let got = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            level,
+            name,
+            (&raw mut peer).cast(),
+            &raw mut len,
+        )
+    };
+    #[cfg(target_os = "linux")]
+    let peer = peer.pid;
+    (got == 0)
+        .then(|| u32::try_from(peer).ok())?
+        .filter(|pid| *pid > 0)
 }
 
 pub fn process_exists(pid: u32) -> bool {

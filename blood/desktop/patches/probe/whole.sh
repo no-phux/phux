@@ -248,7 +248,7 @@ for mode in dark light; do
   shot "system-$other"
   system_is "$mode"
   looks "$mode" "and back"
-  # From inside the pane: a question from outside, of a shell at its prompt, is none.
+  # From inside the pane, as an agent asks.
   act type "clear; answer=\$('$phux' ask --wait --id q-$mode --suggest Yes --suggest No . 'Ship it to the $mode side?') && echo heard-\$answer"
   act chord return
   reads "a question is counted" "Waiting 1"

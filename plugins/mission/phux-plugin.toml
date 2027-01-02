@@ -1,0 +1,89 @@
+# phux up to 2.1 reads no manifest with a word of its own, and says so by this number.
+manifest = 2
+id = "com.phux.mission"
+name = "phux Missions"
+version = "0.1.0"
+min_phux_version = "2.1.0"
+description = "See who does what for one goal, and what is done"
+platforms = ["linux", "macos"]
+# `phux mission add` runs the action `add`, and `phux mission` alone the action `list`.
+command = "mission"
+command_default = "list"
+
+# Before a session ends, phux says what goes with it.
+[[keeps]]
+key = "mission"
+title = "a mission"
+line = "mission.line"
+
+[[actions]]
+id = "list"
+title = "Show the mission of this session, or all there are"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "list"]
+
+[[actions]]
+id = "new"
+title = "Give a session a goal: new GOAL"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "new"]
+
+[[actions]]
+id = "add"
+title = "Add a task and print its number: add TITLE [-m BRIEF]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "add"]
+
+[[actions]]
+id = "show"
+title = "Show a task: its brief, what was said, and its proof"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "show"]
+
+[[actions]]
+id = "start"
+title = "Start an agent in a new tab and give it a task: start N [INTEGRATION]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "start"]
+
+[[actions]]
+id = "take"
+title = "Say that a pane does a task: take N [--block TARGET]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "take"]
+
+[[actions]]
+id = "say"
+title = "Say in one line how a task goes: say TEXT [-t N]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "say"]
+
+[[actions]]
+id = "done"
+title = "Say that a task is done, and prove it: done [-t N] -- CHECK"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "done"]
+
+[[actions]]
+id = "drop"
+title = "Take a task off the list without doing it: drop N"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "drop"]
+
+[[actions]]
+id = "reopen"
+title = "Open a task again that was done or dropped: reopen N"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "reopen"]
+
+[[actions]]
+id = "import"
+title = "Bring the tasks that phux 1.x kept on this computer: import [REPO]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "import"]
+
+[[actions]]
+id = "help"
+title = "Say more of one of these: help ACTION"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "help"]

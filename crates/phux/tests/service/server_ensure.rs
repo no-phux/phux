@@ -39,7 +39,7 @@ const ENSURE_TIMEOUT_RENDERED: &str = "within 1s";
 const HANG_GUARD: Duration = Duration::from_secs(15);
 
 /// What a server says in its log when it is there.
-const STARTED: &str = "phux: info: server: phux 2.0";
+const STARTED: &str = "phux server started";
 
 impl Fixture {
     fn new() -> Self {
@@ -298,7 +298,7 @@ fn what_another_server_wrote_of_its_start_is_not_taken_for_this_one() {
     let history = state.join("server-starts.log");
     let theirs = "1 1 0.0.1\n";
     std::fs::write(&history, theirs).expect("history of a 1.x server");
-    assert_success(&fixture.ensure());
+    assert_success(&fixture.ensure_told("info"));
     let first = fixture.status();
     let written = std::fs::read_to_string(&history).expect("history");
     assert_eq!(written, theirs);
@@ -462,7 +462,8 @@ fn blocked_config_read_is_bounded_by_the_overall_deadline() -> std::io::Result<(
 
 #[test]
 fn blocked_log_open_is_bounded_by_the_overall_deadline() {
-    let fixture = Fixture::new();
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut fixture = Fixture::new();
     let log = fixture.dir.path().join("log-fifo");
     assert!(
         Command::new("mkfifo")
@@ -475,7 +476,7 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
     let output = bounded_output(
         fixture
             .command()
-            .env("PHUX_LOG", log)
+            .env("PHUX_LOG", &log)
             .env(phux::ENSURE_TIMEOUT_ENV, ENSURE_TIMEOUT_SECS)
             .args(["server", "--ensure"]),
     );
@@ -483,6 +484,19 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
     assert!(started.elapsed() < Duration::from_secs(6));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(ENSURE_TIMEOUT_RENDERED), "{stderr}");
+    // A server that was started may wait for that log as well. Somebody who
+    // reads it lets the server go on, and then it can be stopped.
+    let reads = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&log)
+        .expect("read the log");
+    let connects = || UnixStream::connect(&fixture.socket).is_ok();
+    if common::eventually(Duration::from_secs(2), connects) {
+        fixture.server.capture_pid();
+        fixture.assert_cleaned_up();
+    }
+    drop(reads);
 }
 
 #[test]
@@ -511,3 +525,4 @@ fn a_server_start_makes_the_state_dir_owner_only() {
 
 mod adoption;
 mod descriptors;
+mod own_log;

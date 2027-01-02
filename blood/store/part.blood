@@ -1,0 +1,83 @@
+/// How a record becomes text and comes back. Most records are `wire`'s; these are for the few that only a store has.
+namespace store
+
+/// A record that fills a row. `wire` reads only what has a name there, and has no limit for what a store holds.
+@derive(Copy)
+priv struct Held<T> { it: T }
+
+impl<T: wire.Part> wire.Part for Held<T> {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } { Held { it: wire.Part.read<T>(n, mut r)? } }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.it.write(mut out) }
+}
+
+impl<T: wire.Part> wire.Record for Held<T> {
+    fn name() -> str { "a row" }
+    fn max_bytes() -> u64 { std.u64.MAX }
+    fn is_request() -> bool { false }
+}
+
+/// A row as text that `read_row` accepts: it nests 256 levels at most. An unknown field can take a row close to that by
+/// itself, so refuse the edit whose row this refuses before any of it is committed.
+pub fn write_row<T: wire.Part>(row: T) -> str fails { Error } {
+    let out = std.bytes.Bytes.new()
+    row.write(mut out)
+    let text = std.text.from_utf8_slice(out) catch { _ => fail .Row("it is no UTF-8") }
+    let _ = read_held<wire.Raw>(text) catch { why => fail .Row(why.text()) }
+    text
+}
+
+/// Fails when the text is no `T`, nests past 256 levels, or repeats a name inside one object.
+pub fn read_row<T: wire.Part>(text: str) -> T fails { wire.Fault } { read_held<T>(text)? }
+
+priv fn read_held<T: wire.Part>(text: str) -> T fails { wire.Fault } {
+    let held = wire.Value.take<wire.Written<Held<T>>>(std.bytes.of_str(text), "a row")?.read()?
+    let Held { it } = move held
+    it
+}
+
+/// A field that must be there.
+priv fn must<T: wire.Part>(n: std.json.DocNode, name: str, mut r: wire.Reader) -> T fails { wire.Fault } {
+    let .Some(inside) = n.get(name) else { fail .Missing { message: "a row", field: name.clone() } }
+    wire.Part.read<T>(inside, mut r)?
+}
+
+/// One that may be absent, or null.
+priv fn may<T: wire.Part>(n: std.json.DocNode, name: str, mut r: wire.Reader) -> Option<T> fails { wire.Fault } {
+    let .Some(inside) = n.get(name) else { return .None }
+    if inside.is_null() { return .None }
+    .Some(wire.Part.read<T>(inside, mut r)?)
+}
+
+/// One that has a default.
+priv fn or<T: wire.Part>(n: std.json.DocNode, name: str, move absent: T, mut r: wire.Reader) -> T fails { wire.Fault } {
+    let .Some(inside) = n.get(name) else { return absent }
+    wire.Part.read<T>(inside, mut r)?
+}
+
+/// The fields with none of these names.
+priv fn others(n: std.json.DocNode, known: [str], mut r: wire.Reader) -> Vec<wire.Extra> fails { wire.Fault } {
+    let all: Vec<wire.Extra> = []
+    let fields = n.fields()
+    while fields.next(n) is .Some(f) {
+        let name = f.key_str()
+        if !known.to_vec().contains(name) { all.push(wire.Extra { name, value: wire.Part.read<wire.Raw>(f.value, mut r)? }) }
+    }
+    all
+}
+
+priv fn check_object(n: std.json.DocNode) fails { wire.Fault } {
+    if !n.is_object() { fail .Damaged { what: "a row", why: "expected an object" } }
+}
+
+/// One member of the object that is being written.
+priv fn member<T: wire.Part>(mut out: std.bytes.Bytes, name: str, value: T) {
+    if out.byte(out.len() - 1) != '{' { out.push_byte(',') }
+    std.json.push_str(mut out, name)
+    out.push_byte(':')
+    value.write(mut out)
+}
+
+/// One that is left out while it is absent.
+priv fn member_if<T: wire.Part>(mut out: std.bytes.Bytes, name: str, value: Option<T>) {
+    if value is .Some(v) { member(mut out, name, v) }
+}

@@ -23,7 +23,7 @@ struct Known {
 }
 
 /// The integrations learned 2.0 in the releases after these. The old app never
-/// does: Phux Blood takes its place.
+/// does: the app of 2.0 takes its place.
 const KNOWN: [Known; 6] = [
     Known {
         what: "the phux plugin of Claude Code",
@@ -232,18 +232,25 @@ fn wanted(file: &Path, package: &str) -> Option<String> {
     Some(rest.strip_prefix('@').unwrap_or(NEWEST).to_owned())
 }
 
-/// Whoever has Phux Blood needs the old one no more, though it may still be there.
+/// Whoever has the app of 2.0 needs the old one no more, though it may still be there.
 fn app(places: &Places) -> Option<Found> {
     let has_blood = |apps: &PathBuf| {
         ["Phux Blood.app", "phux-blood"]
             .iter()
             .any(|name| apps.join(name).exists())
+            || id_of(&apps.join("Phux.app")).as_deref() == Some("sh.phux.blood")
     };
     if places.apps.iter().any(has_blood) {
         return None;
     }
     let versions = places.apps.iter().flat_map(|apps| {
-        let mac = ["Phux.app", "Phux Rune.app"].map(|name| of_bundle(&apps.join(name)));
+        let mac = ["Phux.app", "Phux Rune.app"]
+            .map(|name| apps.join(name))
+            .map(|app| {
+                id_of(&app)
+                    .filter(|id| id == "sh.phux.rune")
+                    .and_then(|_| version_of(&app))
+            });
         let linux = read_to_string(apps.join("phux-rune/phux-rune.release")).ok();
         mac.into_iter().chain([linux]).flatten()
     });
@@ -251,10 +258,21 @@ fn app(places: &Places) -> Option<Found> {
     versions.next()
 }
 
-/// The version in the `Info.plist` of a macOS app, which is XML in ours.
-fn of_bundle(app: &Path) -> Option<String> {
-    let plist = read_to_string(app.join("Contents/Info.plist")).ok()?;
-    let (_, rest) = plist.split_once("<key>CFBundleShortVersionString</key>")?;
+fn version_of(app: &Path) -> Option<String> {
+    plist_text(
+        &app.join("Contents/Info.plist"),
+        "CFBundleShortVersionString",
+    )
+}
+
+fn id_of(app: &Path) -> Option<String> {
+    plist_text(&app.join("Contents/Info.plist"), "CFBundleIdentifier")
+}
+
+/// A text in the `Info.plist` of a macOS app, which is XML in ours.
+pub(crate) fn plist_text(info: &Path, key: &str) -> Option<String> {
+    let plist = read_to_string(info).ok()?;
+    let (_, rest) = plist.split_once(&format!("<key>{key}</key>"))?;
     let (_, rest) = rest.split_once("<string>")?;
     let (version, _) = rest.split_once("</string>")?;
     Some(version.to_owned())
@@ -375,18 +393,30 @@ mod tests {
         Ok(())
     }
 
+    fn info(id: &str, version: &str) -> String {
+        format!(
+            "<dict><key>CFBundleIdentifier</key>\n\t<string>{id}</string>\n\t\
+             <key>CFBundleShortVersionString</key>\n\t<string>{version}</string></dict>"
+        )
+    }
+
     #[test]
     fn an_app_of_a_mac_says_its_version() -> io::Result<()> {
         let home = Home::new()?;
         home.has(
             "apps/Phux.app/Contents/Info.plist",
-            "<dict><key>CFBundleShortVersionString</key>\n\t<string>0.1.90</string></dict>",
+            &info("sh.phux.rune", "0.1.90"),
         )?;
         let said = home.says().concat();
         assert!(
             said.starts_with("the old Phux app 0.1.90 does not"),
             "{said}"
         );
+        // Ours has that name now, and so may anybody's.
+        for id in ["sh.phux.blood", "org.other"] {
+            home.has("apps/Phux.app/Contents/Info.plist", &info(id, "0.1.90"))?;
+            assert_eq!(home.says(), Vec::<String>::new());
+        }
         Ok(())
     }
 

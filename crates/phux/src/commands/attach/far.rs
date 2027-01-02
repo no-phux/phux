@@ -41,8 +41,8 @@ mod old;
 mod targets;
 mod ways;
 
-use ends::{Carried, Coming};
-pub(crate) use ends::{Ends, leave};
+use ends::Carried;
+pub(crate) use ends::{Coming, Ends, leave};
 pub(super) use failed::tried;
 pub(crate) use failed::{failed, not_let_in, why_alone};
 pub(crate) use failed::{given_up, last_try};
@@ -161,7 +161,7 @@ fn carry(
             }
             _ = over => None,
             () = Carried::left() => None,
-            code = signals.come() => Some(code),
+            code = signals.end_the_way() => Some(code),
         };
         if let Some(code) = stopped {
             drop(bridge);

@@ -12,6 +12,7 @@ use crate::cli::{phux, phux_at, phux_command, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::creators::{announce, block_id, list_done, register};
 use crate::door::Door;
+use crate::mission::{turn_on, with_missions};
 use crate::page::guest::Host;
 use crate::server::{Server, until};
 
@@ -98,7 +99,7 @@ pub fn task(server: &Server, number: usize) -> Value {
 
 #[test]
 fn a_person_takes_a_task_and_says_that_it_is_done() -> Tested {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server, &["[Done](phux:do/done?task=1)", "b"]);
     let board = Board::open(&server, &[])?;
     board.shows(&server, "# Ship it");
@@ -142,6 +143,7 @@ fn a_person_takes_a_task_and_says_that_it_is_done() -> Tested {
 fn who_has_only_the_board_does_not_change_the_session() -> Tested {
     let host = Host::new(&["/no/such/browser".to_owned()])?;
     let here = &host.here;
+    turn_on(here.home.path());
     here.does(&["mission", "new", "Ship it", "-s", "work"])?;
     here.does(&["mission", "add", "a"])?;
     let open = ["mission", "board", "-s", "work", "--json"];
@@ -168,7 +170,7 @@ fn who_has_only_the_board_does_not_change_the_session() -> Tested {
 /// The agent is started as `phux mission start` does it.
 #[test]
 fn an_agent_is_started_from_the_board() -> Tested {
-    let server = Server::new();
+    let server = with_missions();
     plugin(&server);
     mission(&server, &["a"]);
     let refused = phux(&server, &["mission", "board", "--with", "none", "--json"]);
@@ -189,7 +191,7 @@ fn an_agent_is_started_from_the_board() -> Tested {
 /// see this session may not see those.
 #[test]
 fn what_a_block_elsewhere_says_is_not_on_the_board() -> Tested {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server, &["here", "there"]);
     with(&server, "secret", &["cat"]);
     let mut door = Door::open(&server.socket());
@@ -226,7 +228,7 @@ fn what_a_block_elsewhere_says_is_not_on_the_board() -> Tested {
 /// It has nothing of its own, so it is right after whatever happens.
 #[test]
 fn a_board_goes_on_with_the_next_server() -> Tested {
-    let mut server = Server::new();
+    let mut server = with_missions();
     mission(&server, &["a", "b"]);
     let board = Board::open(&server, &[])?;
     board.shows(&server, "**0** of 2 done");
@@ -251,7 +253,7 @@ fn a_board_goes_on_with_the_next_server() -> Tested {
 /// A session without a goal says how it gets one, and has it at once.
 #[test]
 fn a_board_follows_the_session_that_it_is_in() -> Tested {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server, &["a"]);
     with(&server, "other", &["cat"]);
     let board = Board::open(&server, &[])?;
@@ -268,6 +270,7 @@ fn a_board_follows_the_session_that_it_is_in() -> Tested {
 #[test]
 fn a_server_with_a_board_still_ends_when_nobody_is_there() -> Tested {
     let home = tempfile::tempdir()?;
+    turn_on(home.path());
     let socket = home.path().join("run/phux2.sock");
     let args = ["server", "--session", "work", "--exit-after-idle", "3"];
     let mut command = phux_command(home.path(), &socket);

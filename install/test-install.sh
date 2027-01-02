@@ -42,7 +42,7 @@ chmod 755 "$TMP/bin/curl"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() { PATH="$TMP/bin:${TEST_PATH:-/usr/bin:/bin}" "$SH" "$ROOT/scripts/install.sh" "$@"; }
-serve_golden() { cp "$GOLDEN/stable.json" "$GOLDEN/next.json" "$GOLDEN/blood.json" "$GOLDEN/lts.json" "$SERVED/"; }
+serve_golden() { cp "$GOLDEN/stable.json" "$GOLDEN/next.json" "$GOLDEN/lts.json" "$SERVED/"; }
 # Rewrite a served manifest with a jq filter.
 mutate() {
   jq --indent 2 "$2" "$SERVED/$1.json" >"$SERVED/$1.json.new"
@@ -68,21 +68,21 @@ grep -Fxq "sha256: $(printf '1%.0s' {1..64})" <<<"$out" || fail "stable digest: 
 grep -Fxq 'channel: stable' <<<"$(plan --channel latest)" || fail "latest is stable"
 grep -Fxq "sha256: $(printf '2%.0s' {1..64})" <<<"$(installer --dry-run --os linux --arch x86_64)" || fail "linux digest"
 sha_a="$(printf 'a%.0s' {1..40})"
-# next and blood publish commits, so only a commit pins them.
+# next publishes commits, so only a commit pins it. blood is another word for it, and has builds of its own to pin.
 for channel in next blood; do
-  url="url: $BASE/$channel/phux-$channel.$sha_a-$mac"
+  url="url: $BASE/next/phux-next.$sha_a-$mac"
   grep -Fxq "$url" <<<"$(plan --channel "$channel")" || fail "$channel url"
-  grep -Fxq "$url" <<<"$(FAIL_NETWORK=1 plan --channel "$channel" --revision "$sha_a")" || fail "$channel pin"
+  grep -Fxq "${url//next/$channel}" <<<"$(FAIL_NETWORK=1 plan --channel "$channel" --revision "$sha_a")" || fail "$channel pin"
   refused 'pin a build with --revision' --dry-run --channel "$channel" --version 1.2.3
 done
 # lts names a stable release through its own manifest.
 grep -Fxq "url: $BASE/v9.8.7/phux-v9.8.7-$mac" <<<"$(plan --channel lts)" || fail "lts url"
-for channel in next blood lts; do
+for channel in next lts; do
   grep -Fxq "channel: $channel" <<<"$(PHUX_CHANNEL="$channel" plan)" || fail "PHUX_CHANNEL=$channel"
 done
 grep -Fxq "sidecar: $BASE/v1.2.3/phux-v1.2.3-$mac.sha256" \
   <<<"$(FAIL_NETWORK=1 plan --channel lts --version 1.2.3)" || fail "lts pin"
-refused 'must be stable, latest, next, blood, or lts' --dry-run --channel nightly
+refused 'must be stable, latest, next, or lts' --dry-run --channel nightly
 
 # A pin reads no manifest and is verified against its sidecar.
 for pin in 1.2.3 v1.2.3; do

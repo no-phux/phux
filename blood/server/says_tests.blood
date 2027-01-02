@@ -1,0 +1,25 @@
+namespace phuxd
+
+test "the option says how much is told, then RUST_LOG" {
+    assert level_asked(["phux", "server", "--log-level", "debug"]) == Option.Some("debug")
+    assert level_asked(["phux", "server", "--log-level=off"]) == Option.Some("off")
+    assert level_asked(["phux", "server", "--log-level"]) is .None && level_asked(["phux", "server"]) is .None
+    assert told_by(.Some("error"), .Some("debug")) == words.Told.Fault
+    assert told_by(.None, .Some("warn")) == words.Told.Warning
+    assert told_by(.None, .Some("off")) == words.Told.Nothing
+    assert told_by(.None, .Some("phux_edge::audit=trace")) == words.Told.Info
+    for (filter, told) in [("phux_server=debug", words.Told.Debug), ("phux=warn,trace", .Warning), ("phux=debug,phux_server=error", .Fault), ("phux_edge=error,phux_server=warn", .Warning), ("phux_server=off", .Nothing), ("error,nonsense", .Fault)] { assert told_by(.None, .Some(filter.clone())) == told }
+    assert told_by(.None, .None) == words.Told.Info
+}
+
+test "only a file has its mode changed, and no device" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { (move dir).close() ?? {} }
+        for (path, is) in [("/dev/null", false), ("${dir.path()}/log", true)] {
+            let fd = std.sys.Fs.open(path, .Append)?
+            defer std.os.close_quiet(move fd)
+            std.test.assert_eq(path, is_a_file(fd), is)
+        }
+    }
+}

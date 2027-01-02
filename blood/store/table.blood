@@ -1,0 +1,233 @@
+/// The one way a row is written. Each has a checksum over its table's name and all of its columns, so damage that still
+/// reads as something is found. It covers bytes and not meaning: a field or a column that a newer build wrote is as
+/// whole as any other.
+namespace store
+
+@derive(Eq)
+priv struct Cell { name: str, value: Value }
+
+priv const SUM_BYTES: u64 = 8
+
+priv fn add(mut hash: std.crypto.Sha256, bytes: [u8]) {
+    let len = std.bytes.Bytes.new()
+    len.push_u64_be(bytes.len())
+    hash.update(len)
+    hash.update(bytes)
+}
+
+/// What `cells` add up to. An empty column is left out, so a newer build can add one without touching the rows that are
+/// there. Their order in the file does not matter.
+priv fn sum_of(def: Def, cells: Vec<Cell>) -> u64 {
+    let order: Vec<u64> = []
+    for i in 0..cells.len() { order.push(i) }
+    order.sort_by { a, b => cells[a].name.cmp(cells[b].name) }
+    let hash = std.crypto.Sha256.new()
+    add(mut hash, std.bytes.of_str(def.name))
+    for i in order {
+        let (kind, bytes): (str, Vec<u8>) = match cells[i].value {
+            .Null => continue,
+            .Integer(n) => ("integer", eight(n.to_u64())),
+            .Real(n) => ("real", eight(std.f64.to_bits(n))),
+            .Text(text) => ("text", std.bytes.of_str(text).clone()),
+            .Blob(bytes) => ("blob", bytes.clone()),
+        }
+        add(mut hash, std.bytes.of_str(cells[i].name))
+        add(mut hash, std.bytes.of_str(kind))
+        add(mut hash, bytes)
+    }
+    std.bytes.load_u64_be(hash.finish(), 0)
+}
+
+priv fn eight(n: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u64_be(n)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// One row as it is stored.
+priv struct RawRow { def: Def, rowid: i64, cells: Vec<Cell>, sum: Option<u64> }
+
+/// A whole row differs from its checksum in no bit. One whose checksum took the damage differs in very few, which
+/// chance never does.
+priv const FEW_BITS: u64 = 2
+
+pub fn RawRow.of(move row: Vec<Value>, def: Def, names: Vec<str>) -> RawRow {
+    let sum: Option<u64> = if row[1] is .Blob(bytes) && bytes.len() == SUM_BYTES { .Some(std.bytes.load_u64_be(bytes, 0)) } else { .None }
+    let cells: Vec<Cell> = []
+    for i in 0..names.len() { cells.push(Cell { name: names[i].clone(), value: row[i + 2].clone() }) }
+    RawRow { def: def.clone(), rowid: number(row[0]) ?? 0, cells, sum }
+}
+
+pub fn RawRow.is_whole(r: RawRow) -> bool { r.sum is .Some(sum) && sum == sum_of(r.def, r.cells) }
+
+/// Whether `cells` are what was stored here, beyond doubt.
+pub fn RawRow.was(r: RawRow, cells: Vec<Cell>) -> bool {
+    let .Some(sum) = r.sum else { return false }
+    (sum ^ sum_of(r.def, cells)).popcount() <= FEW_BITS
+}
+
+pub fn RawRow.get(r: RawRow, column: str) -> Value {
+    for cell in r.cells { if cell.name == column { return cell.value.clone() } }
+    .Null
+}
+
+/// The columns before the text.
+pub fn RawRow.beside_text(r: RawRow) -> Vec<Value> {
+    let all: Vec<Value> = []
+    for i in 0..r.def.columns.len() - 1 { all.push(r.get(r.def.columns[i])) }
+    all
+}
+
+/// These columns, with `values` for the first ones.
+pub fn RawRow.with(r: RawRow, values: Vec<Value>) -> Vec<Cell> {
+    let cells = r.cells.clone()
+    for i in 0..values.len() {
+        for at in 0..cells.len() { if cells[at].name == r.def.columns[i] { cells[at].value = values[i].clone() } }
+    }
+    cells
+}
+
+/// The columns of the file that this build does not know, by table.
+@derive(Eq)
+priv struct Shape { unknown: std.BTreeMap<str, Vec<str>> }
+
+pub fn Shape.new() -> Shape { Shape { unknown: std.BTreeMap.new() } }
+
+/// Of these tables only, for a file that may not have the others.
+pub fn Shape.read(c: Conn, defs: Vec<Def>) -> Shape needs { Sqlite } fails { Error } {
+    let all = std.BTreeMap.new<str, Vec<str>>()
+    for def in defs {
+        let names: Vec<str> = []
+        for row in c.rows("SELECT name FROM pragma_table_info(?1)", [.Text(def.name.clone())])? {
+            if row[0] is .Text(name) { names.push(name.clone()) }
+        }
+        let known = def.columns.clone()
+        known.push("sum")
+        for name in known { if !names.contains(name) { fail damaged("${def.name} has no $name") } }
+        names.retain { name => !known.contains(name) }
+        if !names.is_empty() { all.insert(def.name.clone(), move names) }
+    }
+    Shape { unknown: all }
+}
+
+pub fn Shape.select(s: Shape, def: Def) -> (Vec<str>, str) {
+    let names = def.columns.clone()
+    if s.unknown.get_cloned(def.name) is .Some(more) { names.append_move(more) }
+    let list = std.text.join(names.map { name => quoted(name) }, ", ")
+    (names, "SELECT rowid, sum, $list FROM ${def.name}")
+}
+
+/// One transaction, or none: where rows are, and what every write needs.
+priv struct Db { conn: Conn, shape: Shape, now: wire.Stamp }
+
+/// Every row of a table, or those that `more` leaves.
+pub fn Db.each_row(db: Db, def: Def, more: str = "", values: [Value] = []) -> Vec<RawRow> needs { Sqlite } fails { Error } {
+    let (names, sql) = db.shape.select(def)
+    let all: Vec<RawRow> = []
+    let q = db.conn.query("$sql$more", values)?
+    defer q.end()
+    while q.next()? is .Some(row) { all.push(RawRow.of(move row, def, names)) }
+    all
+}
+
+/// The row with these keys.
+pub fn Db.one(db: Db, def: Def, keys: [Value]) -> Option<RawRow> needs { Sqlite } fails { Error } {
+    let all = db.each_row(def, " WHERE ${def.named()}", keys)?
+    if all.is_empty() { .None } else { .Some(all.swap_remove(0) ?? { return .None }) }
+}
+
+/// The condition that picks a row by its keys.
+pub fn Def.named(def: Def) -> str { std.text.join(def.columns.slice(0, def.keys).map { key => "$key = ?" }, " AND ") }
+
+/// The store's own value with this name.
+pub fn Db.own(db: Db, key: str) -> Option<Vec<u8>> needs { Sqlite } fails { Error } {
+    if db.one(t_meta(), [.Text(key.clone())])? is .Some(raw) { if raw.get("v") is .Blob(bytes) { return .Some(bytes.clone()) } }
+    .None
+}
+
+/// The same when it is a number of eight bytes.
+pub fn Db.own_number(db: Db, key: str) -> Option<u64> needs { Sqlite } fails { Error } {
+    if db.own(key)? is .Some(bytes) { if bytes.len() == 8 { return .Some(std.bytes.load_u64_be(bytes, 0)) } }
+    .None
+}
+
+pub fn Db.put_own(db: Db, key: str, value: [u8]) needs { Sqlite } fails { Error } {
+    db.put(t_meta(), [.Text(key.clone()), .Blob(value.to_vec())])?
+}
+
+/// Writes a row in place of any with its keys: `values` for the columns that this build knows, and for the rest what is
+/// there.
+pub fn Db.put(db: Db, def: Def, values: Vec<Value>) needs { Sqlite } fails { Error } {
+    let cells: Vec<Cell> = []
+    for i in 0..values.len() { cells.push(Cell { name: def.columns[i].clone(), value: values[i].clone() }) }
+    if db.shape.unknown.contains(def.name) {
+        if db.one(def, values[0..def.keys])? is .Some(there) {
+            for cell in there.cells { if !def.columns.contains(cell.name) { cells.push(cell.clone()) } }
+        }
+    }
+    let names = cells.map { cell => quoted(cell.name) }
+    let changed = std.text.join(names.slice(def.keys, names.len()).map { name => "$name = excluded.$name, " }, "")
+    let (all, keys) = (std.text.join(names, ", "), std.text.join(names.slice(0, def.keys), ", "))
+    let sql = "INSERT INTO ${def.name} ($all, sum) VALUES (${marks(names.len())}?) ON CONFLICT($keys) DO UPDATE SET ${changed}sum = excluded.sum"
+    let _ = db.conn.run(sql, with_sum(def, cells))?
+}
+
+priv fn marks(n: u64) -> str { "?, ".repeat(n) }
+
+priv fn with_sum(def: Def, cells: Vec<Cell>) -> Vec<Value> {
+    let values = cells.map { cell => cell.value.clone() }
+    values.push(.Blob(eight(sum_of(def, cells))))
+    values
+}
+
+/// Puts these columns in the row that is there, whatever its keys were.
+pub fn Db.rewrite(db: Db, raw: RawRow, cells: Vec<Cell>) needs { Sqlite } fails { Error } {
+    let set = std.text.join(cells.map { cell => "${quoted(cell.name)} = ?, " }, "")
+    let values = with_sum(raw.def, cells)
+    values.push(.Integer(raw.rowid))
+    let _ = db.conn.run("UPDATE ${raw.def.name} SET ${set}sum = ? WHERE rowid = ?", values)?
+}
+
+/// Whether the indexes of a table can be built from its rows. They can't when damage gave two rows the same key or number.
+pub fn Db.build_indexes(db: Db, def: Def) -> bool needs { Sqlite } fails { Error } {
+    db.conn.script("REINDEX ${def.name}") catch { why => { if why.is_taken() { return false }; fail why } }
+    true
+}
+
+pub fn Error.is_taken(e: Error) -> bool { e is .Sqlite(f) && f.kind() == SQLITE_CONSTRAINT }
+
+/// Empties a table and its indexes, whatever state those are in.
+pub fn Db.clear(db: Db, def: Def) needs { Sqlite } fails { Error } { db.conn.script("DELETE FROM ${def.name}")? }
+
+/// Puts a row where it was, as `cells` or as it is. Not when another row has its key or number.
+pub fn Db.put_back(db: Db, raw: RawRow, cells: Option<Vec<Cell>>) -> bool needs { Sqlite } fails { Error } {
+    let (all, sum) = match cells {
+        .Some(right) => (right.clone(), sum_of(raw.def, right)),
+        .None => (raw.cells.clone(), raw.sum ?? 0),
+    }
+    let names = std.text.join(all.map { cell => "${quoted(cell.name)}, " }, "")
+    let values = all.map { cell => cell.value.clone() }
+    values.push(.Blob(eight(sum)))
+    values.push(.Integer(raw.rowid))
+    let _ = db.conn.run("INSERT INTO ${raw.def.name} (${names}sum, rowid) VALUES (${marks(all.len())}?, ?)", values) catch {
+        why => { if why.is_taken() { return false }; fail why }
+    }
+    true
+}
+
+/// Removes the row with these keys.
+pub fn Db.drop(db: Db, def: Def, keys: [Value]) needs { Sqlite } fails { Error } {
+    let _ = db.conn.run("DELETE FROM ${def.name} WHERE ${def.named()}", keys)?
+}
+
+/// Removes this very row, whatever its keys.
+pub fn Db.drop_raw(db: Db, raw: RawRow) needs { Sqlite } fails { Error } {
+    let _ = db.conn.run("DELETE FROM ${raw.def.name} WHERE rowid = ?1", [.Integer(raw.rowid)])?
+}
+
+pub fn Db.has(db: Db, def: Def, keys: [Value]) -> bool needs { Sqlite } fails { Error } {
+    db.conn.count("SELECT 1 FROM ${def.name} WHERE ${def.named()}", keys)? == 1
+}
+
+/// A name that a newer build chose may be anything.
+priv fn quoted(name: str) -> str { "\"${name.replace("\"", "\"\"")}\"" }

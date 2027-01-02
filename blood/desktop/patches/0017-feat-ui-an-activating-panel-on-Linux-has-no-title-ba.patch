@@ -6,10 +6,10 @@ Subject: [PATCH] feat(ui): an activating panel on Linux has no title bar and
 
 
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 63e5bdf8beb4774f97b63a88deb6b574964f7ea7..7c99e6b818abdffeb7e93e70d2e4614b8cae05c6 100644
+index fbc02ac4e2ac3addd7e56fef9a5f99a50594c27c..332788f8db0d907253dc0ab31aac1aa85f1eba93 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -1811,7 +1811,9 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+@@ -1832,7 +1832,9 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
      if (reg->manager) {
          reg->request = has_staged_layer ? staged_layer : (LayerRequest){
              .layer = s->is_overlay ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP,

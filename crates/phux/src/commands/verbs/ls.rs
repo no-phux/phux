@@ -140,6 +140,7 @@ pub(crate) async fn targets(socket: &Path) -> Result<Vec<(String, String)>, Refu
         link: connect(socket).await?,
         json: false,
         socket: socket.to_owned(),
+        waits: false,
     };
     let host = server.host().await?;
     let lines = in_order(&host)?;

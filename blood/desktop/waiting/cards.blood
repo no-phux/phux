@@ -41,13 +41,14 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let out: Vec<Card> = []
     let questions = f.waiting.clone()
     questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id ?? "").cmp(age(s, b.id ?? "")) }
-    for w in questions {
+    for w in mut questions {
+        w.name = kept_name(s, card_id(w), "") ?? w.name.clone()
         if w.id is .None { out.push(Card { about: .Blocked, name: whose(w), text: "It waits for you in its pane.", id: card_id(w), line: w.place.line, pane: w.place.pane.clone() }); continue }
         out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), at: w.at, id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
     }
     for h in s.held {
         let note = if h.away { is_away(h.computer) } else if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
-        out.push(Card { about: .Approval, name: on_which(h), text: with_names(f, h.computer, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, away: h.away, more: bphux.state.More { notes: named_by(h), ..bphux.state.More {} }, all: [with_names(f, h.computer, x) for x in h.about], note })
+        out.push(Card { about: .Approval, name: on_which(h), text: with_names(s, f, h, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, away: h.away, more: bphux.state.More { notes: named_by(h), ..bphux.state.More {} }, all: [with_names(s, f, h, x) for x in h.about], note })
     }
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out
@@ -82,8 +83,12 @@ priv fn whose(w: desk.base.Waiting) -> str {
 }
 
 /// What an approval is about, with the name of each pane that the computer has: "Close pane build (@4)".
-priv fn with_names(f: desk.base.Facts, computer: str, title: str) -> str {
-    std.text.join([if name_of(f, computer, w) is .Some(name) { "${name} (${w})" } else { w.clone() } for w in title.split(" ")], " ")
+priv fn with_names(s: State, f: desk.base.Facts, h: Held, text: str) -> str {
+    std.text.join([if name_shown(s, f, h, w) is .Some(name) { "${name} (${w})" } else { w.clone() } for w in text.split(" ")], " ")
+}
+
+priv fn name_shown(s: State, f: desk.base.Facts, h: Held, word: str) -> Option<str> {
+    if kept_name(s, h.id, word) is .Some(name) { .Some(name) } else { name_of(f, h.computer, word) }
 }
 
 priv fn name_of(f: desk.base.Facts, computer: str, word: str) -> Option<str> {

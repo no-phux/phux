@@ -1,4 +1,4 @@
-//! Keep Phux Blood, the desktop app in Blood, at the newest build of the blood channel.
+//! Keep Phux, the desktop app, at the newest build of the channel that phux follows.
 //!
 //! The channel's manifest names the app's commit, which is often another one
 //! than the CLI's: the app is built only when it changed, and is published
@@ -8,31 +8,64 @@
 //! digest, and the bytes match it. A macOS app must be notarized by Apple too.
 //! A signature never expires, so an app that is older than the installed one is refused.
 
+use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use phux_client_runtime::release::{self as shared, Build, Product};
 
-use super::apply::{STAGING, Staging};
-use super::{Channel, Plan, UpdateEnv, UpdateError, outcome, server_bundle};
+use super::apply::Staging;
+use super::{Channel, Plan, UpdateEnv, UpdateError, UpdateOpts, outcome, server_bundle};
+
+mod name;
+mod swap;
+
+#[cfg(test)]
+pub(super) use name::{Done, give_back, take, tidy_menu};
+#[cfg(test)]
+pub(super) use swap::exchange;
+pub(super) use swap::put_back;
+use swap::{APP, PREVIOUS, kept_under, swap};
 
 /// Where an app says which build it is, and how its directory is named.
-struct Layout {
+pub(super) struct Layout {
+    /// As it is installed.
     name: &'static str,
+    /// As its archive has it. On a Mac it was installed by this name too, up to 2.1.0.
+    packed: &'static str,
     build: &'static str,
     program: &'static str,
+    /// What holds its bundle id, on a Mac.
+    info: Option<&'static str>,
 }
 
-const MACOS: Layout = Layout {
-    name: "Phux Blood.app",
+pub(super) const MACOS: Layout = Layout {
+    name: "Phux.app",
+    packed: "Phux Blood.app",
     build: "Contents/Resources/phux-build",
     program: "Contents/MacOS/phux-blood",
+    info: Some("Contents/Info.plist"),
 };
 const LINUX: Layout = Layout {
     name: "phux-blood",
+    packed: "phux-blood",
     build: "phux-build",
     program: "phux-blood",
+    info: None,
 };
+
+impl Layout {
+    /// The app in `place`: a directory of its own that names its build, and on a Mac has our bundle id.
+    pub(super) fn find(&self, place: &Path) -> Option<PathBuf> {
+        let names = [self.name, self.packed].map(|name| place.join(name));
+        names.into_iter().find(|app| self.is_app(app))
+    }
+
+    fn is_app(&self, app: &Path) -> bool {
+        let ours = |info| name::bundle_id(&app.join(info)).as_deref() == Some(name::OURS);
+        is_own_dir(app) && app.join(self.build).is_file() && self.info.is_none_or(ours)
+    }
+}
 
 const fn layout() -> &'static Layout {
     if cfg!(target_os = "macos") {
@@ -84,23 +117,23 @@ impl Desktop {
                 let from = from
                     .as_ref()
                     .map_or_else(String::new, |from| format!("from {from} "));
-                format!("Phux Blood updated {from}to {to}; quit it and open it again")
+                format!("Phux updated {from}to {to}; quit it and open it again")
             }
             Self::WentBack => {
-                "Phux Blood went back to the one before; quit it and open it again".to_owned()
+                "Phux went back to the one before; quit it and open it again".to_owned()
             }
-            Self::Available(commit) => format!("a newer Phux Blood is ready ({commit})"),
-            Self::Current(commit) => format!("Phux Blood is current ({commit})"),
+            Self::Available(commit) => format!("a newer Phux app is ready ({commit})"),
+            Self::Current(commit) => format!("Phux is current ({commit})"),
             Self::NotOffered(channel) => format!(
-                "the {} channel has no Phux Blood now; yours stays as it is",
+                "the {} channel has no desktop app now; yours stays as it is",
                 channel.as_str()
             ),
             Self::LeftAlone(place) => format!(
-                "Phux Blood in {place} did not come with this phux and stays as it is; \
+                "the app in {place} did not come with this phux and stays as it is; \
                  the installer takes it over with `--applications-dir {place}`",
                 place = place.display()
             ),
-            Self::Failed(why) => format!("Phux Blood was not updated ({why})"),
+            Self::Failed(why) => format!("Phux was not updated ({why})"),
         };
         format!("desktop:  {said}")
     }
@@ -170,42 +203,71 @@ pub(super) fn usual_places(home: Option<&Path>, account: Option<&Path>) -> Vec<P
     }
 }
 
-/// Put back an app that an update had moved aside when the power went, wherever [`installed`] looks.
-pub(super) fn mend(bin_dir: Option<&Path>) {
+/// Put back an app that an update had moved aside when the power went, wherever [`installed`] looks. Then it
+/// gets its name, and what was done for that is said. Not on the way back to a phux that may know another one.
+pub(super) fn mend(bin_dir: Option<&Path>, opts: &UpdateOpts) -> Vec<String> {
+    if opts.check || opts.dry_run {
+        return Vec::new();
+    }
     for place in places(bin_dir) {
         put_back(&place);
     }
-}
-
-/// [`swap`] renames twice, and what ended it between the two left no app in `place`, only the one
-/// aside. The newest of several comes back. Should another update be between its renames now, its
-/// second one fails on the app that is there again.
-pub(super) fn put_back(place: &Path) -> Option<PathBuf> {
-    let app = place.join(layout().name);
-    if fs::symlink_metadata(&app).err()?.kind() != std::io::ErrorKind::NotFound {
-        return None;
+    if opts.rollback {
+        Vec::new()
+    } else {
+        named(bin_dir)
     }
-    let staging = fs::read_dir(place)
-        .ok()?
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with(STAGING))
-        .map(|entry| entry.path())
-        .filter(|staging| is_own_dir(staging) && is_own_dir(&staging.join(ASIDE)))
-        .filter(|staging| is_app(&staging.join(ASIDE).join(APP)))
-        .max_by_key(|staging| built(&staging.join(ASIDE).join(APP)))?;
-    fs::rename(staging.join(ASIDE).join(APP), &app).ok()?;
-    let _ = fs::remove_dir_all(&staging);
-    Some(app)
 }
 
-/// The app in `place`: a directory of its own that names its build.
 pub(super) fn find(place: &Path) -> Option<PathBuf> {
-    let app = place.join(layout().name);
-    is_app(&app).then_some(app)
+    layout().find(place)
 }
 
-fn is_app(app: &Path) -> bool {
-    is_own_dir(app) && app.join(layout().build).is_file()
+/// Give the installed app the name that it has now, and say what was done for it. A build of this repository
+/// leaves the person's app alone.
+pub(super) fn named(bin_dir: Option<&Path>) -> Vec<String> {
+    if phux_config::instance::is_dev_build() {
+        return Vec::new();
+    }
+    let mut done = name::Done::default();
+    for place in places(bin_dir) {
+        name::take(layout(), &place, &mut done);
+    }
+    let Some(app) = installed(bin_dir) else {
+        return done.said;
+    };
+    if cfg!(target_os = "linux") {
+        let home = home();
+        for data in usual_places(home.as_deref(), home.as_deref()) {
+            name::tidy_menu(&data.join("applications"), &mut done);
+        }
+    }
+    if done.renamed {
+        run_alone(Path::new(LSREGISTER), &["-f".as_ref(), app.as_os_str()]);
+    }
+    if done.older_went {
+        // `phux://` links opened that one.
+        run_alone(&app.join(layout().program), &["--open-links".as_ref()]);
+    }
+    done.said
+}
+
+/// After another phux was put in `bin_dir`, the app has the name that this one finds it by.
+pub(super) fn name_for(env: &UpdateEnv<'_>) -> Option<String> {
+    let place = env.desktop.as_deref()?.parent()?;
+    name::give_back(layout(), place, &env.install.bin_dir()?.join("phux"))
+}
+
+/// Launch Services learns of the new name from this before the app is opened.
+const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+/// Nobody waits for it, and nothing depends on it.
+fn run_alone(program: &Path, args: &[&std::ffi::OsStr]) {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null());
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let _ = command.spawn();
 }
 
 /// A directory, and no link to one.
@@ -241,7 +303,7 @@ pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     Some(if holds(app, build) {
         Desktop::Current(short(build))
-    } else if known_older(app, plan, build) {
+    } else if known_order(app, plan, build) == Some(Ordering::Less) {
         Desktop::Failed(older(build).to_string())
     } else {
         Desktop::Available(short(build))
@@ -292,27 +354,13 @@ fn holds(app: &Path, build: &Build) -> bool {
     fs::read_to_string(app.join(layout().build)).is_ok_and(|text| text.trim_end() == build.tag())
 }
 
-/// Beside the present app, the one that was used with the CLI before this one: `APP`, and in `CLI`
-/// the build of the CLI that it was replaced under. `phux update --rollback` brings it back. No name
-/// there ends in `.app`, so macOS never opens it.
-const PREVIOUS: &str = ".phux-blood-previous";
-const APP: &str = "app";
-const CLI: &str = "phux";
-/// Where [`swap`] puts the present app in the staging directory.
-const ASIDE: &str = "kept";
-
-/// Whether `kept` has an app that was replaced under the CLI `build`.
-fn kept_under(kept: &Path, build: &Build) -> bool {
-    kept.join(APP).is_dir()
-        && fs::read_to_string(kept.join(CLI)).is_ok_and(|text| text.trim_end() == build.tag())
-}
-
 fn not_replaced(err: &std::io::Error) -> UpdateError {
     UpdateError::Install(format!("could not replace the app: {err}"))
 }
 
 fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Result<(), UpdateError> {
-    if known_older(app, plan, build) {
+    let order = known_order(app, plan, build);
+    if order == Some(Ordering::Less) {
         return Err(older(build));
     }
     let place = app.parent().unwrap_or(app);
@@ -324,58 +372,30 @@ fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Resul
     } else {
         download(env, plan.host_target, build, &staging)?
     };
-    if is_of_channel(app, build) && built(&fresh) < built(app) {
+    if order.is_none() && is_of_line(app, build) && built(&fresh) < built(app) {
         return Err(older(build));
     }
     swap(app, &fresh, &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
 }
 
-/// Put `fresh` in the place of `app`, and `app` in `kept`, as replaced under `cli`. One that was
-/// kept under the same CLI stays instead: it is the one from before that CLI.
-fn swap(
-    app: &Path,
-    fresh: &Path,
-    kept: &Path,
-    staging: &Staging,
-    cli: &Build,
-) -> std::io::Result<()> {
-    let bundle = staging.path().join(ASIDE);
-    let aside = bundle.join(APP);
-    fs::create_dir(&bundle)?;
-    fs::write(bundle.join(CLI), cli.tag())?;
-    fs::rename(app, &aside)?;
-    if let Err(err) = fs::rename(fresh, app) {
-        fs::rename(&aside, app)?;
-        return Err(err);
-    }
-    if kept_under(kept, cli) {
-        return Ok(());
-    }
-    if kept.exists() {
-        fs::remove_dir_all(kept)?;
-    }
-    fs::rename(&bundle, kept)
-}
-
 /// By the commits that this phux knows, as for the CLI itself.
-fn known_older(app: &Path, plan: &Plan, build: &Build) -> bool {
+fn known_order(app: &Path, plan: &Plan, build: &Build) -> Option<Ordering> {
     let present = fs::read_to_string(app.join(layout().build)).unwrap_or_default();
     let sha = present.trim_end().rsplit('.').next().unwrap_or_default();
-    let (Some(own), Some(target)) = (plan.installed.commit(), build.commit()) else {
-        return false;
-    };
-    outcome::known_older(own, phux_config::build_name::ancestors(), sha, target)
+    let ancestors = phux_config::build_name::ancestors();
+    outcome::known_order(plan.installed.commit()?, ancestors, sha, build.commit()?)
 }
 
-/// Whether the installed app is of the channel that `build` is of. Whoever changes the channel wants the
-/// app of the new one, which can be older.
-fn is_of_channel(app: &Path, build: &Build) -> bool {
+/// Whether both are numbered releases, or both are commits. Whoever goes from one to the other wants the
+/// app that is there, which can be older.
+fn is_of_line(app: &Path, build: &Build) -> bool {
     let tag = fs::read_to_string(app.join(layout().build)).unwrap_or_default();
     match build {
         Build::Stable(_) => tag.starts_with('v'),
-        Build::Commit(channel, _) => tag
+        Build::Commit(..) => tag
             .split_once('.')
-            .is_some_and(|(name, _)| name == channel.as_str()),
+            .and_then(|(name, _)| Channel::named(name))
+            .is_some_and(Channel::tracks_commits),
     }
 }
 
@@ -409,11 +429,11 @@ fn download(
         env.release_keys,
         &asset,
         staging.path(),
-        layout().name,
+        layout().packed,
     )?;
     if !fresh.join(layout().program).is_file() || !holds(&fresh, build) {
         return Err(UpdateError::Archive(format!(
-            "{} is not Phux Blood of {}",
+            "{} is not the app of {}",
             asset.name,
             build.tag()
         )));

@@ -1,0 +1,62 @@
+/// `phux clipboard`. The client of the person who has the block in front does it, if their config lets it.
+namespace phux.clipboard
+
+/// Copy to or paste from your own clipboard
+///
+/// Reaches the clipboard of the person typing in this pane, on their machine, through the attached client that last
+/// typed here. Run inside a phux pane. That client treats a copy as the pane's OSC 52 write and a paste as its OSC 52
+/// read: `defaults.clipboard-write` and `defaults.clipboard-read` apply, with the same prompt. A paste exits 1 when no
+/// attached client can answer, the read is denied or declined, or nobody answers for 60 seconds.
+@derive(phux.Family, Copy)
+@phux.Family(name: "clipboard", heading: "Tabs and panes", order: 51,
+    examples: "echo hi | phux clipboard copy\nphux clipboard paste > notes.txt")
+pub enum Clipboard { Copy(Copy), Paste(Paste) }
+
+/// Put standard input (UTF-8, at most 1 MiB) on the clipboard
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "copy")
+pub struct Copy {}
+
+/// Print the clipboard
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "paste")
+pub struct Paste {}
+
+@derive(std.Json)
+priv struct Copied { block: str, text: str }
+
+@derive(std.Json)
+priv struct Wanted { block: str }
+
+priv const MOST: u64 = 1048576
+
+pub fn run(c: Clipboard, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let own = l.own()? ?? { fail phux.refused("usage_error", "this does not run in a pane, so it is nobody's clipboard", "run it in one", 2) }
+    let block = own.block.block.text()
+    let (method, asked) = match c {
+        .Copy(_) => ("host.clipboard_copy", std.json.encode(Copied { block, text: typed_in()? })),
+        .Paste(_) => ("host.clipboard_paste", std.json.encode(Wanted { block })),
+    }
+    let said = match l.call_host(method, asked)? {
+        .Ok(said) => said,
+        .Err(no) if no.code is .NotFound => fail phux.refused("unsupported_server", "the server runs an older phux (${l.version()}), which reaches no clipboard", phux.upgrade.remedy_at(l.socket), 1),
+        // A no of the person is no wrong use.
+        .Err(no) => {
+            let refusal = phux.link.refusal(.Refused(no))
+            refusal.exit = 1
+            fail refusal
+        },
+    }
+    if c is .Paste(_) { out.write(std.json.decode<str>(said) ?? "") }
+    0
+}
+
+priv fn typed_in() -> str needs { phux.Io } fails { phux.Refusal } {
+    let bytes = match try phux.taken_in(MOST) {
+        .Ok(all) => all,
+        .Err(e) => fail phux.refused("transport", "reading standard input: ${phux.line.in_words(e)}", "", 1),
+    }
+    if bytes.len() > MOST { fail phux.refused("input_too_large", "standard input is over 1 MiB", "", 1) }
+    std.text.from_utf8(bytes) ?? { fail phux.refused("usage_error", "standard input is not UTF-8", "", 1) }
+}

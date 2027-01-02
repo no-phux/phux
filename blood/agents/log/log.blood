@@ -1,0 +1,219 @@
+/// The log of one agent's session: its records, and what became of each addition.
+namespace agents
+
+priv const MOST_ADDED: u64 = 64 * 1024
+/// About so many bytes of records go into one page.
+priv const PAGE: u64 = 256 * 1024
+/// So many additions are remembered.
+priv const REMEMBERED: u64 = 256
+pub const CARRIED_LOG: str = "agent.carried/1"
+priv const LONGEST_NAME_OF_NEW: u64 = 256
+priv const LONGEST_FOLDER: u64 = 4096
+
+/// Whose session it is: what runs the agent, and the id that it has there.
+@derive(Eq, std.Json)
+pub struct SessionAbout {
+    pub provider: str,
+    @std.Json(omit_empty) pub native_id: Option<str> = .None,
+    /// The conversation that the first thing said begins, while there is none. It is never beside an id.
+    @std.Json(omit_empty) pub fresh: Option<NewTalk> = .None,
+    /// The process of the agent, as who opened the session says.
+    @std.Json(omit_empty) pub pid: Option<i32> = .None,
+}
+
+/// All that it takes to begin one as the agent's own program would.
+@derive(Eq, std.Json)
+pub struct NewTalk { pub id: str, pub directory: str, pub agent: str, pub model: TalkModel }
+@derive(Eq, std.Json)
+pub struct TalkModel { pub provider: str, pub id: str, @std.Json(omit_empty) pub variant: Option<str> = .None }
+
+pub fn SessionAbout.check(a: SessionAbout) fails { Bad } {
+    if a.provider.trim().is_empty() { fail bad("it does not say what runs the agent") }
+    let .Some(new) = a.fresh.clone() else { return }
+    if a.native_id is .Some(_) { fail bad("a conversation that is there does not begin") }
+    for name in [new.id.clone(), new.agent.clone(), new.model.provider.clone(), new.model.id.clone(), new.model.variant.clone() ?? "-"] {
+        if name.trim().is_empty() || name.len() > LONGEST_NAME_OF_NEW { fail bad("an id or a name of what begins is empty or longer than 256 bytes") }
+    }
+    if !new.directory.starts_with("/") || new.directory.len() > LONGEST_FOLDER { fail bad("the directory of what begins is not absolute or longer than 4096 bytes") }
+}
+
+/// What became of records that were added: the number of the last, when, and what it asks.
+@derive(Eq, std.Json)
+pub struct Added { pub seq: u64, pub ts_ms: u64, @std.Json(omit_empty) pub asks: Option<LogAsk> = .None }
+
+/// One addition. Its question is read from the record with the number `asks`.
+@derive(Copy)
+priv struct Addition { operation: wire.OperationId, seq: u64, ts_ms: u64, asks: Option<u64> = .None }
+
+/// Which records to read: those after a number, and no more than the last so many.
+@derive(Copy, std.Json)
+pub struct LogRead { pub after: Option<u64> = .None, pub tail: Option<u64> = .None }
+
+pub struct Log {
+    pub about: SessionAbout,
+    /// What its records say that the agent does.
+    pub does: wire.Activity = .Unknown,
+    /// When its agent said that it is over. Nothing is added any more then.
+    pub ended: Option<u64> = .None,
+    seq: u64 = 0,
+    added: Vec<Addition> = [],
+    stops: Vec<WasStopped> = [],
+    /// Whether its agent can be talked with here, as far as that is known. Each server process finds that out anew.
+    pub offer: Option<TalkOffer> = .None,
+    records: std.VecDeque<str>,
+    /// How many bytes they have, and the most that are kept.
+    pub bytes: u64 = 0,
+    most: u64,
+}
+
+pub fn Log.new(about: SessionAbout, most: u64) -> Log { Log { about: about.clone(), records: std.VecDeque.new(), most } }
+
+/// The detail of the status of its block.
+@derive(std.Json)
+priv struct SessionDetail {
+    provider: str,
+    @std.Json(omit_empty) native_id: Option<str>,
+    @std.Json(omit_empty) fresh: Option<NewTalk>,
+    @std.Json(omit_empty) pid: Option<i32>,
+    activity: str,
+    @std.Json(omit_empty) over: Option<bool>,
+    @std.Json(omit_empty) talk: Option<TalkOffer> = .None,
+}
+
+priv fn Log.detail(l: Log) -> SessionDetail {
+    let a = l.about.clone()
+    SessionDetail { provider: a.provider, native_id: a.native_id, fresh: a.fresh, pid: a.pid, activity: name_of(l.does), over: if l.ended is .Some(_) { .Some(true) } else { .None }, talk: if l.ended is .Some(_) { .None } else { l.offer.clone() } }
+}
+
+/// Whether its agent waits for a person.
+pub fn Log.is_asking(l: Log) -> bool { l.ended is .None && l.does == .NeedsYou }
+
+priv fn name_of(does: wire.Activity) -> str { match does { .Unknown => "unknown", .Idle => "idle", .Working => "working", .NeedsYou => "needs_you", .Done => "done" } }
+
+/// What it says of itself. What its agent does is only in the detail: as its own activity it would call a person twice.
+pub fn Log.status(l: Log) -> wire.Status { wire.Status { detail: .Some(wire.Raw.from_json(std.json.encode(l.detail())) ?? { return wire.Status {} }) } }
+
+/// What a session says, read from its status: what its agent does, or nothing while it has no conversation yet. None: it
+/// is over, or no such status.
+pub fn says_in(status: wire.Status) -> Option<Option<wire.Activity>> {
+    let said = std.json.decode<SessionDetail>(status.detail?.text()) ?? { return .None }
+    if said.over == Option.Some(true) { return .None }
+    if said.fresh is .Some(_) { return .Some(.None) }
+    for one in [wire.Activity.Idle, .Working, .NeedsYou, .Done] { if name_of(one) == said.activity { return .Some(.Some(one)) } }
+    .Some(.Some(.Unknown))
+}
+
+/// Lets the oldest go, but not the newest. How many bytes that made free.
+pub fn Log.forget(mut l: Log) -> u64 {
+    if l.records.len() <= 1 { return 0 }
+    let gone = (l.records.pop_front() ?? "").len()
+    l.bytes -= gone
+    gone
+}
+
+priv fn Log.keeps(mut l: Log, line: str) {
+    l.bytes += line.len()
+    l.records.push_back(line.clone())
+    while l.bytes > l.most { if l.forget() == 0 { return } }
+}
+
+/// What became of an addition that was made before.
+pub fn Log.had(l: Log, operation: wire.OperationId) -> Option<Added> { .Some(l.told(l.added.find({ a => a.operation == operation })?)) }
+
+priv fn Log.told(l: Log, a: Addition) -> Added { Added { seq: a.seq, ts_ms: a.ts_ms, asks: l.asked_in(a) } }
+
+/// What the record with that number asks, while it is kept.
+priv fn Log.asked_in(l: Log, a: Addition) -> Option<LogAsk> {
+    let seq = a.asks?
+    if l.seq - seq >= l.records.len() { return .None }
+    let at = l.records.len() - (l.seq - seq) - 1
+    let record = record_of(l.records.get(at).cloned()?.trim()) ?? { return .None }
+    let ask = record.asks()?
+    .Some(LogAsk { id: if ask.id.is_empty() { "record-$seq" } else { ask.id }, ..ask })
+}
+
+/// Checks, numbers and keeps some records, all or none, and gives them as they are kept.
+pub fn Log.add(mut l: Log, operation: wire.OperationId, bytes: [u8], ts_ms: u64) -> (Added, Vec<str>) fails { Bad } {
+    if bytes.len() > MOST_ADDED { fail bad("overflow: at most 64 KiB are added at once") }
+    let all = records_in(bytes, l.ended is .Some(_)) catch { no => fail bad("record_invalid: ${no.why}") }
+    let (lines, says, asks): (Vec<str>, Option<wire.Activity>, Option<u64>) = ([], .None, .None)
+    for i in 0..all.len() {
+        let seq = l.seq + i + 1
+        let line = all[i].line(seq, ts_ms)
+        if line.len() > LONGEST_RECORD { fail bad("record_invalid: ${too_long(line.len()).why}") }
+        lines.push(line)
+        if all[i].says() is .Some(does) { says = .Some(does) }
+        if all[i].asks() is .Some(_) { asks = .Some(seq) }
+    }
+    for line in lines { l.keeps(line) }
+    l.seq += all.len()
+    // Before that there was nothing to record: what was to begin is there now.
+    if std.mem.take(mut l.about.fresh) is .Some(new) { l.about.native_id = .Some(new.id) }
+    if all.any({ one => one.ends() }) { l.ended = .Some(ts_ms) }
+    if says is .Some(does) { l.does = does }
+    // One that others came after is over.
+    let one = Addition { operation, seq: l.seq, ts_ms, asks: if says == Option.Some(.NeedsYou) { asks } else { .None } }
+    if l.added.len() == REMEMBERED { let _ = l.added.remove(0) ?? { one } }
+    l.added.push(one)
+    (l.told(one), lines)
+}
+
+/// Some records, the oldest first, as JSON.
+pub fn Log.page(l: Log, read: LogRead) -> str {
+    let kept = l.records.len()
+    let newer = if read.after is .Some(after) { l.seq.saturating_sub(after) } else { kept }
+    let count = std.num.min(std.num.min(read.tail ?? kept, newer), kept)
+    let (out, bytes): (Vec<str>, u64) = ([], 0)
+    for at in kept - count..kept {
+        let line = l.records.get(at).cloned() ?? { break }
+        bytes += line.len()
+        // The first always fits.
+        if bytes > PAGE && !out.is_empty() { break }
+        out.push(line.trim())
+    }
+    "{\"about\":${std.json.encode(l.about)},\"before\":${l.seq - count},\"records\":[${std.text.join(out, ",")}],\"more\":${out.len() < count}}"
+}
+
+// ---- For the next server process ----
+
+/// A line with what is known of it, and then the records. The server in Rust writes the same.
+pub fn Log.written(l: Log) -> str {
+    let about = std.json.encode(l.about)
+    let over = if l.ended is .Some(at) { ",\"over\":true},\"seq\":${l.seq},\"ended\":$at" } else { "},\"seq\":${l.seq},\"ended\":null" }
+    let added = [a.text() for a in l.added]
+    let out = "{\"says\":${about[..about.len() - 1]},\"activity\":\"${name_of(l.does)}\"$over,\"added\":[${std.text.join(added, ",")}],\"stopped\":[${std.text.join([s.text() for s in l.stops], ",")}]}\n"
+    let all: Vec<str> = [out]
+    for at in 0..l.records.len() { if l.records.get(at).cloned() is .Some(line) { all.push(line) } }
+    std.text.join(all, "")
+}
+
+priv fn Addition.text(a: Addition) -> str {
+    "{\"operation\":${wire.as_json(a.operation)},\"seq\":${a.seq},\"ts_ms\":${a.ts_ms},\"asks\":${if a.asks is .Some(n) { "$n" } else { "null" }}}"
+}
+
+@derive(std.Json)
+priv struct SaysRead { provider: str, native_id: Option<str> = .None, fresh: Option<NewTalk> = .None, pid: Option<i32> = .None, activity: str = "unknown" }
+@derive(Copy, std.Json)
+priv struct AdditionRead { seq: u64, ts_ms: u64, asks: Option<u64> = .None }
+@derive(std.Json)
+priv struct HeadRead { says: SaysRead, seq: u64, ended: Option<u64> = .None }
+
+pub fn log_from(text: str, most: u64) -> Log fails { Bad } {
+    let end = text.find("\n") ?? { fail bad("the log of a session is cut short") }
+    let head = std.json.decode<HeadRead>(text[..end]) ?? { fail bad("the log of a session can't be read") }
+    let s = head.says.clone()
+    let l = Log.new(SessionAbout { provider: s.provider, native_id: s.native_id, fresh: s.fresh, pid: s.pid }, most)
+    for one in [wire.Activity.Idle, .Working, .NeedsYou, .Done] { if name_of(one) == s.activity { l.does = one } }
+    l.ended = head.ended
+    l.seq = head.seq
+    let all = std.json.Value.parse(text[..end]) ?? { fail bad("the log of a session can't be read") }
+    if all.get_view("added").cloned() is .Some(.List { items }) { for i in 0..items.len() {
+        let of = items[i].get_view("operation").cloned() ?? { continue }
+        let (said, operation) = (std.json.decode<AdditionRead>(items[i].encode()) ?? { continue }, wire.part_from<wire.OperationId>(of.encode()) ?? { continue })
+        l.added.push(Addition { operation, seq: said.seq, ts_ms: said.ts_ms, asks: said.asks })
+    } }
+    if all.get_view("stopped").cloned() is .Some(.List { items }) { for i in 0..items.len() { if stop_from(items[i]) is .Some(one) { l.stops.push(one) } } }
+    let rest = text[end + 1..].clone()
+    for line in rest.split("\n") { if !line.is_empty() { l.keeps("$line\n") } }
+    l
+}

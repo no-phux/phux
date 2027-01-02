@@ -7,6 +7,11 @@ pub struct State {
     pub typed: str = "",
     /// The row that Return takes.
     pub at: u64 = 0,
+    /// Its name, which it keeps when the rows move. Empty until one is chosen.
+    pub on: str = "",
+    /// The id of a row that the person pressed while the keyboard was on it. What they changed there themselves, such as a
+    /// right that they gave, leaves the keyboard on it.
+    pub pressed: str = "",
     pub scroll: desk.base.Scroll = desk.base.Scroll {},
     /// The rows that are ticked, by their id, where several may be.
     pub ticked: Vec<str> = [],
@@ -23,9 +28,10 @@ pub enum Msg {
     Turn { dy: f32 },
     /// Ticks the row that is picked, or takes the tick away.
     Tick,
-    /// Takes that row, or the one that is picked, or the line.
-    Take { row: Option<u64> },
-    Card { yes: bool },
+    /// Takes the row of that name, or the one that is picked, or the line.
+    Take { row: Option<str> },
+    /// An answer to the card that `asked` that.
+    Card { yes: bool, asked: str },
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -44,18 +50,22 @@ pub fn commands() -> Vec<desk.base.Command> {
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let _ = f
     let _ = on
+    let asked = if f.plugin_card is .Some(c) { c.asked() } else { "" }
     match act.name {
-        "allow-plugin" | "run-plugin-again" => out.asks.push(.PluginCard { yes: true }),
-        "refuse-plugin" | "close-plugin-card" => out.asks.push(.PluginCard { yes: false }),
+        "allow-plugin" | "run-plugin-again" => out.asks.push(.PluginCard { yes: true, asked }),
+        "refuse-plugin" | "close-plugin-card" => out.asks.push(.PluginCard { yes: false, asked }),
         _ => s.page_command(act, mut out),
     }
 }
 
-/// An action asks something new.
-pub fn begin(mut s: State, f: desk.base.Facts) {
-    s = State {}
+/// Chosen when a question takes the place of another that was open: no row of it, so a Return that was meant for the other
+/// one answers nothing.
+priv const NO_ROW: str = "none yet"
+
+/// An action asks something new. `instead`: another question was open.
+pub fn begin(mut s: State, instead: bool, f: desk.base.Facts) {
+    s = State { on: if instead { NO_ROW.clone() } else { "" } }
     let .Some(q) = f.plugin_ask else { return }
     s.typed = q.text.clone() ?? q.typed.clone()
     s.ticked = [r.id.clone() for r in q.rows if r.ticked]
@@ -69,7 +79,10 @@ pub fn rows(s: State, f: desk.base.Facts) -> Vec<(u64, desk.base.PluginRow)> {
     let found: Vec<(i64, u64)> = []
     for i in 0..q.rows.len() { if wanted.score(q.rows[i].label, q.rows[i].detail) is .Some(n) { found.push((n, i)) } }
     bphux.input.tight_only(mut found)
-    [(i, q.rows[i].clone()) for (_, i) in found]
+    let out = [(i, q.rows[i].clone()) for (_, i) in found]
+    let names = desk.base.told_apart(["${q.of}\n${q.title}\n${r.1.id}\n${r.1.label}\n${r.1.detail}" for r in out])
+    for i in 0..out.len() { out[i].1.name = names[i].clone() }
+    out
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -77,31 +90,39 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if is_page(what) {
         let all = page_rows(f, what)
         match move msg {
-            .Step { by } => s.go(f, all.len(), by),
-            .Turn { dy } => { s.at = s.scroll.turn(dy, f.row_high(), all.len(), fit(f), s.at) },
-            .Take { row } => if (row ?? s.at) < all.len() { s.press(f, what, all[row ?? s.at].id, mut out) },
-            .Card { yes } => out.asks.push(.PluginCard { yes }),
+            .Step { by } => s.go(f, all, by),
+            .Turn { dy } => s.turn(f, all, dy),
+            .Take { row } => {
+                let on = s.chosen(all)
+                let i = if row is .Some(name) { place_of(all, name) } else { on }
+                if i >= all.len() { return }
+                if i == on { s.pressed = all[i].id.clone() }
+                s.press(f, what, all[i].id, mut out)
+            },
+            .Card { yes, asked } => out.asks.push(.PluginCard { yes, asked }),
             .Typed { .. } | .Tick => {},
         }
         return
     }
     match move msg {
-        .Card { yes } => out.asks.push(.PluginCard { yes }),
-        .Typed { text } => { s.typed = text; s.at = 0; s.scroll = desk.base.Scroll {} },
-        .Step { by } => s.go(f, rows(s, f).len(), by),
-        .Turn { dy } => { s.at = s.scroll.turn(dy, f.row_high(), rows(s, f).len(), fit(f), s.at) },
-        .Tick => tick(mut s, f, s.at),
+        .Card { yes, asked } => out.asks.push(.PluginCard { yes, asked }),
+        .Typed { text } => { s.typed = text; s.at = 0; s.on = ""; s.scroll = desk.base.Scroll {} },
+        .Step { by } => s.go(f, listed(s, f), by),
+        .Turn { dy } => s.turn(f, listed(s, f), dy),
+        .Tick => tick(mut s, f, s.chosen(listed(s, f))),
         .Take { row } => {
             let .Some(q) = f.plugin_ask else { return }
+            let all = listed(s, f)
+            let i = if row is .Some(name) { place_of(all, name) } else { s.chosen(all) }
+            // That row is not there any more.
+            if q.text is .None && i >= all.len() && (row is .Some(_) || !s.on.is_empty()) { return }
             // Where several may be taken, a press on one ticks it.
-            if q.several && row is .Some(i) { tick(mut s, f, i); return }
-            let all = rows(s, f)
-            let i = row ?? s.at
+            if q.several && row is .Some(_) { tick(mut s, f, i); return }
             let picked: Vec<str> = []
             let text: Option<str> = .None
             if q.text is .Some(_) { text = .Some(s.typed.clone()) }
             else if q.several && !s.ticked.is_empty() { picked = [r.id.clone() for r in q.rows if s.ticked.contains(r.id)] }
-            else if i < all.len() { picked.push(all[i].1.id.clone()) }
+            else if i < all.len() { picked.push(all[i].id.clone()) }
             else if q.other && !s.typed.is_empty() { text = .Some(s.typed.clone()) }
             else { return }
             s.said = true
@@ -112,10 +133,49 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 }
 
 /// Picks the next of `n` rows, round the ends.
-priv fn State.go(mut s: State, f: desk.base.Facts, n: u64, by: i64) {
+priv fn State.go(mut s: State, f: desk.base.Facts, all: [desk.base.PluginRow], by: i64) {
+    let n = all.len()
     if n == 0 { return }
-    s.at = ((s.at.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64()
+    let from = s.chosen(all)
+    // When it went away, the keyboard begins again where it was.
+    s.at = if from < n { ((from.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64() } else { s.near(all) }
+    s.on = all[s.at].name.clone()
+    s.pressed = ""
     s.scroll.follow(n, fit(f), s.at)
+}
+
+/// The wheel turns the list, and the chosen row goes along at its edge.
+pub fn State.turn(mut s: State, f: desk.base.Facts, all: [desk.base.PluginRow], dy: f32) {
+    let had = s.chosen(all)
+    s.at = s.scroll.turn(dy, f.row_high(), all.len(), fit(f), s.near(all))
+    if s.at != had && had < all.len() { s.on = all[s.at].name.clone() }
+}
+
+/// The rows of the question without their places in it.
+priv fn listed(s: State, f: desk.base.Facts) -> Vec<desk.base.PluginRow> { [r.1.clone() for r in rows(s, f)] }
+
+priv fn place_of(all: [desk.base.PluginRow], name: str) -> u64 { all.find_index({ r => r.name == name }) ?? all.len() }
+
+/// The row that Return takes, or the end of the list when it went away.
+pub fn State.chosen(s: State, all: [desk.base.PluginRow]) -> u64 { desk.base.row_on([r.name.clone() for r in all], s.at, s.on) }
+
+/// The same, or the row that stands where it was.
+pub fn State.near(s: State, all: [desk.base.PluginRow]) -> u64 {
+    let i = s.chosen(all)
+    if i < all.len() { i } else { std.num.min(s.at, all.len().saturating_sub(1)) }
+}
+
+/// Keeps which row the keyboard is on, and where that is now, for when the rows move or it goes away.
+pub fn choose(mut s: State, f: desk.base.Facts) {
+    if f.over.is_empty() { return }
+    let what = f.over[f.over.len() - 1].what.clone()
+    let all = if is_page(what) { page_rows(f, what) } else { listed(s, f) }
+    let i = s.chosen(all)
+    if i >= all.len() && !s.pressed.is_empty() {
+        let id = std.mem.take(mut s.pressed)
+        i = all.find_index({ r => r.id == id }) ?? i
+    }
+    if i < all.len() { s.at = i; s.on = all[i].name.clone() }
 }
 
 /// Once it is closed the action hears that there is no answer, unless it had one.
@@ -130,6 +190,7 @@ priv fn tick(mut s: State, f: desk.base.Facts, i: u64) {
     let all = rows(s, f)
     if i >= all.len() { return }
     s.at = i
+    s.on = all[i].1.name.clone()
     let id = all[i].1.id.clone()
     if s.ticked.contains(id) { s.ticked.retain { x => x != id } } else { s.ticked.push(id) }
 }

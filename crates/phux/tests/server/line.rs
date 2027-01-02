@@ -5,19 +5,16 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{OnEnd, RunState};
-use phux_server::server::serve;
 use serde_json::Value;
-use tokio_util::sync::CancellationToken;
 
 use crate::cli::Said;
 use crate::client::Client;
 use crate::common::PtyAttach;
 use crate::life::{made, session, shell, state};
-use crate::server::{built, in_this_thread, plain, until};
+use crate::server::{built, until};
 
 mod old;
 mod reads_back;
@@ -29,6 +26,8 @@ pub struct Computer {
     pub home: tempfile::TempDir,
     /// Its phux.
     pub program: PathBuf,
+    /// Whose things it has, if that is not up to what it was built as.
+    pub profile: Option<&'static str>,
 }
 
 impl Computer {
@@ -37,14 +36,22 @@ impl Computer {
     }
 
     pub fn with(program: PathBuf) -> Result<Self, Box<dyn Error>> {
-        let home = tempfile::tempdir()?;
+        Self::at(tempfile::tempdir()?, program)
+    }
+
+    /// The same with a home that is anywhere.
+    pub fn at(home: tempfile::TempDir, program: PathBuf) -> Result<Self, Box<dyn Error>> {
         std::fs::create_dir(home.path().join("run"))?;
         // No server puts its socket where others may look.
         let own = home.path().join("own");
         std::fs::DirBuilder::new().mode(0o700).create(own)?;
         // Not the shell of whoever runs this, which may ask something first.
         crate::person::configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n")?;
-        Ok(Self { home, program })
+        Ok(Self {
+            home,
+            program,
+            profile: None,
+        })
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
@@ -64,6 +71,9 @@ impl Computer {
             .current_dir(home)
             .stdin(Stdio::null())
             .args(args);
+        if let Some(profile) = self.profile {
+            command.env("PHUX_PROFILE", profile);
+        }
         command
     }
 
@@ -287,22 +297,16 @@ fn a_restart_says_that_it_comes_back() -> Tested {
     Ok(())
 }
 
-/// Its tasks may outlive it by a moment, and they hold what it had: here the
-/// one that would end it after an hour alone.
+/// Nothing that it had is held any longer, and it waits for nothing: here it
+/// would end after an hour alone.
 #[test]
 fn where_a_server_ended_the_next_one_starts_at_once() -> Tested {
-    let home = tempfile::tempdir()?;
-    let ended = || {
-        let stop = CancellationToken::new();
-        stop.cancel();
-        let mut config = plain(home.path().join("two"), stop);
-        config.start.alone_for = Some(Duration::from_hours(1));
-        serve(config)
-    };
-    in_this_thread(async {
-        ended().await?;
-        ended().await
-    })?;
+    let here = Computer::new()?;
+    for _ in 0..3 {
+        let mut server = here.starts(&["--no-seed", "--exit-after-idle", "1h"])?;
+        crate::server::tell(&server, libc::SIGTERM);
+        assert!(server.wait()?.success());
+    }
     Ok(())
 }
 

@@ -25,6 +25,7 @@ use super::clipboard::Clipboards;
 use super::closing::Closing;
 use super::forwards::Forwards;
 use super::handover::{Door, Waits};
+use super::hooks::Did;
 use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
@@ -96,6 +97,8 @@ pub(super) struct Server {
     pub(super) approvals: Approvals,
     /// None before they are started, and when nobody wants any.
     pub(super) plugins: Option<Plugins>,
+    /// What hooks heard of the server process before, until they are started.
+    pub(super) heard_before: Option<Vec<Did>>,
     pub(super) last_client: u32,
     /// Someone came whose record is to be watched.
     pub(super) comes: Rc<Notify>,
@@ -176,6 +179,7 @@ impl Host {
                 gone: Gone::default(),
                 approvals: Approvals::default(),
                 plugins: None,
+                heard_before: None,
                 last_client: 0,
                 comes: Rc::default(),
                 passing: BTreeMap::new(),

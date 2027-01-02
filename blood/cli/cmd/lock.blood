@@ -1,0 +1,53 @@
+/// `phux lock` and `phux unlock`.
+namespace phux.lock
+
+/// Lock a tab against closing
+///
+/// `TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it. A locked tab refuses every close, from any client, until
+/// `phux unlock`. Killing the whole session still ends it.
+@derive(phux.Verb)
+@phux.Verb(name: "lock", heading: "Tabs and panes", order: 46, examples: "phux lock @7\nphux lock work:editor")
+pub struct Lock {
+    /// The tab: `SESSION:NAME`, a key, or a pane in it.
+    @phux.Verb(value: "TAB", complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Locked>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+/// Unlock a tab so it can be closed again
+///
+/// `TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it, as for `phux lock`.
+@derive(phux.Verb)
+@phux.Verb(name: "unlock", heading: "Tabs and panes", order: 47, examples: "phux unlock @7\nphux unlock work:editor")
+pub struct Unlock {
+    /// The tab: `SESSION:NAME`, a key, or a pane in it.
+    @phux.Verb(value: "TAB", complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Locked>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Locked { pub schema_version: u32 = 1, pub operation: str, pub target: str, pub key: str }
+
+pub fn lock(c: Lock, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { set(c.target, c.remote, true, mut out)? }
+pub fn unlock(c: Unlock, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { set(c.target, c.remote, false, mut out)? }
+
+priv fn set(typed: str, remote: phux.Remote, locked: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.to_change(mut out, typed, remote)?
+    let held = l.thing(target)?
+    let tab: Option<wire.TabKey> = match held.thing { .Tab(t) => .Some(t), .Block(b) => phux.link.tab_with(held.view, b), .Session(_) => .None }
+    let .Some(tab) = tab else {
+        fail phux.refused("no_such_target", "${phux.quoted(target)} is no tab, and in none",
+            "name a tab as `SESSION:NAME` or by its key, or a block that is in it, such as `@7`", 2)
+    }
+    l.done(.TabLock(wire.OpTabLock { tab, locked }), held.view)?
+    let verb = if locked { "lock" } else { "unlock" }
+    if out.json { out.answer(Locked { operation: verb, target: l.written(target), key: tab.text() }) } else { out.line("${verb}ed ${phux.quoted(target)}${l.there()}") }
+    0
+}

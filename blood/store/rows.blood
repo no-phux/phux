@@ -1,0 +1,204 @@
+/// How each record sits in its table: its key, the columns beside its text, and what those columns can still say when the
+/// text is gone.
+namespace store
+
+/// Names one stored record.
+@derive(Eq, Ord)
+pub enum Name {
+    Host,
+    Session(wire.SessionKey),
+    Tab(wire.TabKey),
+    Block(wire.BlockKey),
+    Close(wire.OperationId),
+    Owed { host: wire.HostKey, block: wire.BlockKey },
+    Stop { block: wire.BlockKey, run: wire.RunId },
+    Receipt(wire.OperationId),
+    External { creator: str, id: str },
+}
+
+pub fn Name.text(n: Name) -> str {
+    match n {
+        .Host => "host",
+        .Session(k) => "session ${k.text()}",
+        .Tab(k) => "tab ${k.text()}",
+        .Block(k) => "block ${k.text()}",
+        .Close(k) => "close ${k.text()}",
+        .Owed { host, block } => "close owed to host ${host.text()} for block ${block.text()}",
+        .Stop { block, run } => "stop of block ${block.text()} run ${run.n}",
+        .Receipt(k) => "receipt ${k.text()}",
+        .External { creator, id } => "$creator id $id",
+    }
+}
+
+/// A record kept as text beside a few columns, which repeat what the text says.
+priv trait Row {
+    fn def() -> Def;
+    fn name(x: Self) -> Name;
+    /// What goes in every column but the last, which is the text.
+    fn columns(x: Self) -> Vec<Value>;
+    /// The most that can be told from the columns alone. None when that is too little to act on.
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self>;
+}
+
+/// What a stored row turned out to be.
+priv enum Judged<T> {
+    Whole(T),
+    /// It was damaged, and these columns are what it was, beyond doubt.
+    Mended(T, Vec<Cell>, str),
+    Damaged(str),
+}
+
+/// Reads one row. Its text is believed only when the checksum vouches for it.
+priv fn judge<T: Row + wire.Part>(raw: RawRow) -> Judged<T> {
+    let .Text(text) = raw.get(raw.def.columns[raw.def.columns.len() - 1]) else { return .Damaged("it has no text") }
+    let row = read_row<T>(text) catch { why => return .Damaged(why.text()) }
+    let says = row.columns()
+    let differs = ""
+    let beside = raw.beside_text()
+    for i in 0..says.len() { if differs.is_empty() && says[i] != beside[i] { differs = raw.def.columns[i].clone() } }
+    if raw.is_whole() {
+        return if differs.is_empty() { .Whole(move row) } else { .Damaged("its $differs column says something else") }
+    }
+    let cells = raw.with(says)
+    if !raw.was(cells) { return .Damaged("it does not match its checksum") }
+    let what = if differs.is_empty() { "its checksum was damaged" } else { "its $differs column was damaged" }
+    .Mended(move row, cells, "$what, and is put right")
+}
+
+/// Writes one row, in place of any with its key.
+pub fn Db.put_row<T: Row + wire.Part>(db: Db, row: T) needs { Sqlite } fails { Error } {
+    let values = row.columns()
+    values.push(.Text(write_row(row)?))
+    db.put(Row.def<T>(), values)?
+}
+
+/// The keys of a record in its table.
+priv fn keys_of<T: Row>(row: T) -> Vec<Value> { row.columns().slice(0, Row.def<T>().keys) }
+
+priv fn state_name(state: wire.RunState) -> str {
+    match state {
+        .Starting => "starting",
+        .Running => "running",
+        .Stopping => "stopping",
+        .Ended => "ended",
+        .Failed => "failed",
+        .Lost => "lost",
+    }
+}
+
+impl Row for wire.Session {
+    fn def() -> Def { t_sessions() }
+    fn name(x: Self) -> Name { .Session(x.key) }
+    fn columns(x: Self) -> Vec<Value> { [of_session(x.key), words(x.name), integer(x.revision.n)] }
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self> {
+        let session = plain_session(session_key(columns[0])?, now)
+        if text(columns[1]) is .Some(name) { session.name = name }
+        .Some(session)
+    }
+}
+
+/// A session of which only the key is known. It stays when empty: whether it should was in the text.
+priv fn plain_session(key: wire.SessionKey, now: wire.Stamp) -> wire.Session {
+    wire.Session {
+        key, name: "recovered ${key.text()}", lifetime: .Persistent, tabs: [], r#view: PAST_ANY, attrs: wire.Attrs {}, created: now,
+        revision: wire.Revision { n: PAST_ANY },
+    }
+}
+
+impl Row for wire.Tab {
+    fn def() -> Def { t_tabs() }
+    fn name(x: Self) -> Name { .Tab(x.key) }
+    fn columns(x: Self) -> Vec<Value> { [of_tab(x.key), of_session(x.session), integer(x.revision.n)] }
+    /// The layout was in the text, and a tab is its layout. Its blocks lose their place and nothing else.
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self> { .None }
+}
+
+impl Row for wire.Block {
+    fn def() -> Def { t_blocks() }
+    fn name(x: Self) -> Name { .Block(x.key) }
+    fn columns(x: Self) -> Vec<Value> {
+        [
+            of_block(x.key), integer(x.alias.n.to_u64()), of_session(x.session), .Text(x.made_by.creator.text()),
+            .Text(x.made_by.flavor.text()), if x.run is .Some(run) { words(state_name(run.state)) } else { .Null }, integer(x.revision.n),
+        ]
+    }
+    /// It keeps its key, number, session and spot, so nothing around it breaks, and a person sees which one was damaged.
+    /// What it ran, who opened it and its name are gone. A run that it had is lost, not over, and has a number that no
+    /// later run repeats.
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self> {
+        let alias = number(columns[1])?
+        if alias < 0 || alias > std.u32.MAX.to_i64() { return .None }
+        let made_by = wire.FlavorRef { creator: creator_name(columns[3])?, flavor: flavor_name(columns[4])? }
+        .Some(wire.Block {
+            key: block_key(columns[0])?, alias: wire.Alias { n: alias.to_u32() }, session: session_key(columns[2])?, home: .Here,
+            facts: unseen_facts(), made_by, started_by: wire.Attribution { party: .Known(.Unknown), evidence: .Known(.Unconfirmed) },
+            acts_for: .Known(.Unknown), reach: .OwnerOnly, created: now, on_end: .Keep,
+            run: if text(columns[5]) is .Some(_) { .Some(lost_run(now)) } else { .None }, revision: wire.Revision { n: PAST_ANY },
+        })
+    }
+}
+
+/// What may be done with a block whose facts nobody knows.
+priv fn unseen_facts() -> wire.Facts {
+    wire.Facts {
+        placeable: true, needs_binding: false, can_be_bound_to: false, can_run_again: false, controllable: false,
+        ends_with: .Itself, holds_server: false,
+    }
+}
+
+priv fn lost_run(now: wire.Stamp) -> wire.Run {
+    wire.Run {
+        id: wire.RunId { n: PAST_ANY }, server: wire.InstanceId {}, generation: wire.CreatorGeneration { n: 0 }, state: .Lost, started: now,
+    }
+}
+
+impl Row for wire.PendingClose {
+    fn def() -> Def { t_closes() }
+    fn name(x: Self) -> Name { .Close(x.close) }
+    fn columns(x: Self) -> Vec<Value> { [of_operation(x.close), integer(x.asked.n), integer(x.until.n)] }
+    /// What it closes was in the text. Nothing closes, which is the safe side.
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self> { .None }
+}
+
+impl Row for wire.Owed {
+    fn def() -> Def { t_owed() }
+    fn name(x: Self) -> Name { .Owed { host: x.host, block: x.block } }
+    fn columns(x: Self) -> Vec<Value> { [of_host(x.host), of_block(x.block)] }
+    /// Still owed, under a request id made from the two keys: the host confirms whichever one it is told.
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self> {
+        let host = host_key(columns[0])?
+        let block = block_key(columns[1])?
+        let said = std.bytes.of_str("owed").clone()
+        said.append_move(key_bytes(host.hi, host.lo))
+        said.append_move(key_bytes(block.hi, block.lo))
+        let hash = std.crypto.sha256(said)
+        let close = wire.OperationId { hi: std.bytes.load_u64_be(hash, 0), lo: std.bytes.load_u64_be(hash, 8) }
+        .Some(wire.Owed { host, block, close, since: now })
+    }
+}
+
+impl Row for wire.PendingStop {
+    fn def() -> Def { t_stops() }
+    fn name(x: Self) -> Name { .Stop { block: x.block, run: x.run.id } }
+    fn columns(x: Self) -> Vec<Value> { [of_block(x.block), integer(x.run.id.n)] }
+    /// Who runs it was in the text, so nobody can be told.
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self> { .None }
+}
+
+impl Row for External {
+    fn def() -> Def { t_externals() }
+    fn name(x: Self) -> Name { .External { creator: x.creator.text(), id: x.id.text() } }
+    fn columns(x: Self) -> Vec<Value> {
+        [.Text(x.creator.text()), .Text(x.id.text()), of_block(x.block), if x.closed is .Some(at) { integer(at.n) } else { .Null }]
+    }
+    /// Everything but the two counters, which skip far ahead. What a person chose was in the text: it is kept to the
+    /// owner, and never forgotten.
+    fn stand_in(columns: Vec<Value>, now: wire.Stamp) -> Option<Self> {
+        .Some(External {
+            creator: creator_name(columns[0])?, id: external_id(columns[1])?,
+            block: block_key(columns[2])?, closed: if number(columns[3]) is .Some(at) { .Some(stamp(at)) } else { .None },
+            last_run: .Some(wire.RunId { n: PAST_ANY }), last_revision: .Some(wire.Revision { n: PAST_ANY }),
+            reach: .Some(.OwnerOnly), given: true,
+        })
+    }
+}

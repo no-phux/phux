@@ -1,0 +1,75 @@
+/// The keys that only phux 1.x read. A file may still have them, and nothing looks at what they say: the check tells
+/// what does the same now.
+namespace config
+
+pub struct Retired {
+    /// `remote[].color` is a key of each entry of `remote`.
+    pub key: str,
+    /// The value that says what phux does anyway, of which nobody is told.
+    pub does: str,
+    pub instead: str,
+}
+
+pub const RETIRED: [Retired; 26] = [
+    Retired { key: "defaults.cwd-inheritance", does: "inherit-focused", instead: "a new pane begins in the folder of the one in front; `phux spawn --cwd` and `phux new --cwd` name another" },
+    Retired { key: "defaults.fixed-cwd", does: "", instead: "`phux spawn --cwd` and `phux new --cwd` name a folder" },
+    Retired { key: "defaults.window-size", does: "", instead: "whoever types in a pane sizes it; `defaults.lock-size` and `phux attach --lock-size` keep yours" },
+    Retired { key: "defaults.retain-on-exit", does: "false", instead: "`phux spawn --retain` keeps a pane after its program ended" },
+    Retired { key: "defaults.retain-on-exit-secs", does: "", instead: "`phux spawn --retain` keeps a pane after its program ended" },
+    Retired { key: "defaults.retain-on-exit-max-secs", does: "", instead: "`phux spawn --retain` keeps a pane after its program ended" },
+    Retired { key: "defaults.retain-on-exit-max", does: "", instead: "`phux spawn --retain` keeps a pane after its program ended" },
+    Retired { key: "defaults.event-journal-entries", does: "", instead: "the server has its own limit" },
+    Retired { key: "defaults.event-journal-bytes", does: "", instead: "the server has its own limit" },
+    Retired { key: "limits.metadata-value-bytes", does: "", instead: "the server has its own limit" },
+    Retired { key: "sidebar.hosts", does: "", instead: "the sidebar asks no command for other computers" },
+    Retired { key: "sidebar.hosts-provider", does: "", instead: "the sidebar asks no command for other computers" },
+    Retired { key: "sidebar.hosts-refresh-secs", does: "", instead: "the sidebar asks no command for other computers" },
+    Retired { key: "sidebar.view", does: "", instead: "the sidebar has one view" },
+    Retired { key: "sidebar.views", does: "", instead: "the sidebar has one view" },
+    Retired { key: "sessions", does: "", instead: "the terminal UI draws no colour for it" },
+    Retired { key: "host.color", does: "", instead: "the terminal UI draws no colour for it; `phux host ls --json` still names it" },
+    Retired { key: "remote[].color", does: "", instead: "the terminal UI draws no colour for it; `phux host ls --json` still names it" },
+    Retired { key: "satellites[].color", does: "", instead: "the terminal UI draws no colour for it; `phux host ls --json` still names it" },
+    Retired { key: "organize", does: "", instead: "`phux organize` sorts by repository alone, and asks nobody" },
+    Retired { key: "share", does: "", instead: "`phux share create` shares a folder, and `phux config check` prints that line for each one here" },
+    Retired { key: "voice", does: "", instead: "nothing there turns speech into text" },
+    Retired { key: "mirrors", does: "", instead: "`phux spawn --window screen` shows a screen there; keep it until your 1.x sessions have come over" },
+    Retired { key: "producers", does: "", instead: "none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over" },
+    Retired { key: "labs.block-model", does: "", instead: "2.0 is what it tried out" },
+    Retired { key: "labs.resync-logs", does: "", instead: "the 2.0 server logs no such thing" },
+]
+
+pub fn Retired.message(r: Retired) -> str { "does nothing with a phux 2.0 server: ${r.instead}" }
+
+/// Whether `path` is one of them. An entry of a list is `[0]` in it, and a lab is not one: labs are on or off.
+pub fn is_retired(path: str) -> bool {
+    let key = path.replace("[0]", "[]")
+    for r in RETIRED { if r.key == key && !key.starts_with("labs.") { return true } }
+    false
+}
+
+/// Whether nothing but such keys is in the table `path`.
+pub fn holds_retired(path: str) -> bool {
+    for r in RETIRED { if r.key.starts_with("${path}.") { return true } }
+    false
+}
+
+/// What only 1.x read at the key `key`, or above it.
+pub fn retired_at(key: str) -> Option<Retired> {
+    for r in RETIRED { if key == r.key || key.starts_with("${r.key}.") { return .Some(r.clone()) } }
+    .None
+}
+
+/// The layer that set it, when that makes a difference.
+pub fn Joined.set_retired(j: Joined, r: Retired) -> Option<u64> {
+    let cut: Option<u64> = try { .Some(r.key.find("[].")?) } catch { std.NotFound { .. } => .None }
+    let path = if cut is .Some(at) { r.key[..at].clone() } else { r.key.clone() }
+    let value = held_at(j.value, [part.clone() for part in path.split(".")])?
+    if cut is .Some(at) {
+        let .Array(items) = value else { return .None }
+        if !items.any({ item => item.get(r.key[at + 3..]) is .Some(_) }) { return .None }
+    }
+    if !r.does.is_empty() && (value is .Str(said) && said == r.does || value is .Bool(on) && (if on { "true" } else { "false" }) == r.does) { return .None }
+    for (key, origin) in j.keys { if origin.layer > 0 && (key == path || key.starts_with("${path}.")) { return .Some(origin.layer) } }
+    .None
+}

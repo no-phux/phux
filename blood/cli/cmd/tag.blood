@@ -1,0 +1,106 @@
+/// `phux tag`.
+namespace phux.tag
+
+/// Read and write pane tags (address them with #tag)
+///
+/// Tags are freeform strings attached to panes. Once a pane is tagged, the `#tag` selector addresses every pane
+/// carrying that tag — e.g. `phux kill #build`, `phux send-keys #web C-c`. A command that reads one pane (`snapshot`,
+/// `wait`) refuses a tag on several.
+@derive(phux.Family)
+@phux.Family(name: "tag", heading: "Tabs and panes", order: 41, tool: "writes",
+    says: "List, add, or remove pane tags through the canonical phux tag command.",
+    schema: r#"{"properties":{"action":{"description":"`ls` lists each pane's tags; `add` and `rm` edit them."}}}"#,
+    examples: "phux tag add @7 build\nphux tag ls work\nphux tag rm @7 build")
+pub enum Tag { Ls(Ls), Add(Add), Rm(Rm) }
+
+/// List the tags on each pane a selector resolves to
+@derive(phux.Verb)
+@phux.Verb(name: "ls", also: "list")
+pub struct Ls {
+    /// Target selector (session, `session:tab`, `@id`, `.`, `#tag`).
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Tagged>,
+}
+
+/// Add one or more tags to each pane a selector resolves to
+@derive(phux.Verb)
+@phux.Verb(name: "add")
+pub struct Add {
+    /// Target selector.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Tags to add (the leading `#` is optional).
+    @phux.Verb(required: true, tool: "tags", says: "Tags to add or remove; required for `add` and `rm`, refused for `ls`.")
+    pub tags: Vec<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Tagged>,
+}
+
+/// Remove one or more tags from each pane a selector resolves to
+@derive(phux.Verb)
+@phux.Verb(name: "rm", also: "remove")
+pub struct Rm {
+    /// Target selector.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Tags to remove (the leading `#` is optional).
+    @phux.Verb(required: true, tool: "tags", says: "Tags to add or remove; required for `add` and `rm`, refused for `ls`.")
+    pub tags: Vec<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Tagged>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Tagged { pub schema_version: u32 = 1, pub action: str, pub terminals: Vec<Row> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Row { pub terminal: str, pub tags: Vec<str> }
+
+/// What is asked, whichever of the three it is.
+priv struct Ask { action: str, target: str, add: Vec<wire.TagName>, remove: Vec<wire.TagName> }
+
+pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let ask = match c {
+        .Ls(one) => Ask { action: "ls", target: one.target.clone(), add: [], remove: [] },
+        .Add(one) => Ask { action: "add", target: one.target.clone(), add: names(one.tags)?, remove: [] },
+        .Rm(one) => Ask { action: "rm", target: one.target.clone(), add: [], remove: names(one.tags)? },
+    }
+    let (l, target) = if ask.action == "ls" { phux.link.of_read(mut out, ask.target)? } else { phux.link.of(mut out, ask.target)? }
+    let found = l.meant(target)?
+    if !ask.add.is_empty() || !ask.remove.is_empty() {
+        for one in found { let _ = l.change(.BlockTag(wire.OpBlockTag { block: one.block.block, add: ask.add.clone(), remove: ask.remove.clone() }), [])? }
+    }
+    let rows = read_back(mut l, found)?
+    if out.json { out.answer(Tagged { action: ask.action, terminals: rows }); return 0 }
+    let t = phux.Table.of(["PANE", "TAGS"])
+    for i in 0..rows.len() { t.row([found[i].at.text(), std.text.join(rows[i].tags, " ")]) }
+    out.table(t)
+    0
+}
+
+priv fn read_back(mut l: phux.link.Link, found: Vec<phux.link.Found>) -> Vec<Row> needs { phux.Io } fails { phux.Refusal } {
+    let sessions: Vec<wire.SessionView> = []
+    let rows: Vec<Row> = []
+    for one in found {
+        if !sessions.any({ s => s.session.key == one.session }) { sessions.push(l.session(one.session)?) }
+        let tags: Vec<str> = []
+        for s in sessions { for b in s.blocks { if b.block.key == one.block.block { tags = [t.text() for t in b.block.tags] } } }
+        rows.push(Row { terminal: one.at.text(), tags })
+    }
+    rows
+}
+
+priv fn names(typed: Vec<str>) -> Vec<wire.TagName> fails { phux.Refusal } {
+    let out: Vec<wire.TagName> = []
+    for raw in typed {
+        let text = (raw.strip_prefix("#") ?? raw).trim().clone()
+        if text.is_empty() { continue }
+        let name = try { wire.TagName.new(text)? } catch { why => fail phux.refused("invalid_selector", "`${raw}` is no tag: ${why.text()}", "", 2) }
+        if !out.contains(name) { out.push(name) }
+    }
+    if out.is_empty() { fail phux.refused("invalid_selector", "name a tag", "", 2) }
+    out.sort_by_key({ t => t.text() })
+    out
+}

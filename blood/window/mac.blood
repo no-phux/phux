@@ -1,0 +1,236 @@
+/// The windows and screens of a Mac. What calls the system is in mac/, and nothing is decided there.
+namespace window
+
+/// What is longer than a number is kept there for the thread that asked, until it takes it. Below zero it is so much of why
+/// something failed.
+pub shareable extern service Mac {
+    /// Once, before anything else here and before there is a second thread.
+    @target(os: "macos")
+    fn loads() -> i32 = "phux_window_loads"
+    @target(os: "macos")
+    priv fn take(mut out: [u8]) = "phux_window_take"
+    @target(os: "macos")
+    fn sees() -> i32 = "phux_window_sees"
+    @target(os: "macos")
+    fn acts() -> i32 = "phux_window_acts"
+    @target(os: "macos")
+    fn dark() -> i32 = "phux_window_dark"
+    @target(os: "macos")
+    priv fn all() -> i64 = "phux_window_all"
+    @target(os: "macos")
+    fn is_open(window: u32) -> i32 = "phux_window_is_open"
+    @target(os: "macos")
+    priv fn display(number: u32, mut x: f64, mut y: f64, mut width: f64, mut height: f64) -> u32 = "phux_window_display"
+    @target(os: "macos")
+    priv fn starts(said: [u8], within: i32) -> i64 = "phux_window_starts"
+    @target(os: "macos")
+    fn to_front(pid: i32) -> i32 = "phux_window_to_front"
+    @target(os: "macos")
+    fn leads(pid: i32) -> i32 = "phux_window_leads"
+    /// 1, 0, or below zero if that program does not say.
+    @target(os: "macos")
+    fn is_active(pid: i32) -> i32 = "phux_window_is_active"
+    @target(os: "macos")
+    fn quits(pid: i32) -> i32 = "phux_window_quits"
+    @target(os: "macos")
+    fn copies(text: [u8]) = "phux_window_copies"
+    @target(os: "macos")
+    priv fn copied() -> i64 = "phux_window_copied"
+    @target(os: "macos")
+    fn key(code: u16, is_down: i32, held: u64, text: [u8], pid: i32) -> i32 = "phux_window_key"
+    @target(os: "macos")
+    fn pointer(x: f64, y: f64, does: i32, button: i32, held: u64, clicks: i64) -> i32 = "phux_window_pointer"
+    @target(os: "macos")
+    fn wheel(dx: f64, dy: f64) -> i32 = "phux_window_wheel"
+    @target(os: "macos")
+    priv fn film(is_window: i32, what: u32, width: f64, height: f64, rate: i32, longest: f64) -> i64 = "phux_window_film"
+    @target(os: "macos")
+    fn film_ends(film: i64) = "phux_window_film_ends"
+    @target(os: "macos")
+    fn next(film: i64, mut count: u64, ms: u32, mut picture: i64, mut width: u32, mut height: u32) -> i32 = "phux_window_next"
+    @target(os: "macos")
+    fn picture_ends(picture: i64) = "phux_window_picture_ends"
+    @target(os: "macos")
+    priv fn picture(picture: i64, is_jpeg: i32, quality: f64, every: u32) -> i64 = "phux_window_picture"
+    @target(os: "macos")
+    priv fn raise(title: [u8], pid: i32, x: f64, y: f64, width: f64, height: f64) -> i64 = "phux_window_raise"
+    @target(os: "macos")
+    priv fn takes_keys(title: [u8], pid: i32, x: f64, y: f64, width: f64, height: f64) -> i64 = "phux_window_takes_keys"
+    @target(os: "macos")
+    fn is_asking(pid: i32) -> i32 = "phux_window_is_asking"
+    @target(os: "macos")
+    priv fn hangs(title: [u8], pid: i32, x: f64, y: f64, width: f64, height: f64, at_x: f64, at_y: f64, at_width: f64, at_height: f64) -> i32 = "phux_window_hangs"
+    @target(os: "macos")
+    priv fn holds(title: [u8], pid: i32, x: f64, y: f64, width: f64, height: f64) -> i64 = "phux_window_holds"
+    @target(os: "macos")
+    fn is_closed(held: i64) -> i32 = "phux_window_is_closed"
+    @target(os: "macos")
+    priv fn tree(title: [u8], is_window: i32, pid: i32, x: f64, y: f64, width: f64, height: f64, left: f64, top: f64, scale: f64) -> i64 = "phux_window_tree"
+    @target(os: "macos")
+    priv fn press(way: [u8], title: [u8], is_window: i32, pid: i32, mut x: f64, mut y: f64, width: f64, height: f64) -> i64 = "phux_window_press"
+}
+
+/// What one of those threads may have.
+pub bundle OnMac = { Mac, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Stdio, terminal.Sys }
+
+/// How many pictures of a screen macOS makes in a second at most, and how long one is: enough to read what is on a dense display.
+priv const RATE: i32 = 30
+priv const LONGEST: f64 = 2560.0
+/// How well a JPEG keeps small text.
+priv const QUALITY: f64 = 0.8
+
+/// What is shown.
+@derive(Copy, Eq)
+pub enum Target {
+    /// A screen. The main one is 0.
+    Display(u32),
+    /// The front window of this program.
+    Program(i32),
+    /// This window of that program, and no other.
+    Window(u32, i32),
+}
+
+/// Whose windows those are.
+pub fn Target.pid(t: Target) -> i32 { match t { .Display(_) => 0, .Program(pid) => pid, .Window(_, pid) => pid } }
+
+/// A window, in points of the whole desktop.
+pub struct Open { id: u32 = 0, pid: i32 = 0, program: str = "", title: str = "", x: f64 = 0.0, y: f64 = 0.0, width: f64 = 0.0, height: f64 = 0.0 }
+
+/// What macOS kept, or why it did not do it.
+priv fn kept(len: i64) -> Vec<u8> needs { Mac } fails { Gone } {
+    let room: Vec<u8> = Vec.filled((if len < 0 { -len } else { len }).to_u64(), 0)
+    Mac.take(mut room)
+    if len < 0 { fail gone(std.text.from_utf8_lossy(room)) }
+    room
+}
+
+priv fn done(how: i64) -> bool needs { Mac } fails { Gone } { if how < 0 { let _ = kept(how)? }; how > 0 }
+
+/// The windows that are seen now, the front one first. Those that are minimized or on another space are not.
+pub fn open() -> Vec<Open> needs { Mac } { opened(kept(Mac.all()) ?? []) }
+
+priv fn opened(said: [u8]) -> Vec<Open> {
+    let v = std.json.Value.parse_bytes(said) ?? { return [] }
+    let out: Vec<Open> = []
+    for i in 0..v.len() {
+        let one = v.at(i) ?? .Null
+        out.push(Open { id: tile.count_of(one, "id") ?? 0, pid: (tile.count_of(one, "pid") ?? 0).to_i32(), program: tile.word(one, "program") ?? "", title: tile.word(one, "title") ?? "", x: length(one, "x"), y: length(one, "y"), width: length(one, "width"), height: length(one, "height") })
+    }
+    out
+}
+
+priv fn length(v: std.json.Value, name: str) -> f64 { if v.get_view(name) is .Some(n) { n.as_f64() ?? 0.0 } else { 0.0 } }
+
+/// The window that is meant, what is seen of it, which is a dialog that hangs on it while there is one, as nothing else answers
+/// then, and whether that is the front one of all.
+pub struct Front { meant: Open, seen: Open, is_front: bool }
+
+/// None when nothing of it is seen.
+pub fn Target.shown(t: Target) -> Option<Front> needs { Mac } {
+    let all = open()
+    let at = all.find_index({ one => match t { .Display(_) => false, .Program(pid) => one.pid == pid, .Window(id, _) => one.id == id } })?
+    let meant = all[at].clone()
+    for i in 0..at { if all[i].pid == meant.pid && meant.has_dialog(all[i]) { return .Some(Front { seen: all[i].clone(), meant, is_front: i == 0 }) } }
+    .Some(Front { seen: meant.clone(), meant, is_front: at == 0 })
+}
+
+priv fn Open.has_dialog(o: Open, one: Open) -> bool needs { Mac } { Mac.hangs(std.bytes.of_str(o.title), o.pid, o.x, o.y, o.width, o.height, one.x, one.y, one.width, one.height) != 0 }
+
+/// Lays it over all other windows of its program.
+pub fn Open.raises(o: Open) needs { Mac } fails { Gone } { let _ = done(Mac.raise(std.bytes.of_str(o.title), o.pid, o.x, o.y, o.width, o.height))? }
+
+/// Whether what is typed into its program goes there.
+pub fn Open.takes_keys(o: Open) -> bool needs { Mac } fails { Gone } { done(Mac.takes_keys(std.bytes.of_str(o.title), o.pid, o.x, o.y, o.width, o.height))? }
+
+/// Holds on to it, to hear that it was closed. 0 when its program does not say.
+pub fn Open.held(o: Open) -> i64 needs { Mac } { Mac.holds(std.bytes.of_str(o.title), o.pid, o.x, o.y, o.width, o.height) }
+
+/// Where it is on the desktop, in points, whose it is, and whether nothing lies over it.
+@derive(Copy)
+pub struct Place { x: f64, y: f64, width: f64, height: f64, is_window: bool, id: u32, is_front: bool }
+
+/// Whether both are one thing of one size. One that has another size is filmed anew.
+pub fn Place.is_as(p: Place, other: Place) -> bool { p.is_window == other.is_window && p.id == other.id && p.width == other.width && p.height == other.height }
+
+pub fn Place.has(p: Place, x: f64, y: f64) -> bool { x >= p.x && x < p.x + p.width && y >= p.y && y < p.y + p.height }
+
+/// Where it is now, or None when it shows nothing, as a screen that is asleep. An error: it is gone.
+pub fn Target.place(t: Target) -> Option<Place> needs { Mac, terminal.Sys, std.os.Libc } fails { Gone } {
+    if t is .Display(number) {
+        let (x, y, width, height) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+        let id = Mac.display(number, mut x, mut y, mut width, mut height)
+        return if id == 0 { .None } else { .Some(Place { x, y, width, height, is_window: false, id, is_front: true }) }
+    }
+    if !terminal.runs(t.pid()) { fail gone("the program ended") }
+    let .Some(shown) = t.shown() else { return .None }
+    let one = shown.seen
+    .Some(Place { x: one.x, y: one.y, width: one.width, height: one.height, is_window: true, id: one.id, is_front: shown.is_front })
+}
+
+/// Films that, until `Mac.film_ends`.
+pub fn Place.film(p: Place) -> i64 needs { Mac } fails { Gone } {
+    let film = Mac.film(if p.is_window { 1 } else { 0 }, p.id, p.width, p.height, RATE, LONGEST)
+    if film < 0 { let _ = kept(film)? }
+    film
+}
+
+/// The picture in each output that `which` has a bit for, or of fewer pixels: one that phux would not take is made smaller.
+pub fn files(picture: i64, which: u8, every: u32) -> (u32, Vec<(u8, Vec<u8>)>) needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
+    let every = std.num.max(every, 1)
+    loop {
+        let out: Vec<(u8, Vec<u8>)> = []
+        for i in [0u8, 1] { if which & (1u8 << i) != 0 { out.push((i, kept(Mac.picture(picture, if i == 0 { 1 } else { 0 }, QUALITY, every))?)) } }
+        if out.all({ one => one.1.len() <= tile.LARGEST }) || every >= WIDEST { return (every, out) }
+        every *= 2
+    }
+}
+
+/// What it copied last.
+pub fn copied_there() -> str needs { Mac } { if !(std.os.target() is .MacOs) { "" } else { std.text.from_utf8_lossy(kept(Mac.copied()) ?? []) } }
+
+/// What of a program is read and pressed: all of it if it was started for the tile, and else that window alone. Frames are in
+/// pixels of the picture, which is `width` of them wide.
+pub fn Target.reads(t: Target, width: u32) -> str needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
+    may_act()?
+    let shown = t.shown() ?? { fail gone("it shows no window") }
+    let (o, seen) = (shown.meant, shown.seen)
+    let is_window = if t is .Window(_, _) { 1 } else { 0 }
+    std.text.from_utf8_lossy(kept(Mac.tree(std.bytes.of_str(o.title), is_window, o.pid, o.x, o.y, o.width, o.height, seen.x, seen.y, width.to_f64() / std.num.max(seen.width, 1.0)))?)
+}
+
+/// Presses what has this id, or says where on the desktop its middle is.
+pub fn Target.presses(t: Target, id: str) -> Option<(f64, f64)> needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
+    may_act()?
+    let o = (t.shown() ?? { fail gone("it shows no window") }).meant
+    let (x, y) = (o.x, o.y)
+    if done(Mac.press(std.bytes.of_str(id), std.bytes.of_str(o.title), if t is .Window(_, _) { 1 } else { 0 }, o.pid, mut x, mut y, o.width, o.height))? { .None } else { .Some((x, y)) }
+}
+
+priv const SEE: str = "this Mac does not let phux see its screen yet. Switch on phux Server in System Settings, Privacy & Security, Screen & System Audio Recording, and open this again. `phux server permissions` says what is allowed"
+priv const ACT: str = "this Mac does not let phux type and click yet. Switch on phux Server in System Settings, Privacy & Security, Accessibility. `phux server permissions` says what is allowed"
+
+/// Loads what macOS has for this. No other program of phux pays for it.
+pub fn loads() -> bool needs { Mac } { if std.os.target() is .MacOs { Mac.loads() != 0 } else { true } }
+
+/// Whether phux may see the screen. macOS itself asks the person, once. It tells a process no for as long as that lives, so each
+/// tile has one of its own.
+pub fn may_see() needs { Mac } fails { Gone } { if Mac.sees() == 0 { fail gone(SEE) } }
+
+/// Whether phux may type and click, and read what is in a window. What it does without that is lost, and nothing says so.
+pub fn may_act() needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { return }
+    if Mac.acts() == 0 { fail gone(ACT) }
+}
+
+/// Why there is no picture. macOS says of a screen that is asleep that it is locked too, whether or not it asks for a password.
+pub fn nothing_there() -> str needs { Mac } {
+    if !(std.os.target() is .MacOs) { return "" }
+    match Mac.dark() {
+        1 => "The screen of that Mac is asleep. Wake it, and unlock it if it asks.",
+        2 => "That Mac is locked. Unlock it to see this.",
+        _ => "macOS gives no picture of this now. It may be minimized or on another space.",
+    }
+}

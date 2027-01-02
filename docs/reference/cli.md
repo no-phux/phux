@@ -1440,8 +1440,10 @@ pane.
 On a 2.0 server the answer is never typed into the pane: `--wait` waits for it
 and prints it on stdout, and without it the answer is kept for `phux ask
 --result ID TARGET`. A question that was taken back exits 1, and `--timeout`
-running out 124; the question stays open then. With `--for-program` it is told,
-and answered only in the pane, where the agent shows its dialog.
+running out 124; the question stays open then. A restart of the server drops the
+question and its answer, and `--result` says so; an upgrade keeps both. With
+`--for-program` it is told, and answered only in the pane, where the agent shows
+its dialog.
 
 Usage: phux ask [FLAGS] <TARGET> [QUESTION]
 
@@ -1671,7 +1673,7 @@ Global flags:
 Show or switch the release channel
 
 Bare `phux channel` reports the rail this install follows and what is published
-there. `phux channel next` follows green `main`; `phux channel blood` has the
+there. `phux channel next` (also `blood`) follows green `main` and has the
 newest of phux, with its desktop app; `phux channel latest` (also `stable`) the
 numbered releases. Switching persists the choice and updates as `phux update
 --channel` does.
@@ -1681,7 +1683,7 @@ Usage: phux channel [--json] [CHANNEL]
 Arguments:
   [CHANNEL]  Channel to follow. Omit to report the current rail without changing
              it.
-             [possible values: stable, next, blood, lts]
+             [possible values: stable, next, lts]
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -8573,8 +8575,8 @@ Examples:
 ```text
 Download and install a phux release
 
-Updates phux on the selected channel, and on `blood` the Phux Blood app that was
-installed with it. No other desktop app is touched. Downloads the release
+Updates phux on the selected channel, and the desktop app that was installed
+with it. The desktop app before that one is put aside. Downloads the release
 archive for this platform, verifies its published checksum, replaces the
 binaries atomically, and asks a running server to re-exec so live panes survive.
 Use `phux version` to compare the client and running server. Their protocol
@@ -8597,14 +8599,13 @@ Flags:
       --version <TAG>      Install this release tag instead of the latest one.
                            Accepts any tag from the releases page, including an
                            older one (a downgrade). Stable-only: omit this when
-                           following `--channel next` or `blood`.
+                           following `--channel next`.
       --channel <CHANNEL>  Follow the saved channel, or this build's channel if
                            none is saved. `stable` (also `latest`) selects
-                           numbered releases (`vX.Y.Z`). `next` tracks green
-                           `main` via the moving prerelease, and `blood` the
-                           same for phux on the Blood terminal engine and UI.
-                           `lts` follows the promoted long-term-support release.
-                           [possible values: stable, next, blood, lts]
+                           numbered releases (`vX.Y.Z`). `next` (also `blood`)
+                           tracks green `main` via the moving prerelease. `lts`
+                           follows the promoted long-term-support release.
+                           [possible values: stable, next, lts]
       --rollback           Restore the binaries saved by the previous `phux
                            update`.
       --no-restart         Replace the binaries but do not ask a running server

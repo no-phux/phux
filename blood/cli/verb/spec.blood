@@ -1,0 +1,139 @@
+/// A command as data: its help, its completions, its page in the reference and its tool are all made from this.
+namespace phux
+
+@derive(Show)
+pub struct Spec {
+    pub said: Said = Said {},
+    /// The first paragraph of its comment, and the rest.
+    pub about: str = "",
+    pub long: str = "",
+    /// Options and arguments in the order of the fields.
+    pub takes: Vec<Take> = [],
+    /// The JSON schema of what it prints with `--json`.
+    pub answer: Option<std.json.Value> = .None,
+}
+
+/// An option or an argument.
+@derive(Show)
+pub struct Take {
+    /// The field's, with `-` for `_`.
+    pub name: str,
+    pub said: Said,
+    /// The letter and the word of an option, without dashes.
+    pub short: str = "",
+    pub long: str = "",
+    pub kind: cli.Kind,
+    pub choices: Vec<str>,
+    /// The first paragraph of its comment, and all of it.
+    pub about: str,
+    pub help: str,
+}
+
+pub fn Take.is_option(t: Take) -> bool { !t.said.flag.is_empty() }
+
+pub fn Take.has_value(t: Take) -> bool { !(t.kind is .Flag) }
+
+/// It names something that is there already: a block, a session, a computer.
+pub fn Take.is_name(t: Take) -> bool { t.said.names || !t.said.complete.is_empty() && t.said.complete != "files" }
+
+/// It may be given without a value.
+pub fn Take.may_be_bare(t: Take) -> bool { !t.said.bare.is_empty() }
+
+/// More than one value, or the option more than once.
+pub fn Take.is_list(t: Take) -> bool { t.kind is .Many }
+
+/// Nothing works without it.
+pub fn Take.must(t: Take) -> bool {
+    if !t.said.default.is_empty() { return false }
+    match t.kind { .One => true, .Many => t.said.required, _ => false }
+}
+
+/// What stands for its value.
+pub fn Take.metavar(t: Take) -> str {
+    if !t.said.value.is_empty() { return t.said.value.clone() }
+    std.text.ascii_upper_str(t.name.replace("-", "_"))
+}
+
+/// As an error and a hint name it: `--json`, `<TARGET>`, `[-- COMMAND]…`.
+pub fn Take.shown(t: Take) -> str {
+    if !t.long.is_empty() { return "--${t.long}" }
+    if !t.short.is_empty() { return "-${t.short}" }
+    let (open, close) = if t.must() { ("<", ">") } else { ("[", "]") }
+    "${open}${if t.said.dashed { "-- " } else { "" }}${t.metavar()}${close}${if t.is_list() { "…" } else { "" }}"
+}
+
+/// Whether `word`, from another's `conflicts` or `needs`, means this one.
+pub fn Take.is_called(t: Take, word: str) -> bool {
+    if word.starts_with("--") { return word[2..] == (if t.long.is_empty() { t.name } else { t.long }) }
+    word.starts_with("-") && word[1..] == t.short
+}
+
+/// The paragraphs of a comment, each on one line, as one text with a blank line between them.
+pub fn paragraphs(doc: str) -> str {
+    let out = ""
+    let fresh = true
+    for raw in doc.split("\n") {
+        let line = raw.trim_end()
+        if line.is_empty() {
+            if !fresh { out.push("\n\n"); fresh = true }
+            continue
+        }
+        // A list, or lines that are set out by hand, stay as they are.
+        let own = line.starts_with(" ") || line.starts_with("- ")
+        if !fresh { out.push(if own { "\n" } else { " " }) }
+        out.push(line)
+        fresh = false
+    }
+    out.trim_end()
+}
+
+/// The first paragraph, and the rest.
+pub fn first_of(text: str) -> (str, str) {
+    let at = text.find("\n\n") ?? { return (text.clone(), "") }
+    (text[..at].clone(), text[at + 2..].clone())
+}
+
+pub fn listed(words: str) -> Vec<str> {
+    [w.trim() for w in words.split(",") if !w.trim().is_empty()]
+}
+
+/// For the deriver: what a struct says of itself. A group inside a command says nothing.
+pub fn head(mut s: Spec, doc: str, said: Said) {
+    if said.name.is_empty() && (!s.said.name.is_empty() || !s.takes.is_empty()) { return }
+    let (about, long) = first_of(paragraphs(doc))
+    s.said = said.clone()
+    s.about = about.trim()
+    s.long = long.trim()
+}
+
+/// For the deriver: one field.
+pub fn one<T: cli.Value>(mut s: Spec, name: str, doc: str, said: Said) {
+    let short = ""
+    let long = ""
+    for f in listed(said.flag) {
+        if f.starts_with("--") { long = f[2..].clone() } else { short = f[1..].clone() }
+    }
+    let help = paragraphs(doc).trim()
+    s.takes.push(Take { name: name.replace("_", "-"), said: said.clone(), short, long, kind: T.kind(), choices: T.choices(), about: first_of(help).0, help })
+}
+
+/// For the deriver: a group of options, and what this command adds to them, such as `conflicts` for `--json`.
+pub fn with_more<T: Verb>(mut s: Spec, said: Said) {
+    let from = s.takes.len()
+    T.declare(mut s)
+    for i in from..s.takes.len() {
+        s.takes[i].said.conflicts = both(s.takes[i].said.conflicts, said.conflicts)
+        s.takes[i].said.needs = both(s.takes[i].said.needs, said.needs)
+        if said.hidden { s.takes[i].said.hidden = true }
+        if said.shared { s.takes[i].said.shared = true }
+    }
+}
+
+priv fn both(a: str, b: str) -> str { if a.is_empty() || b.is_empty() { "${a}${b}" } else { "${a}, ${b}" } }
+
+/// What a struct says, without a place among the commands.
+pub fn declared<T: Verb>() -> Spec {
+    let out = Spec {}
+    T.declare(mut out)
+    out
+}

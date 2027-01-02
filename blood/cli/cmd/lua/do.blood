@@ -1,0 +1,195 @@
+/// `phux lua do`.
+namespace phux.rex
+
+/// Perform an action from the Lua configuration, or run a Lua script
+///
+/// A name without a slash that doesn't end in `.lua` is an action the configuration defines with `rex.action`. Anything
+/// else is a script path, `-` reads the script from stdin, and `-e` gives it inline. A script calls the same API as the
+/// configuration; its return value prints the way an action's result does.
+///
+/// Arguments are KEY=VALUE pairs typed against the action's arguments, or a JSON object with `--args`. A script reads them
+/// from `rex.args`. A script that registers `rex.on` handlers or timers keeps running until it calls `rex.stop(CODE)`,
+/// `--for` passes, or the last session it hears ends.
+@derive(phux.Verb)
+@phux.Verb(name: "do", examples: "phux lua do dev_layout file=app.log\nphux lua do ./layout.lua branch=main\nphux lua do -e 'return assert(rex.call(\"session.list\"))' --json\nphux lua do ~/.config/rex/init.lua --action dev_layout file=app.log")
+pub struct Do {
+    /// The action, or the script's path (`-` for stdin).
+    @phux.Verb(value: "ACTION|SCRIPT", names: true)
+    pub target: Option<str>,
+    /// KEY=VALUE arguments.
+    @phux.Verb(value: "KEY=VALUE")
+    pub pairs: Vec<str>,
+    /// Run this Lua code as a script.
+    @phux.Verb(flag: "-e, --eval", value: "CODE")
+    pub eval: Option<str>,
+    /// Pass the arguments as a JSON object (`@FILE`, or `-` for stdin).
+    @phux.Verb(flag: "--args", value: "JSON")
+    pub args: Option<str>,
+    /// Run the script, then the action it defines with this name.
+    @phux.Verb(flag: "-a, --action", value: "NAME")
+    pub action: Option<str>,
+    /// The session the action or script applies to.
+    @phux.Verb(flag: "-s, --session", value: "SESSION", names: true)
+    pub session: Option<str>,
+    /// The pane the action or script applies to.
+    @phux.Verb(flag: "-b, --block", value: "PANE", names: true)
+    pub block: Option<str>,
+    /// Hear events from every session, including later ones.
+    @phux.Verb(flag: "--all")
+    pub all: bool,
+    /// Stop hearing events after this long. A bare number is seconds.
+    @phux.Verb(flag: "--for", value: "DURATION")
+    pub run_for: Option<phux.Seconds>,
+    /// Exit at the first `rex.on` handler that fails.
+    @phux.Verb(flag: "--fail-fast")
+    pub fail_fast: bool,
+    /// The configuration file whose actions to use.
+    @phux.Verb(flag: "--config", value: "FILE", complete: "files")
+    pub config: Option<str>,
+    /// Print JSON instead of text (`phux help json`).
+    @phux.Verb(flag: "--json")
+    pub json: bool,
+}
+
+priv enum Work {
+    /// An action of the person's file.
+    Action(str),
+    /// A script, or stdin with `-`.
+    File(str),
+    Code(str),
+}
+
+pub fn do(typed: Do, mut out: phux.Out) -> u8 needs { Io } fails { phux.Refusal } {
+    let c = typed.clone()
+    // With -e there is no target: the first KEY=VALUE is an argument.
+    if c.eval is .Some(_) && typed.target is .Some(first) {
+        c.target = .None
+        c.pairs = [first.clone()]
+        c.pairs.append_cloned(typed.pairs)
+    }
+    let work = work_of(c)?
+    if work is .Action(_) && c.action is .Some(_) { fail phux.failed("--action requires a script path, stdin (-), or -e CODE") }
+    let given = read_args(work, c.args)?
+    let calls = phux.calls.Calls { socket: phux.place.chosen(out) }
+    let scope = scope_of(c, mut calls)
+    let said = match work {
+        .Action(name) => of_config(name, c, given, scope, mut calls, mut out)?,
+        _ => of_script(work, c, given, scope, calls, mut out)?,
+    }
+    if lua.text_in(said, "error") is .Some(why) { out.say(.Error, why) } else { show(lua.part(said, "result"), mut out) }
+    exit_of(said)
+}
+
+priv fn show(result: std.json.Value, mut out: phux.Out) needs { std.sys.Stdio } {
+    if result is .Null { return }
+    if out.json { out.answer(result) } else { out.line(result.as_str() ?? result.encode()) }
+}
+
+priv fn work_of(c: Do) -> Work fails { phux.Refusal } {
+    if c.eval is .Some(code) { return .Code(code.clone()) }
+    let target = c.target.clone() ?? { fail phux.failed("name an action or a script, or pass -e CODE") }
+    if target == "-" || target.contains("/") || target.contains("\\") || target.len() > 4 && target.lower().ends_with(".lua") { .File(target) } else { .Action(target) }
+}
+
+/// What `--args` says.
+priv fn read_args(work: Work, said: Option<str>) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    let text = said.clone() ?? { return lua.object([]) }
+    if text == "-" {
+        if work is .File(path) && path == "-" { fail phux.failed("the script and --args cannot both read stdin; use --args @FILE") }
+        text = stdin_text("--args")?
+    } else if (try text.strip_prefix("@")) is .Ok(file) {
+        text = try { std.sys.Fs.read_text(file)? } catch {
+            std.sys.IoError { kind, path } => fail phux.failed("reading $file: ${config.io_reason(std.sys.IoError { kind, path })}"),
+            _ => fail phux.failed("reading $file: it is no text"),
+        }
+    }
+    let v = match try std.json.Value.parse(text) { .Ok(v) => v, .Err(e) => fail phux.failed("--args is not JSON: ${e}") }
+    if !v.is_object() { fail phux.failed("--args must be a JSON object") }
+    v
+}
+
+priv fn stdin_text(what: str) -> str needs { std.sys.Stdio } fails { phux.Refusal } {
+    let all = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { e => fail phux.failed("reading $what from stdin: ${config.io_reason(e)}") }
+    std.text.from_utf8(all.view_of().to_vec()) ?? { fail phux.failed("reading $what from stdin: it is no text") }
+}
+
+/// `--args` with the KEY=VALUE beside it, in the types that the action wants.
+priv fn arguments(c: Do, given: std.json.Value, schema: Option<std.json.Value>) -> std.json.Value fails { phux.Refusal } {
+    let all = given.clone()
+    for pair in c.pairs {
+        let at = pair.find("=") ?? { fail phux.failed("argument ${phux.quoted(pair)} is not KEY=VALUE") }
+        let key = pair[..at].clone()
+        all = lua.with(all, key, lua.typed_value(schema, key, pair[at + 1..].clone()))
+    }
+    all
+}
+
+/// An id of Rex from what somebody typed: `7`, `@7` or `block:7`.
+pub fn rex_id(kind: str, typed: str) -> str {
+    if typed.starts_with("$kind:") { return typed.clone() }
+    let bare = typed.clone()
+    while bare.starts_with("@") { bare = bare[1..].clone() }
+    "$kind:$bare"
+}
+
+/// What it applies to: the block that was named or that this runs in, and its session.
+priv fn scope_of(c: Do, mut calls: phux.calls.Calls) -> std.json.Value needs { phux.Io } {
+    let block: Option<str> = if c.block is .Some(typed) { .Some(rex_id("block", typed)) } else { own_block(mut calls) }
+    let session: Option<str> = if c.session is .Some(typed) { .Some(rex_id("session", typed)) } else { .None }
+    if session is .None && block is .Some(id) {
+        if (try calls.call("session.view", lua.object([("block_id", lua.text(id))]))) is .Ok(v) { session = lua.text_in(v, "session_id") }
+    }
+    lua.object([("origin", lua.text("cli")), ("session_id", lua.or_null(session)), ("block_id", lua.or_null(block))])
+}
+
+/// The block that this runs in, as its server knows it. Outside of one nobody is asked.
+priv fn own_block(mut calls: phux.calls.Calls) -> Option<str> needs { phux.Io } {
+    if (std.sys.Env.var("PHUX_TERMINAL_ID") ?? "").is_empty() || (try calls.connect()) is .Err(_) { return .None }
+    if (try calls.links[0].own()) is .Ok(.Some(f)) { .Some("block:${f.at.local() ?? { return .None }}") } else { .None }
+}
+
+priv fn of_config(name: str, c: Do, given: std.json.Value, scope: std.json.Value, mut calls: phux.calls.Calls, mut out: phux.Out) -> std.json.Value needs { Io } fails { phux.Refusal } {
+    let path = match try file_of(c.config) { .Ok(found) => found ?? { fail phux.failed(NO_FILE) }, .Err(e) => fail phux.failed(e.text()) }
+    let rt = try { move loaded_file(path, mut calls, mut out)? } catch { no => fail phux.failed(no.message) }
+    defer (move rt).close()
+    let args = arguments(c, given, rt.schema(name))?
+    let did = try { act(mut rt, mut calls, name, args, scope, mut out)? } catch { no => fail phux.failed(no.why) }
+    if is_unknown(did, name) { fail phux.failed("unknown action ${phux.quoted(name)}; ${lists(c.config)} lists them") }
+    ended(did)
+}
+
+priv fn of_script(work: Work, c: Do, given: std.json.Value, scope: std.json.Value, calls: phux.calls.Calls, mut out: phux.Out) -> std.json.Value needs { Io } fails { phux.Refusal } {
+    let runs_for: Option<f64> = if c.run_for is .Some(d) && d.ns > 0 { .Some(d.ns.to_f64() / phux.SECOND.to_f64()) } else { .None }
+    let options = lua.Options {
+        is_script: true, args: arguments(c, given, .None)?, session: lua.text_in(scope, "session_id"), block: lua.text_in(scope, "block_id"),
+        hears_all: c.all, runs_for, fails_fast: c.fail_fast, is_quiet: out.json, rex_bin: rex_bin(),
+    }
+    let text = if work is .File(path) && path == "-" { stdin_text("the script")? } else { "" }
+    let rt = try { move lua.Runtime.open(options)? } catch { no => fail phux.failed(no.why) }
+    defer (move rt).close()
+    let h = move Host.of(calls, c.config)
+    defer (move h).close()
+    match work {
+        .File(path) => if path == "-" { rt.run_text("stdin", text) } else { rt.run_file(path) },
+        .Code(code) | .Action(code) => rt.run_text("eval", code),
+    }
+    let end = try { h.run(mut rt, mut out)? } catch { no => fail phux.failed(no.why) }
+    let name = c.action ?? { return end }
+    if lua.text_in(end, "error") is .Some(_) || exit_of(end) != 0 { return end }
+    rt.run_action(name, arguments(c, given, rt.schema(name))?, scope)
+    let did = try { h.run(mut rt, mut out)? } catch { no => fail phux.failed(no.why) }
+    if is_unknown(did, name) { fail phux.failed("script did not define action ${phux.quoted(name)}") }
+    ended(did)
+}
+
+priv fn ended(did: std.json.Value) -> std.json.Value { if lua.text_in(did, "error") is .Some(_) { lua.with(did, "code", lua.number(1.0)) } else { did.clone() } }
+
+/// Lua says so of an action that the file does not have.
+priv fn is_unknown(did: std.json.Value, name: str) -> bool { lua.text_in(did, "error") == .Some("unknown action ${config.escaped(name)}") }
+
+/// What lists the actions of that file. A name that would turn the line around is not printed.
+priv fn lists(config: Option<str>) -> str {
+    let path = config.clone() ?? { return "`phux lua actions`" }
+    if phux.quoted(path) != "'$path'" || path.contains("`") { return "`phux lua actions` with the same --config" }
+    "`phux lua actions --config=${phux.shell_word(path)}`"
+}

@@ -1,0 +1,284 @@
+/// A guest asks, and the owner decides.
+namespace phuxd
+
+/// It may look and type, and has to ask before it signals or ends something.
+priv fn watches() -> Vec<state.Clause> { [everywhere([.Inventory, .Observe, .Input], [.Signal, .Terminate])] }
+
+test "a yes does it once" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let _ = b.block(b.theirs)?
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    b.changes(guest, closes(.Block(block)))
+    let heard = b.heard(guest)?
+    assert heard.done == 0 && heard.fails.is_empty() && b.h.m.blocks.len() == 2
+    let all = b.waiting()
+    assert all.len() == 1 && all[0].subjects == ["resource:${block.text()}"] && all[0].says == "Close @1 in session 'ours'" && all[0].requester.credential_id == Option.Some("guest")
+    b.decide(owner, all[0].id, true)
+    assert b.heard(guest)?.done == 1 && b.h.m.blocks.len() == 1 && b.waiting().is_empty()
+    // A second yes finds nothing.
+    b.decide(owner, all[0].id, true)
+    assert b.reason(owner)? == "refused"
+}
+
+test "a no and no answer do nothing" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    b.changes(guest, closes(.Block(block)))
+    b.decide(owner, b.waiting()[0].id, false)
+    assert b.reason(guest)? == "denied" && b.reason(owner)? == ""
+    b.changes(guest, closes(.Block(block)))
+    b.h.now += 119_000_000_000
+    b.h.step()
+    assert b.waiting().len() == 1
+    b.h.now += 1_000_000_000
+    b.h.step()
+    assert b.reason(guest)? == "expired" && b.waiting().is_empty() && b.h.m.blocks.len() == 1
+}
+
+test "nobody approves what they asked for themselves" {
+    let b = new_bench()?
+    let (block, other) = (b.block(b.ours)?, b.block(b.ours)?)
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    b.sits_in(guest, block)
+    b.changes(guest, closes(.Block(other)))
+    let id = b.waiting()[0].id.clone()
+    b.decide(guest, id, true)
+    assert b.reason(guest)? == "not_allowed"
+    // Its program connects anew, without the grant: it is as the owner then, and still in that block.
+    let again = b.joins("agent", Peer {})
+    b.sits_in(again, block)
+    b.decide(again, id, true)
+    assert b.reason(again)? == "own_request"
+    // Or as a process that left the block, or one that nobody can place.
+    let left = b.joins("left", Peer { has_left: true })
+    b.decide(left, id, true)
+    assert b.reason(left)? == "needs_owner"
+    let hidden = b.joins("hidden", Peer { is_certain: false })
+    b.decide(hidden, id, true)
+    assert b.reason(hidden)? == "needs_owner"
+    assert b.waiting().len() == 1 && b.h.m.blocks.len() == 2
+    b.decide(owner, id, true)
+    assert b.reason(owner)? == "" && b.h.m.blocks.len() == 1
+}
+
+test "only the owner decides or sees what waits" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let guest = b.guest(watches())
+    b.changes(guest, closes(.Block(block)))
+    let id = b.waiting()[0].id.clone()
+    // Not even a program that may do all of it itself, nor the owner's own that says it only looks.
+    let all = b.guest([everywhere(state.all_verbs())])
+    let looks = b.owner()
+    if b.h.at(looks) is .Some(i) { b.h.clients[i].viewer.rights.only_looks = true }
+    for other in [all, looks, guest] {
+        b.decide(other, id, true)
+        assert b.reason(other)? == "not_allowed"
+        let (_, request_id) = b.next()
+        b.asks(other, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.approvals", args: json_of("{}") }))
+        let heard = b.heard(other)?
+        assert heard.results.is_empty() && heard.fails.len() == 1
+    }
+    assert b.waiting().len() == 1 && b.h.m.blocks.len() == 1
+}
+
+test "more than was shown is not done" {
+    let b = new_bench()?
+    let _ = b.block(b.ours)?
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    b.changes(guest, closes(.Session(b.ours)))
+    let one = b.waiting()[0].clone()
+    assert one.says == "Close session 'ours' with @1 in session 'ours'"
+    let _ = b.block(b.ours)?
+    b.decide(owner, one.id, true)
+    let no = b.heard(owner)?.fails
+    assert no.len() == 1 && no[0].message.contains("approved, but not done") && no[0].message.contains("no longer what")
+    assert b.reason(guest)? == "changed" && b.h.m.blocks.len() == 2
+}
+
+test "a close shows what is bound to it, also one that can be undone" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let _ = b.block(b.ours, .Some(block))?
+    let guest = b.guest(watches())
+    for undo_for_ms in [0u32, 60_000] { b.changes(guest, closes(.Block(block), undo_for_ms)) }
+    let all = b.waiting()
+    assert all.len() == 2
+    for one in all { assert one.subjects.len() == 2 && one.says == "Close @1 in session 'ours' with @2 in session 'ours'" }
+}
+
+test "what was approved is judged again, and was for one step" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let owner = b.owner()
+    let guest = b.guest([state.Clause { on: .Session(b.ours), verbs: [.Inventory, .Observe, .Terminate], held: [.Terminate] }])
+    b.changes(guest, closes(.Block(block)))
+    b.does(.Place(wire.OpPlace { block, at: .NewTab(wire.PlaceAtNewTab { session: b.theirs }) }))?
+    b.decide(owner, b.waiting()[0].id, true)
+    assert b.reason(guest)? == "not_found" && b.h.m.blocks.len() == 1
+    let next = b.block(b.ours)?
+    for _ in 0..2 { b.changes(guest, closes(.Block(next), 60_000)) }
+    assert b.waiting().len() == 2
+    b.decide(owner, b.waiting()[0].id, true)
+    assert b.heard(guest)?.done == 1 && b.waiting().len() == 1
+    // Its rights are its own again.
+    let .Some(i) = b.h.at(guest) else { assert false; return }
+    assert b.h.clients[i].viewer.rights.holds()
+}
+
+test "an undo says what comes back" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    b.changes(guest, .UndoClose(wire.OpUndoClose {}))
+    assert b.reason(guest)? == "nothing_to_undo"
+    b.does(closes(.Block(block), 60_000))?
+    b.changes(guest, .UndoClose(wire.OpUndoClose {}))
+    assert b.waiting()[0].says == "Undo the close of @1 in session 'ours'"
+    b.decide(owner, b.waiting()[0].id, true)
+    assert b.heard(guest)?.done == 1 && b.h.m.closes.is_empty()
+}
+
+test "input and a method wait, and show what they send" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Input, .Signal])]))
+    let (operation, request_id) = b.next()
+    let paste: Vec<u8> = [3, 0, 0, 0, 0, 2, 108, 27]
+    b.asks(guest, .SendInput(client.SendInput { request_id, operation, block: b.here(block), act: .Program, input: wire.Opaque { format: "terminal.event/1", bytes: paste } }))
+    b.calls(guest, .Block(b.here(block)), "signal", wire.Opaque { format: "text/plain", bytes: std.bytes.of_str("all\x1b[2J") })
+    let all = b.waiting()
+    assert all.len() == 2 && all[0].says == "Send input to @1 in session 'ours'" && all[0].sent == Option.Some("Paste l\\u{1b}")
+    assert all[1].says == "Use 'signal' on @1 in session 'ours'" && all[1].sent == Option.Some("all\\u{1b}[2J")
+    assert b.h.makers[0].told.filter({ t => t is .BlockInput(_) || t is .MethodCall(_) }).is_empty()
+    for one in all { b.decide(owner, one.id, true) }
+    assert b.h.makers[0].told.count({ t => t is .BlockInput(_) || t is .MethodCall(_) }) == 2
+}
+
+test "what the owner can not read or not see whole does not wait" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let guest = b.guest([everywhere([.Inventory, .Observe, .Input], [.Signal])])
+    b.calls(guest, .Block(b.here(block)), "signal", wire.Opaque { format: "image/png", bytes: [0x89, 0x50, 0xff] })
+    assert b.reason(guest)? == "unreadable"
+    for (length, why) in [(4097u64, "too_long"), (70_000u64, "too_many_wait"), (4096u64, "")] {
+        b.calls(guest, .Block(b.here(block)), "signal", wire.Opaque { format: "text/plain", bytes: std.bytes.of_str("x".repeat(length)) })
+        assert b.reason(guest)? == why
+    }
+    assert b.waiting().len() == 1
+}
+
+test "little waits, and goes with its client or its server" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    let same: wire.FromClient = .Apply(client.Apply { request_id: 900, operation: wire.OperationId { hi: 1, lo: 1 }, op: closes(.Block(block)) })
+    b.asks(guest, same)
+    b.asks(guest, same)
+    assert b.reason(guest)? == "waits"
+    for _ in 0..64 { b.changes(guest, closes(.Block(block))) }
+    assert b.reason(guest)? == "too_many_wait" && b.waiting().len() == 64
+    b.changes(guest, closes(.Block(wire.BlockKey { hi: 3, lo: 3 })))
+    assert b.reason(guest)? == "not_found"
+    let id = b.waiting()[0].id.clone()
+    b.h.leave(guest)
+    assert b.waiting().is_empty()
+    b.decide(owner, id, true)
+    assert b.reason(owner)? == "refused" && b.h.m.blocks.len() == 1
+    let next = b.guest(watches())
+    b.changes(next, closes(.Block(block)))
+    b.h.refuse_held()
+    assert b.reason(next)? == "withdrawn" && b.waiting().is_empty() && b.h.m.blocks.len() == 1
+}
+
+test "who listens hears of another list" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    b.asks(owner, .BlockRead(client.BlockRead { request_id: 5, to: .Host, method: "host.approvals", args: json_of("{\"seen\":0}") }))
+    assert b.heard(owner)?.results.is_empty()
+    b.changes(guest, closes(.Block(block)))
+    let heard = b.heard(owner)?.results
+    assert heard.len() == 1 && heard[0].contains("\"seen\":1") && heard[0].contains("Close @1")
+}
+
+test "what runs again is read first, and that runs" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let ended: wire.Outcome = .Exited(wire.OutcomeExited { code: 0 })
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: ended, why: .None }, Beside {})?
+    b.settle()
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    for needs_owner in [true, false] {
+        let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+        b.changes(guest, .RunAgain(wire.OpRunAgain { block, expected: row.revision }))
+        let asked: Option<u32> = .None
+        for t in b.h.makers[0].told { if t is .Review(r) { asked = .Some(r.request_id) } }
+        let summary = wire.StartSummary { argv: ["vi", "a b"], whole: .Some("X=1") }
+        b.h.reviewed(creator.Reviewed { request_id: asked ?? 0, generation: wire.CreatorGeneration { n: 1 }, options: json_of("{}"), summary, needs_owner })
+        // A command that only a person starts is not one that a yes to a guest covers.
+        if needs_owner { assert b.reason(guest)? == "needs_owner" && b.waiting().is_empty() }
+    }
+    assert b.waiting().len() == 1 && b.waiting()[0].sent == Option.Some("vi 'a b'\nX=1") && b.waiting()[0].says == "Run @1 in session 'ours' again"
+    b.decide(owner, b.waiting()[0].id, true)
+    assert b.heard(guest)?.done == 1
+    let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+    assert state.may_be_running(row)
+}
+
+/// A program that runs it again asked the owner. Before they say yes, its creator is gone and another one came, which
+/// would say something else.
+test "a yes of the owner starts what they were shown, whoever makes it by then" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    let .Some(asked) = b.again(guest, block) else { assert false; return }
+    let shown = json_of("{\"n\":1}")
+    b.h.reviewed(creator.Reviewed { request_id: asked.request_id, generation: asked.generation, options: shown.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: false })
+    assert b.waiting().len() == 1 && b.waiting()[0].sent == Option.Some("vi")
+    b.h.makers[0].told = []
+    b.h.makers[0].generation = .Some(wire.CreatorGeneration { n: 2 })
+    let (operation, request_id) = b.next()
+    let yes = json_of("{\"id\":\"${b.waiting()[0].id}\",\"approve\":true}")
+    b.h.ask(owner, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.approve", args: yes, operation }))
+    let started: Vec<wire.Opaque> = []
+    for one in b.h.take_jobs() {
+        if one.job is .Commit(t) { for (_, options) in t.options { started.push(options.clone()) } }
+        b.h.stored(one.number, .Done)
+    }
+    assert started == [shown] && b.is_running(block)
+    assert !b.h.makers[0].told.any({ what => what is .Review(_) })
+}
+
+test "the owner has run what they read, and nothing else" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None }, Beside {})?
+    b.settle()
+    let owner = b.owner()
+    let (first, last) = (json_of("{\"n\":1}"), json_of("{\"n\":2}"))
+    // Its creator says something else each time. What counts is what was read last, and it is not asked again.
+    for (reads, wanted, no) in [
+        (Vec<wire.Opaque>.new(), of_options(first), "not_reviewed"), ([first.clone()], wire.Digest { bytes: [7; 32] }, "not_reviewed"),
+        ([first.clone(), last.clone()], of_options(first), "not_reviewed"), (Vec<wire.Opaque>.new(), of_options(last), ""),
+    ] {
+        for options in reads {
+            b.h.makers[0].told = []
+            let (_, request_id) = b.next()
+            b.asks(owner, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.review", args: json_of("{\"block\":\"${block.text()}\"}") }))
+            let asked: Option<u32> = .None
+            for t in b.h.makers[0].told { if t is .Review(r) { asked = .Some(r.request_id) } }
+            b.h.reviewed(creator.Reviewed { request_id: asked ?? 0, generation: wire.CreatorGeneration { n: 1 }, options: options.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
+            assert b.heard(owner)?.results.len() == 1
+        }
+        b.h.makers[0].told = []
+        let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+        b.changes(owner, .RunAgain(wire.OpRunAgain { block, expected: row.revision, options_digest: .Some(wanted) }))
+        b.settle()
+        assert !b.h.makers[0].told.any({ t => t is .Review(_) })
+        assert b.reason(owner)? == no
+        assert b.is_running(block) == no.is_empty()
+    }
+}

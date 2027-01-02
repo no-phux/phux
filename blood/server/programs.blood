@@ -1,0 +1,344 @@
+/// Programs of their own that make blocks: how one comes, comes back with its proof, and goes. What it has stays while
+/// it is away, and only who can show that it is the same one takes it back.
+namespace phuxd
+
+pub const MOST_PROGRAMS: u64 = 32
+/// What a program may have said that is not dealt with.
+pub const CREDIT: u64 = 16 * 1024 * 1024
+pub const MOST_BLOCKS: u64 = 4096
+pub const LONGEST_RECORD: u64 = 64 * 1024
+pub const LONGEST_SNAPSHOT: u64 = 4 * 1024 * 1024
+pub const LONGEST_EVENT: u64 = 64 * 1024
+/// So much is remembered of the closes that it heard of.
+priv const MOST_CLOSED: u64 = 4096
+/// Of the ones that went, for the reason.
+priv const MOST_GONE: u64 = 64
+
+/// What only a program has.
+pub struct Program {
+    pub has_gone: bool = false,
+    /// It said everything that it has.
+    pub is_listed: bool = false,
+    /// What it had on record when it came, until it is listed.
+    pub expected: Vec<(wire.BlockKey, wire.RunId)> = [],
+    /// What another one has that it wants.
+    pub waiting: Vec<Waiting> = [],
+    /// What it was told is closed.
+    pub closed: Vec<(wire.BlockKey, wire.RunId)> = [],
+    /// Runs that are over and that it still shows.
+    pub shows: Vec<(wire.BlockKey, wire.RunId)> = [],
+    pub left: u64 = CREDIT,
+    pub owed: u64 = 0,
+    /// Why the change was refused that it just asked for.
+    pub refused: Option<str> = .None,
+    /// The last that it hears: the code, and why.
+    pub turned: Option<(str, Vec<str>)> = .None,
+    /// The block whose program started it.
+    pub runs_in: Option<wire.BlockKey> = .None,
+    /// It changed the records so often that it has to wait until then.
+    pub rests: u64 = 0,
+}
+
+priv struct Waiting { block: wire.BlockKey, run: wire.RunId, external: Option<wire.ExternalId> }
+
+pub fn Maker.has_listed(m: Maker) -> bool { m.generation is .Some(_) && (!m.has_door || m.p.is_listed) }
+/// It did not register yet.
+pub fn Maker.is_coming(m: Maker) -> bool { m.has_door && m.generation is .None && !m.p.has_gone }
+priv fn Maker.is_there(m: Maker) -> bool { m.has_door && !m.p.has_gone }
+
+/// Whether one by this name is connected, registered or not.
+pub fn Host.has_one(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.is_there() && m.name == name } }
+pub fn Host.has_programs(h: Host) -> bool { h.makers.any { m => m.is_there() } }
+pub fn Host.has_door(h: Host, name: wire.CreatorName, generation: wire.CreatorGeneration) -> bool { if h.maker_at(name, generation) is .Some(i) { h.makers[i].has_door } else { false } }
+priv fn Host.program(h: Host, maker: u64) -> Option<u64> { h.makers.find_index { m => m.id == maker && m.is_there() } }
+
+/// Nobody hears from this one any more.
+pub fn Host.turns_away(mut h: Host, maker: u64, code: str, move why: Vec<str>) {
+    let .Some(i) = h.program(maker) else { return }
+    if h.makers[i].p.turned is .None { h.makers[i].p.turned = .Some((code.clone(), why.clone())) }
+    h.program_went(maker, "it was refused: ${std.text.join(why, "; ")}")
+}
+
+/// A program wants to register.
+pub fn Host.comes(mut h: Host, maker: u64, declared: str, proof: Option<wire.Secret>, peer: Peer) fails { Turned } {
+    let declaration = read_declaration(declared)?
+    let name = declaration.name.clone()
+    if h.makers.any({ m => !m.has_door && m.name == name }) { fail turned("name", "${name.text()} belongs to a creator built into this server") }
+    if name.text().starts_with("phux.") && !h.is_phuxs_own(name, proof is .Some(_), peer) { fail turned("name", "${name.text()} is reserved for creators built into phux") }
+    if proof is .None && h.makers.any({ m => m.is_there() && m.name == name }) { fail turned("name", "${name.text()} is connected already; register with its proof") }
+    if h.makers.count({ m => m.is_there() }) >= MOST_PROGRAMS { fail turned("other", "$MOST_PROGRAMS creator programs are connected already") }
+    let p = Program { runs_in: if h.led_by(peer.leaders) is .Some(block) { .Some(block.block) } else { .None } }
+    h.makers.push(Maker { id: maker, name, declaration, line: [0; 32], has_door: true, p })
+    h.later(.Registers { maker, declared: declared.clone(), proof })
+}
+
+pub fn Host.looks_up(mut h: Host, maker: u64, declared: str, proof: Option<wire.Secret>) {
+    let .Some(i) = h.program(maker) else { return }
+    h.give_then(.Registrations(h.makers[i].name.clone()), .Proves { maker, declared: declared.clone(), proof })
+}
+
+pub fn Host.proven(mut h: Host, maker: u64, declared: str, proof: Option<wire.Secret>, answer: store.Answer) {
+    let .Some(i) = h.program(maker) else { return }
+    let .Registrations(rows) = answer else { return h.turns_away(maker, "other", ["the store can not be read"]) }
+    let all: Vec<[u8; 32]> = [row.1 for row in rows]
+    let (name, was_proven) = (h.makers[i].name.clone(), proof is .Some(_))
+    h.proofs.insert(name.clone(), all.clone())
+    let secret = proof ?? wire.Secret { bytes: h.fresh() }
+    let line = std.crypto.sha256(secret.bytes)
+    if was_proven && !all.contains(line) { return h.turns_away(maker, "proof", ["that proof was never given to it, or was cancelled"]) }
+    h.makers[i].line = line
+    let asked = store.Registration { creator: name.clone(), declaration: declared.clone(), proof_hash: line, held: h.held_lines(name) }
+    h.give_then(.Register(asked), .Registers { maker, proof: secret, was_proven })
+}
+
+/// The lines that something still depends on.
+priv fn Host.held_lines(h: Host, name: wire.CreatorName) -> Vec<[u8; 32]> {
+    let all: Vec<[u8; 32]> = []
+    for key in h.m.blocks_where({ b => b.made_by.creator == name }) { if h.m.blocks.get_view(key) is .Some(b) { if b.run is .Some(run) { h.adds_lines(key, run.id, mut all) } } }
+    h.m.stops.for_each { key, stop => if stop.creator == name { h.adds_lines(key.0, key.1, mut all) } }
+    for m in h.makers { if m.generation is .Some(_) && m.name == name { adds(m.line, mut all) } }
+    all
+}
+
+priv fn Host.adds_lines(h: Host, block: wire.BlockKey, run: wire.RunId, mut all: Vec<[u8; 32]>) {
+    if h.homes.get_view((block, run)) is .Some(lines) { adds(lines.began, mut all); adds(lines.last, mut all) }
+}
+
+priv fn adds(line: [u8; 32], mut all: Vec<[u8; 32]>) { if !all.contains(line) { all.push(line) } }
+
+pub fn Host.registered(mut h: Host, maker: u64, proof: wire.Secret, was_proven: bool, answer: store.Answer) {
+    let .Registered(generation) = answer else { return h.turns_away(maker, "other", ["it can not be stored"]) }
+    h.later(.CameUp { maker, proof, was_proven, generation })
+}
+
+/// It is registered: the one before it goes, and it hears what it has on record.
+pub fn Host.came_up(mut h: Host, maker: u64, proof: wire.Secret, was_proven: bool, generation: wire.CreatorGeneration) {
+    let .Some(i) = h.program(maker) else { return }
+    let (name, line) = (h.makers[i].name.clone(), h.makers[i].line)
+    let all = h.proofs.get_cloned(name) ?? []
+    if !all.contains(line) { all.push(line) }
+    h.proofs.insert(name.clone(), all)
+    h.declared.insert(name.clone(), h.makers[i].declaration.clone())
+    let was = h.makers.find { m => m.is_there() && m.generation is .Some(_) && m.name == name && m.line == line }
+    // From here on it is there, so that what the one before it had is kept for it.
+    h.makers[i].generation = .Some(generation)
+    if was is .Some(before) {
+        h.tell_maker(name, before.generation ?? generation, .Replaced(creator.Replaced {}))
+        h.program_went(before.id, "its successor registered")
+    }
+    let runs = h.on_record(name, line, was_proven)
+    let at = h.program(maker) ?? { return }
+    h.makers[at].p.expected = [(run.block.block, run.run) for run in runs if h.is_claimed_by(name, (run.block.block, run.run), line)]
+    let limits = wire.Limits { record: LONGEST_RECORD, snapshot: LONGEST_SNAPSHOT, event: LONGEST_EVENT, asks: MOST_ASKS, blocks: MOST_BLOCKS, credit: CREDIT }
+    let standing = wire.Standing { host: h.m.host, server: h.server, limits, runs }
+    // Before what it has to stop already.
+    h.makers[at].told.insert(0, .Ready(creator.Ready { request_id: 0, generation, standing, proof })) ?? {}
+    h.tells_stops()
+    h.refresh_facts(name)
+}
+
+priv fn Host.on_record(h: Host, name: wire.CreatorName, line: [u8; 32], is_proven: bool) -> Vec<wire.OnRecord> {
+    let out: Vec<wire.OnRecord> = []
+    for key in h.m.blocks_where({ b => b.home is .Here && b.made_by.creator == name }) {
+        let block = h.m.blocks.get_cloned(key) ?? { continue }
+        let run = block.run ?? { continue }
+        let at = (key, run.id)
+        let is_own = if h.homes.get_view(at) is .Some(lines) { lines.began == line } else { false }
+        let is_free = h.owner(key) is .None && (!is_proven || h.is_claimed_by(name, at, line))
+        if !state.may_run(run.state) || !(is_own || is_free) { continue }
+        out.push(wire.OnRecord {
+            block: h.here(key), run: run.id, flavor: base_of(block.made_by), external: block.external.clone(), state: run.state, contributed: contributed(block.made_by),
+        })
+    }
+    out
+}
+
+pub fn Host.here(h: Host, block: wire.BlockKey) -> wire.BlockRef { wire.BlockRef { host: h.m.host, block } }
+
+/// Whether this line may take the run back: it is one of its own, or nobody can show any of those any more.
+priv fn Host.is_claimed_by(h: Host, name: wire.CreatorName, at: (wire.BlockKey, wire.RunId), line: [u8; 32]) -> bool {
+    let .Some(lines) = h.homes.get_view(at) else { return true }
+    lines.began == line || lines.last == line || !(h.is_provable(name, lines.began) || h.is_provable(name, lines.last))
+}
+
+priv fn Host.is_provable(h: Host, name: wire.CreatorName, line: [u8; 32]) -> bool { if h.proofs.get_view(name) is .Some(all) { all.contains(line) } else { false } }
+
+/// Who has this run from now on, if that is not on record.
+pub fn Host.now_at_home(h: Host, name: wire.CreatorName, block: wire.BlockKey, run: wire.Run) -> Option<store.Lines> {
+    let line = h.line_of(name, run.generation)?
+    let had = h.homes.get_cloned((block, run.id))
+    let began = line
+    if had is .Some(old) { if h.is_provable(name, old.began) { began = old.began } }
+    let now = store.Lines { block, run: run.id, began, last: line }
+    if had == Option.Some(now.clone()) { .None } else { .Some(now) }
+}
+
+/// Nobody asks for the runs of a block that left, unless one still has to stop.
+pub fn Host.left_home(mut h: Host, block: wire.BlockKey) {
+    for key in h.homes.keys_cloned() { if key.0 == block && !h.m.stops.contains(key) { let _ = h.homes.remove(key) } }
+}
+
+/// The program went. What it has stays as it is.
+pub fn Host.program_went(mut h: Host, maker: u64, why: str) {
+    let .Some(i) = h.program(maker) else { return }
+    let name = h.makers[i].name.clone()
+    let was = h.makers[i].generation
+    h.makers[i].generation = .None
+    h.makers[i].why = why.clone()
+    h.makers[i].p = Program { has_gone: true, turned: h.makers[i].p.turned.clone() }
+    h.answers_no_more(maker)
+    h.makers.retain { m => m.id == maker || !m.p.has_gone || m.name != name || m.p.turned is .Some(_) }
+    while h.makers.count({ m => m.p.has_gone }) > MOST_GONE { let _ = h.makers.remove(h.makers.find_index({ m => m.p.has_gone }) ?? { break }) ?? { break } }
+    let .Some(generation) = was else { return }
+    for key in h.m.blocks_where({ b => b.made_by.creator == name }) {
+        if h.owner(key) is .Some(_) { continue }
+        // A client asks for its view again once the block is no longer away, so it has to know that it was.
+        h.says_who_is_away([key])
+        h.end_views(key, .None, .CreatorAway)
+    }
+    h.leaves.retain { at => if h.m.blocks.get_view(at.0) is .Some(b) { if b.run is .Some(run) { run.generation != generation } else { false } } else { false } }
+    h.tells_stops()
+    h.tells_released()
+    h.own_comes_again(name, 0)
+    h.hands_over()
+}
+
+/// Who has the run of this block, by its place in `makers`. One that is over can still be shown by somebody.
+pub fn Host.owner(h: Host, key: wire.BlockKey) -> Option<u64> {
+    let block = h.m.blocks.get_cloned(key)?
+    if h.maker_of(block) is .Some(i) { return .Some(i) }
+    let at = (key, block.run?.id)
+    h.makers.find_index { m => m.p.shows.contains(at) }
+}
+
+/// What it declares may be another than when its blocks were made.
+priv fn Host.refresh_facts(mut h: Host, name: wire.CreatorName) {
+    let i = h.newest_up(name) ?? { return }
+    let declared = h.makers[i].declaration.flavors.clone()
+    for key in h.m.blocks_where({ b => b.home is .Here && b.made_by.creator == name }) {
+        let block = h.m.blocks.get_cloned(key) ?? { continue }
+        let base = base_of(block.made_by)
+        let flavor = declared.find({ f => f.name == base }) ?? { continue }
+        let facts = wire.Facts { can_run_again: flavor.facts.can_run_again && block.external is .None, ..flavor.facts.clone() }
+        if block.facts != facts { h.later(.Own(.SetFacts { block: key, facts })) }
+    }
+}
+
+priv fn Host.newest_up(h: Host, name: wire.CreatorName) -> Option<u64> {
+    let best: Option<(u64, u64)> = .None
+    for i in 0..h.makers.len() { if h.makers[i].name == name { if h.makers[i].generation is .Some(g) { if best is .Some(b) { if b.0 > g.n { continue } }; best = .Some((g.n, i)) } } }
+    if best is .Some(b) { .Some(b.1) } else { .None }
+}
+
+/// It said everything that it has: what it did not take back is lost.
+pub fn Host.list_done(mut h: Host, i: u64) {
+    let generation = h.makers[i].generation ?? { return }
+    let expected = std.mem.take(mut h.makers[i].p.expected)
+    h.makers[i].p.is_listed = true
+    for at in expected { h.later(.NotTakenBack { block: at.0, run: at.1, generation }) }
+    h.runs_it_again(h.makers[i].name.clone())
+    h.says_who_is_away(h.m.blocks_where({ b => b.made_by.creator == h.makers[i].name }))
+    h.tells_released()
+    h.goes_on_with(h.makers[i].name.clone())
+}
+
+pub fn Host.not_taken_back(mut h: Host, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) {
+    let now = (h.m.blocks.get_cloned(block) ?? { return }).run ?? { return }
+    if now.id != run || now.generation == generation || !state.is_open(now.state) || h.owner(block) is .Some(_) { return }
+    if now.state == .Starting { if (try h.change(state.Caller.server(), .StartAgain { block, run, generation }, Beside {})).is_ok() { return } }
+    h.change_or_note(state.Caller.server(), .RunLost { block, run }, Beside {})
+}
+
+// ---- What they hear of without asking ----
+
+/// Tells each program once of what it has to stop, as its block is gone.
+pub fn Host.tells_stops(mut h: Host) {
+    let all: Vec<wire.PendingStop> = []
+    h.m.stops.for_each { _k, stop => all.push(stop.clone()) }
+    for stop in all {
+        let key = (stop.block, stop.run.id)
+        if h.makers.any({ m => m.p.closed.contains(key) }) { continue }
+        let .Some(i) = h.stops_it(stop) else { continue }
+        if !h.makers[i].has_door { continue }
+        let generation = h.makers[i].generation ?? { continue }
+        h.makers[i].p.was_closed(key)
+        let why: wire.GoneWhy = if stop.bound_to is .Some(block) { .With(wire.GoneWhyWith { block }) } else { .Closed }
+        h.makers[i].told.push(.ClosedHere(creator.ClosedHere { generation, block: stop.block, run: stop.run.id, why: .Known(why), within_ms: if stop.force { .Some(0) } else { .None } }))
+    }
+}
+
+priv fn Program.was_closed(mut p: Program, key: (wire.BlockKey, wire.RunId)) {
+    let over = (p.closed.len() + 1).saturating_sub(MOST_CLOSED)
+    p.closed = p.closed[over..].to_vec()
+    p.closed.push(key)
+}
+
+/// Who is to stop it: who has it, or else who could take it back.
+priv fn Host.stops_it(h: Host, stop: wire.PendingStop) -> Option<u64> {
+    if h.maker_at(stop.creator, stop.run.generation) is .Some(i) { return .Some(i) }
+    let lines = h.homes.get_cloned((stop.block, stop.run.id))
+    let is_held = if lines is .Some(l) { h.has_line(l.began) || h.has_line(l.last) } else { false }
+    h.makers.find_index { m =>
+        if !m.has_door || m.generation is .None || m.name != stop.creator { return false }
+        if lines is .Some(l) { m.line == l.began || m.line == l.last || !is_held } else { true }
+    }
+}
+
+priv fn Host.has_line(h: Host, line: [u8; 32]) -> bool { h.makers.any { m => m.generation is .Some(_) && m.line == line } }
+
+/// It wants what another one has, and hears when that lets go of it.
+pub fn Host.wait_for(mut h: Host, i: u64, key: wire.BlockKey) {
+    let .Some(block) = h.m.blocks.get_cloned(key) else { return }
+    let run = if block.run is .Some(run) { run.id } else { wire.RunId { n: 0 } }
+    h.makers[i].p.waiting.retain { one => one.block != key }
+    h.makers[i].p.waiting.push(Waiting { block: key, run, external: block.external.clone() })
+}
+
+pub fn Host.tells_released(mut h: Host) {
+    for i in 0..h.makers.len() {
+        let .Some(generation) = h.makers[i].generation else { continue }
+        for one in h.makers[i].p.waiting.clone() {
+            if h.owner(one.block) is .Some(_) || h.first_to_come(one.block) is .Some(_) { continue }
+            h.makers[i].p.waiting.retain { w => w.block != one.block }
+            let run = one.run
+            if h.m.blocks.get_view(one.block) is .Some(b) { if b.run is .Some(now) { run = now.id } }
+            h.makers[i].told.push(.Released(creator.Released { generation, block: one.block, run, external: one.external.clone() }))
+        }
+    }
+}
+
+priv fn Maker.is_back(m: Maker) -> bool { m.is_there() && m.generation is .Some(_) && !m.p.is_listed }
+
+/// Who had it, is back, and did not say yet what it takes back.
+pub fn Host.first_to_come(h: Host, key: wire.BlockKey) -> Option<u64> {
+    let run = (h.m.blocks.get_cloned(key)?).run?
+    let lines = h.homes.get_cloned((key, run.id))?
+    let first = h.makers.find_index { m => m.is_back() && m.line == lines.began }
+    if first is .Some(_) { first } else { h.makers.find_index { m => m.is_back() && m.line == lines.last } }
+}
+
+// ---- The end of this server ----
+
+/// So long programs have to stop what ends with this server.
+priv const STOP_WITHIN_NS: u64 = 1_500_000_000
+
+/// Asks programs to stop what ends with the server or with them.
+pub fn Host.stops_programs(mut h: Host) {
+    for key in h.m.blocks_where({ b => b.home is .Here && b.facts.ends_with != .Itself }) {
+        let block = h.m.blocks.get_cloned(key) ?? { continue }
+        let run = block.run ?? { continue }
+        let i = h.maker_of(block) ?? { continue }
+        if !h.makers[i].has_door || !state.is_open(run.state) { continue }
+        h.leaves.push((key, run.id))
+        h.makers[i].told.push(.Stop(creator.Stop { generation: run.generation, block: key, run: run.id }))
+    }
+    if !h.leaves.is_empty() { h.timer(STOP_WITHIN_NS, .Leaves) }
+}
+
+/// Whether one of them still has something to stop.
+pub fn Host.is_left(h: Host) -> bool { !h.leaves.is_empty() || h.is_busy() }
+
+/// Who did not stop it in time does so without the server.
+pub fn Host.leaves_over(mut h: Host) {
+    for at in std.mem.take(mut h.leaves) { h.later(.Own(.RunEnded { block: at.0, run: at.1, outcome: .Unobserved, why: .None })) }
+}

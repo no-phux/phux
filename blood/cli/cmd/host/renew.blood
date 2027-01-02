@@ -1,0 +1,87 @@
+/// `phux host renew`. The edge gives the new key the place of the old one there, and notes both in `NAME.renewal` until the
+/// entry names the new one. So to ask again gives the same key, and whatever broke off is finished.
+/// crates/phux-pairing/src/commands/host/renew.rs is the reference.
+namespace phux.host
+
+/// Renew a remote's workload client certificate over ssh
+///
+/// The new key takes the place of the old one on the far host, may do what that one might, and lasts as long as it was made
+/// for. What breaks off, the next `phux host renew` finishes. For other rights, or once the key was revoked, add the computer
+/// again with `phux host add`; one that was added by a link takes a new link. `phux host add` makes keys for 90 days;
+/// `phux doctor` reports one within 14 days of expiry.
+@derive(phux.Verb)
+@phux.Verb(name: "renew")
+pub struct Renew {
+    /// Registered remote name.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: str,
+    /// The `phux` to run on the host, for when a non-interactive ssh shell's `PATH` does not find it. Omitted: the one the
+    /// entry recorded when it was added.
+    @phux.Verb(flag: "--remote-phux", value: "PATH", default: "phux")
+    pub remote_phux: str,
+    /// Make the new key in this Mac's Secure Enclave instead of a file, and remove the file key it replaces. A host already on
+    /// a hardware key stays on one without this flag.
+    @phux.Verb(flag: "--hardware-key")
+    pub hardware_key: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// What `phux-edge renew` made.
+@derive(std.Json)
+priv struct NewKey { client_cert: str, client_key: str, is_hardware_key: bool = false }
+
+priv fn renew(c: Renew, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let _ = found(c.name, .Some(.Remote), "renew")?
+    let held = hold_adding(c.name, mut out)?
+    let done = try { (renewed(c, mut out)?, found(c.name, .Some(.Remote), "show")?) }
+    match held { .Some(a) => a.ends(), .None => {} }
+    let (said, now) = done?
+    if out.json {
+        out.answer(phux.values.record([("schema_version", phux.values.of("1")), ("host", phux.values.of(std.json.encode(now))), ("enrollment", phux.values.of(std.json.encode(said)))]))
+        return 0
+    }
+    let until = if said.expires_at is .Some(at) { ", admitted until ${phux.cert.date(at)}" } else { "" }
+    out.line("Renewed the workload client certificate for ${now.name}: ${said.credential_id ?? ""}${until}")
+    0
+}
+
+priv fn renewed(c: Renew, mut out: phux.Out) -> Enrollment needs { phux.Io } fails { phux.Refusal } {
+    // One that broke off before its last step.
+    if waiting_ids(c.name) is .Some((_, new)) && is_cert(named_cert(c.name), files_of(c.name, new)[0]) { return settled(c.name)? }
+    let is_as_asked = c.takes_new_key(mut out)?
+    let said = settled(c.name)?
+    if is_as_asked { return said }
+    // One that waited was not asked to be in hardware.
+    let _ = c.takes_new_key(mut out)?
+    settled(c.name)?
+}
+
+/// Has a new key made, or the one that waits, and names it in the entry and in each linked computer that showed the old one.
+/// Returned is whether it is as it was asked for.
+priv fn Renew.takes_new_key(c: Renew, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let before = found(c.name, .Some(.Remote), "renew")?
+    let args: Vec<str> = ["renew", "--remote-phux", c.remote_phux.clone()]
+    for (flag, is_there) in [("--hardware-key", c.hardware_key), ("--quiet", out.json)] { if is_there { args.push(flag.clone()) } }
+    args.append_cloned(["--", c.name.clone()])
+    let made = std.json.decode<NewKey>(phux.there.asked(args)?) ?? { fail unread() }
+    // Whoever changed it by hand meanwhile has the last word.
+    if named_cert(c.name) != before.client_cert { fail broke_off(c.name, "its entry was changed or removed meanwhile") }
+    let pair = config.registry.Pair { cert: made.client_cert.clone(), key: made.client_key.clone() }
+    let linked = shown_to(before.client_cert)
+    try { config.registry.renew(config.config_path(), entry_for(before), pair, linked)? } catch { no => fail broke_off(c.name, no.message) }
+    tell_linked(linked, before.client_cert, pair, mut out)
+    !c.hardware_key || made.is_hardware_key
+}
+
+/// The entry names the new key, so the one before it goes.
+priv fn settled(name: str) -> Enrollment needs { phux.Io } fails { phux.Refusal } {
+    let said = phux.there.asked(["settle", "--renewed", "--", name.clone()])?
+    let e = Enrollment.of("enrolled", named_cert(name))
+    e.settles(std.json.decode<Settled>(said) ?? { fail unread() })
+    e
+}
+
+priv fn broke_off(name: str, why: str) -> phux.Refusal {
+    phux.refused("workload", "the renewal for ${name} is not finished: ${why}", "`phux host renew ${phux.shell_word(name)}` finishes it; the new key is kept until then", 1)
+}

@@ -1,0 +1,71 @@
+/// docs/reference/parity.md: the tools of `phux mcp` beside the commands that they run.
+namespace phux.reference
+
+/// Commands that an agent may look for among the tools, and why there is none.
+pub const NO_TOOL: [(str, str); 22] = [
+    ("host renew", "operator host-registry certificate renewal, not an agent action"),
+    ("config distro list", "local distro package inventory; no server action"),
+    ("config distro current", "local configured selection; no server action"),
+    ("config distro use", "operator config-file selection; reload is explicitly separate"),
+    ("config distro off", "operator config-file selection; reload is explicitly separate"),
+    ("logs", "local operator log inventory and tailing, not a model-facing server action"),
+    ("update", "replaces the operator's installed binaries; installation management stays outside MCP"),
+    ("channel", "changes the operator's installed release channel; installation management stays outside MCP"),
+    ("config agents", "local config inventory of declared agent integrations; `phux_agent_list` covers the live agents"),
+    ("host add", "operator host-registry enrollment, not an agent action"),
+    ("host ls", "operator inventory of the host registry, not an agent action"),
+    ("host discover", "operator tailnet inventory for enrollment, not an agent action"),
+    ("host upgrade", "operator host-registry transport upgrade, not an agent action"),
+    ("pair", "mints a pairing secret; credential handling stays outside the model-facing set"),
+    ("mcp", "launches this adapter itself"),
+    ("on", "foreground shell subscription invokes an explicit local program; MCP does not run event handlers"),
+    ("deny", "`phux_approve` decides both ways: `decision: deny` is `phux deny`"),
+    ("resize", "not exposed over MCP yet; a known parity gap"),
+    ("restore", "an operator's after-restart sweep; an agent relaunches the one pane it means with `phux_relaunch`"),
+    ("rec", "not exposed over MCP yet; a recording is written to a file on the adapter's host"),
+    ("play", "not exposed over MCP yet; playback replays a file from the adapter's host"),
+    ("rec mark", "not exposed over MCP yet; it marks recordings written on the adapter's host"),
+]
+
+/// Tools that no command that people see does the same as.
+priv const ALONE: [(str, str); 2] = [
+    (phux.mcp.STATUS, "observe an adapter-scoped mutation without blocking on approval"),
+    ("phux_plugin_profile", "lists the profiles configured plugin manifests declare; `phux plugin list` and `phux config plugins` list the manifests, not their profiles"),
+]
+
+priv fn command_of(t: phux.tool.Tool) -> str {
+    match std.text.join(t.words, " ") {
+        "tool tree" => "agent tree follow",
+        "tool surface" => "agent surface snapshot",
+        words => if words.starts_with("tool ") { words["tool ".len()..].clone() } else { words.clone() },
+    }
+}
+
+pub fn parity() -> Page {
+    let tools = phux.tool.all(phux.commands())
+    let body = PARITY_BEFORE.clone()
+    body.push("| `${phux.mcp.STATUS}` | none (automation only) | yes | no |\n")
+    for t in tools {
+        let does = if ALONE.any({ a => a.0 == t.name }) { "none (automation only)" } else { "`phux ${command_of(t)}`" }
+        body.push("| `${t.name}` | ${does} | ${yes_no(t.reads())} | ${yes_no(t.ends() || t.said.said.tool == "acts")} |\n")
+    }
+    body.push("\n## Automation-only tools\n\n")
+    for (name, why) in ALONE { body.push("- `${name}`: ${why}.\n") }
+    body.push("\n## CLI verbs without a tool\n\nAgent-facing verbs that have no MCP tool yet:\n\n")
+    for (words, why) in NO_TOOL { body.push("- `phux ${words}`: ${why}.\n") }
+    body.push("\n## Annotation sources\n\nThe hints describe the most a tool can do. Read-only tools change nothing. Destructive tools can end a process, disconnect clients, release a held action, change files, send input or execute a program.\n\n")
+    body.push("${CONFIRMED}\n")
+    Page {
+        file: "parity.md", title: "CLI and MCP parity", summary: "Every MCP tool, the CLI verb it mirrors, and its annotations.",
+        lede: "Each MCP tool, the `phux` command it mirrors, and its read-only and destructive hints.", body,
+    }
+}
+
+/// A test holds it to the tools.
+priv const CONFIRMED: str = "The adapter requires `confirm: true` where the CLI asks for `--yes`: `phux_kill`, `phux_app_close`, `phux_rm`, `phux_detach`, `phux_signal` (interrupt, terminate or kill) and `phux_approve` (approval only)."
+
+priv const PARITY_BEFORE: str = r#"Every tool that `phux mcp` serves, and the `phux` verb it mirrors. A tool runs the same `phux` with argv, never a shell, bounded in time and output, and returns the document that the verb prints with `--json`.
+
+| Tool | CLI verb | Read-only | Destructive |
+|---|---|---|---|
+"#

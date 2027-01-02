@@ -1,0 +1,83 @@
+# The end-to-end tests of crates/phux/tests with the command line in blood/cli
+# wherever they run `phux`, and the Rust server. `just cli-judge` runs them all.
+
+# What the command line in Blood lacks, and the Rust one does for now. This list and
+# the next one only shrink. `phux` alone is `attach`.
+rust = ["mission auto", "mission board"]
+
+# The tests that do not pass yet, and why. Every other one has to. Those with
+# `here:` fail with the Rust command line too, on a computer that lacks what
+# they name, so there is nothing to look for in them:
+# - The browser: Ubuntu's AppArmor lets no program make a sandbox, and Chromium
+#   starts without one only when it is told to. Only root can allow it. CI
+#   does, and has the screen and ffmpeg: there these tests have to pass.
+# - Claude Code in CLAUDE: a job of its own in blood-judge.yml has it, and there
+#   the test of it has to pass.
+# - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night, also
+#   with this command line and the server in Blood.
+[fails]
+"mcp::discovery::schema_matches_the_catalog_golden" = "until the switch, when this phux writes the catalog. blood/cli/reference/catalog_tests.blood says what differs"
+"server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
+"server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
+"server::mission_auto::a_board_that_starts_an_agent_is_found" = "the board of missions: the one in Rust does not hear of a task that the plugin adds"
+"server::mission_auto::the_next_task_starts_when_one_is_done" = "the board of missions: the one in Rust does not hear of a task that the plugin adds"
+"server::page::a_page_goes_where_it_is_told" = "here: needs a browser that may make its sandbox"
+"server::page::a_page_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::page::ends::a_page_starts_where_its_owner_read" = "here: needs a browser that may make its sandbox"
+"server::page::ends::a_page_that_ended_runs_again_when_its_program_is_gone" = "here: needs a browser that may make its sandbox"
+"server::page::ends::pages_end_with_what_holds_them" = "here: needs a browser that may make its sandbox"
+"server::page::ends::pages_that_are_opened_at_once_all_stay" = "here: needs a browser that may make its sandbox"
+"server::page::ends::what_is_too_large_to_send_is_refused_in_words" = "here: needs a browser that may make its sandbox"
+"server::page::film::a_video_is_a_tile_like_any_other" = "here: needs ffmpeg"
+"server::page::find::a_large_page_says_that_there_is_more" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_page_is_looked_through_again_wherever_it_goes" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_page_is_looked_through_whole" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_search_of_everything_finds_words_in_pages" = "here: needs a browser that may make its sandbox"
+"server::page::find::nothing_stays_marked_once_nobody_looks" = "here: needs a browser that may make its sandbox"
+"server::page::find::whoever_goes_to_a_match_sees_it" = "here: needs a browser that may make its sandbox"
+"server::page::guest::a_device_does_in_a_page_what_its_record_says" = "here: needs a browser that may make its sandbox"
+"server::page::guest::a_page_never_leaves_the_web" = "here: needs a browser that may make its sandbox"
+"server::page::held::a_button_is_let_go_when_its_viewer_leaves" = "here: needs a browser that may make its sandbox"
+"server::page::moves::a_page_that_moves_is_as_new_as_its_line_allows" = "here: needs a browser that may make its sandbox"
+"server::page::plugin::pages_come_back_when_the_plugin_is_on_again" = "here: needs a browser that may make its sandbox"
+"server::page::show::an_address_is_told_without_what_may_let_somebody_in" = "here: needs a browser that may make its sandbox"
+"server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
+"server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
+"server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
+"server::soak::nothing_rises" = "here: needs a variable that names what to run"
+"server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs Claude Code"
+"server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::window::a_screen_that_stands_still_ends_with_its_maker" = "here: needs a browser that may make its sandbox"
+"server::window::a_terminal_can_have_a_screen" = "here: needs a browser that may make its sandbox"
+"server::window::nothing_of_a_program_outlasts_its_tile" = "here: needs a browser that may make its sandbox"
+"server::window::the_command_line_opens_and_drives_one" = "here: needs a browser that may make its sandbox"
+"server::window::theirs::nothing_stays_held_on_the_screen_of_whoever_sits_there" = "here: needs a browser that may make its sandbox"
+"server::window::theirs::the_screen_of_whoever_sits_here_is_a_tile_too" = "here: needs a browser that may make its sandbox"
+"server::window::theirs::whoever_only_watches_gets_the_picture_and_nothing_more" = "here: needs a browser that may make its sandbox"
+"server::window::typing_across_keymaps_keeps_every_character" = "here: needs a browser that may make its sandbox"
+"server::window::what_is_in_a_window_is_read_and_pressed_by_name" = "here: needs a browser that may make its sandbox"
+
+# What is red besides in `switch-judge`, where no Rust phux does it: the board of missions, which phux in Blood does not have.
+# Nobody takes a name from here because its test is gone or has another name: CI fails then, as it does when one of
+# these passes or any other test is red.
+[switch]
+"server::mission_auto::a_block_that_took_the_task_is_left_alone" = "the board of missions"
+"server::mission_auto::a_board_that_starts_an_agent_is_found" = "the board of missions"
+"server::mission_auto::a_brief_that_changed_since_it_was_read_is_said" = "the board of missions"
+"server::mission_auto::a_guest_starts_nothing_by_it" = "the board of missions"
+"server::mission_auto::a_killed_agent_frees_its_task_and_an_undo_brings_no_second" = "the board of missions"
+"server::mission_auto::a_start_takes_only_the_words_that_were_seen" = "the board of missions"
+"server::mission_auto::an_agent_that_ends_says_how_and_stays_until_the_next" = "the board of missions"
+"server::mission_auto::it_goes_on_after_an_upgrade_and_not_after_a_restart" = "the board of missions"
+"server::mission_auto::its_agent_reads_what_the_owner_saw_or_nothing" = "the board of missions"
+"server::mission_auto::one_of_two_boards_does_it" = "the board of missions"
+"server::mission_auto::the_end_of_a_long_title_can_be_seen" = "the board of missions"
+"server::mission_auto::the_first_agent_that_fails_stops_it" = "the board of missions"
+"server::mission_auto::the_next_task_starts_when_one_is_done" = "the board of missions"
+"server::mission_board::a_board_follows_the_session_that_it_is_in" = "the board of missions"
+"server::mission_board::a_board_goes_on_with_the_next_server" = "the board of missions"
+"server::mission_board::a_person_takes_a_task_and_says_that_it_is_done" = "the board of missions"
+"server::mission_board::a_server_with_a_board_still_ends_when_nobody_is_there" = "the board of missions"
+"server::mission_board::an_agent_is_started_from_the_board" = "the board of missions"
+"server::mission_board::what_a_block_elsewhere_says_is_not_on_the_board" = "the board of missions"
+"server::mission_board::who_has_only_the_board_does_not_change_the_session" = "the board of missions"

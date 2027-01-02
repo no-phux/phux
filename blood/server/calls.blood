@@ -1,0 +1,263 @@
+/// `BLOCK_READ` and `BLOCK_CALL`: what a block, its creator or the host can be asked, as each declares it.
+namespace phuxd
+
+/// How many answers a client may wait for.
+priv const MOST_CALLS: u64 = 32
+/// So much longer than a method may take, its creator has to say that it took too long.
+priv const SLACK_MS: u64 = 500
+priv const REVIEWS_MS: u64 = 5000
+
+pub struct Use {
+    pub request_id: u32,
+    pub to: wire.Target,
+    pub method: str,
+    pub args: wire.Opaque,
+    pub operation: Option<wire.OperationId> = .None,
+    pub is_confirmed: bool = false,
+    pub within_ms: Option<u32> = .None,
+}
+
+priv enum What {
+    /// A client asked for it.
+    Method { client: u32, request_id: u32, operation: Option<wire.OperationId>, to: wire.Target, spec: wire.MethodSpec },
+    Review(Review),
+    /// The text of a block, for the search with this number.
+    Text(u32),
+}
+
+/// A question that a creator did not answer yet.
+priv struct Call { number: u32, what: What, maker: u64 = 0, named: Option<Named> = .None }
+
+/// The other block that the arguments of a method name, where it declares one.
+@derive(Copy)
+pub struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
+
+pub struct Calls {
+    priv all: Vec<Call> = [],
+    priv last: u32 = 0,
+    /// Reviews whose creator reads how they go on. It gives up by itself.
+    pub read_now: Vec<u32> = [],
+    /// Reviews whose creator gave up reading, and whether that was read meanwhile.
+    pub late: Vec<(u32, bool)> = [],
+    /// What the server itself would have begun, had it been read in time: the number, the block and how that was.
+    priv left: Vec<(u32, wire.BlockKey, wire.Revision)> = [],
+    /// What was last read of what each block would run. A yes starts exactly that.
+    pub read: std.BTreeMap<wire.BlockKey, WasRead>,
+}
+
+pub fn Calls.new() -> Calls { Calls { read: std.BTreeMap.new() } }
+/// But for who waits for something that may never come.
+pub fn Calls.owes_nothing(c: Calls) -> bool { c.all.all { one => if one.what is .Method { to, spec, .. } { to is .Host && waits_for_news(spec.name) } else { false } } }
+
+pub fn Host.waits(mut h: Host, move what: What, for_ms: u64) -> u32 {
+    h.calls.last += 1
+    let number = h.calls.last
+    h.calls.all.push(Call { number, what })
+    h.timer(for_ms * 1_000_000, .Call(number))
+    number
+}
+
+priv fn misused(reason: str, why: str) -> Option<edge.No> { .Some(edge.No.new(.InvalidCommand, reason, why)) }
+
+priv fn not_fit(spec: wire.MethodSpec, ask: Use) -> Option<edge.No> {
+    let only_reads = spec.effect == .Known(.Read)
+    let is_call = ask.operation is .Some(_)
+    if only_reads && is_call { return misused("only_reads", "${spec.name} is read, not called") }
+    if !only_reads && !is_call { return misused("not_a_read", "${spec.name} does more than read") }
+    if !only_reads && spec.effect != .Known(.Write) && !ask.is_confirmed { return misused("not_confirmed", "${spec.name} can't be undone and has to be confirmed") }
+    .None
+}
+
+priv fn too_many() -> edge.No { edge.No.new(.ResourceExhausted, "busy", "this client waits for too many answers") }
+
+/// What is asked about, for who may.
+pub fn Host.judged_on(h: Host, to: wire.Target, spec: wire.MethodSpec) -> state.On {
+    if to is .Block(at) { if h.m.blocks.get_view(at.block) is .Some(row) { return if spec.on_session { .Session(row.session) } else { state.On.block(row) } } }
+    .Host
+}
+
+pub fn Host.method_of(h: Host, to: wire.Target, name: str) -> wire.MethodSpec fails { edge.No } {
+    let all: Vec<wire.MethodSpec> = match to {
+        .Block(at) => { let .Some(flavor) = h.flavor_of(at.block) else { fail h.nothing_of(at.block) }; flavor.methods },
+        .Creator(creator) => if h.maker_named(creator) is .Some(i) { h.makers[i].declaration.methods.clone() } else { [] },
+        .Host => host_methods(),
+    }
+    let found = all.find({ m => m.name == name }) ?? { fail edge.No.new(.NotFound, "not_found", "this server does not know $name here") }
+    if to is .Host { found.clone() } else { needs_typing(found) }
+}
+
+/// What is no read takes at least the right to type, also where its program asks for less.
+priv fn needs_typing(m: wire.MethodSpec) -> wire.MethodSpec {
+    let out = m.clone()
+    if m.effect != .Known(.Read) && !m.need.verbs.contains(.Known(.Input)) { out.need.verbs.push(.Known(.Input)) }
+    out
+}
+
+/// Somebody else answers it.
+pub fn Host.waits_for(mut h: Host, i: u64, ask: Use, spec: wire.MethodSpec) -> u32 {
+    if !(ask.to is .Host && is_apart(ask.method)) { h.clients[i].calls += 1 }
+    let within = std.num.min(spec.timeout_ms.to_u64() + SLACK_MS, (ask.within_ms ?? 0xffff_ffff).to_u64())
+    h.waits(.Method { client: h.clients[i].id, request_id: ask.request_id, operation: ask.operation, to: ask.to.clone(), spec: spec.clone() }, within)
+}
+
+pub fn Host.use_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    if ask.to is .Block(at) { let _ = h.seen_block(i, at)? }
+    let spec = h.method_of(ask.to, ask.method)?
+    let on = h.judged_on(ask.to, spec)
+    if h.lacks_on(i, spec.need, on, "use ${spec.name} here") is .Some(no) { fail no }
+    if not_fit(spec, ask) is .Some(no) { fail no }
+    let client = h.clients[i].id
+    if h.clients[i].calls >= MOST_CALLS && !(ask.to is .Host && is_apart(ask.method)) { fail too_many() }
+    if spec.drives { if ask.to is .Block(at) { if h.held_from(h.leased_as(at.block), client) is .Some(no) { fail no } } }
+    let is_change = spec.effect != .Known(.Read)
+    if ask.to is .Host {
+        if is_change { h.logs_call(h.clients[i].doer(), ask) }
+        return h.host_method(i, ask)?
+    }
+    let longest = spec.timeout_ms.to_u64() + SLACK_MS
+    let within = std.num.min(longest, (ask.within_ms ?? 0xffff_ffff).to_u64())
+    let (maker, block, run) = h.asked_of(ask.to)?
+    let named = h.named_by(i, spec, ask.args)?
+    let generation = h.makers[maker].generation ?? { fail edge.No.new(.InvalidCommand, "refused", h.makers[maker].why) }
+    if is_change { h.logs_call(h.clients[i].doer(), ask) }
+    let by = h.clients[i].caller.attribution()
+    let number = h.waits_for(i, ask, spec)
+    h.asks_of(number, h.makers[maker].id, named)
+    let (method, args, within_ms) = (ask.method.clone(), ask.args.clone(), Option.Some(within.to_u32()))
+    h.makers[maker].told.push(match ask.operation {
+        .Some(operation) => .MethodCall(creator.MethodCall { request_id: number, generation, block, run, method, args, by, within_ms, operation }),
+        .None => .MethodRead(creator.MethodRead { request_id: number, generation, block, run, method, args, by, within_ms }),
+    })
+}
+
+/// Who answers, and for which run.
+pub fn Host.asked_of(h: Host, to: wire.Target) -> (u64, Option<wire.BlockKey>, Option<wire.RunId>) fails { edge.No } {
+    if to is .Creator(name) { return (h.maker_named(name) ?? { fail not_found("that creator") }, .None, .None) }
+    let .Block(at) = to else { fail not_found("that") }
+    let row = h.m.blocks.get_cloned(at.block) ?? { fail not_found("that block") }
+    let i = h.maker_of(row) ?? { fail h.nothing_of(at.block) }
+    let run = row.run ?? { fail h.nothing_of(at.block) }
+    (i, .Some(row.key), .Some(run.id))
+}
+
+priv fn failed_as(failure: wire.Failure, why: str) -> edge.No {
+    match failure {
+        .Refused => edge.No.new(.InvalidCommand, "refused", why),
+        .Unknown => edge.No { outcome: .Unknown, ..edge.No.new(.InternalError, "unknown", why) },
+        _ => edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", why) },
+    }
+}
+
+/// Nobody answered: a read has just failed, and nobody can say what became of anything else.
+priv fn lost(only_reads: bool, why: str) -> edge.No { failed_as(if only_reads { .Failed } else { .Unknown }, why) }
+
+pub fn Host.call_done(mut h: Host, number: u32, result: Result<wire.Opaque, (wire.Failure, str)>) {
+    if number.to_u64() >= VIEWS {
+        let .Err(why) = result else { return }
+        let asks = h.views.where({ _at, v => if v.goes is .Waits(held) { held.asked == number.to_u64() } else { false } })
+        for at in asks { h.not_drawn(at, number.to_u64(), why.1) }
+        return
+    }
+    let said: Result<wire.Opaque, edge.No> = match result { .Ok(r) => .Ok(r.clone()), .Err(why) => .Err(failed_as(why.0, why.1)) }
+    h.answered(number, said)
+}
+
+/// This creator is to answer it, which it can't once it went.
+pub fn Host.asks_of(mut h: Host, number: u32, maker: u64, named: Option<Named> = .None) {
+    if (h.calls.all.find_index { c => c.number == number }) is .Some(i) { h.calls.all[i].maker = maker; h.calls.all[i].named = named }
+}
+
+/// The block that the arguments name, if this client may do there what the method declares.
+pub fn Host.named_by(h: Host, i: u64, spec: wire.MethodSpec, args: wire.Opaque) -> Option<Named> fails { edge.No } {
+    let .Some(names) = spec.names else { return .None }
+    let all = std.json.Value.parse(std.text.from_utf8_lossy(args.bytes)) catch { _ => fail failed_as(.Refused, "the arguments are not JSON") }
+    let said = word(all, names.arg) ?? ""
+    let key = wire.BlockKey.from_text(said) ?? { fail failed_as(.Refused, "${names.arg} has to be the key of a block") }
+    let row = h.seen_block(i, h.here(key))?
+    if h.lacks(i, names.need, key, "use ${spec.name} with that block") is .Some(no) { fail no }
+    .Some(Named { block: key, alias: row.alias, ties: names.ties })
+}
+
+pub fn Host.named_in(h: Host, number: u32) -> Option<(wire.BlockKey, wire.Alias)> {
+    let named = h.calls.all.find({ c => c.number == number })?.named?
+    .Some((named.block, named.alias))
+}
+
+/// Whether somebody who may asked for just this, which a program could not do by itself.
+pub fn Host.was_asked_to_bind(h: Host, i: u64, block: wire.Block, m: creator.Rebind) -> bool {
+    let .Some(parent) = m.bound_to else { return false }
+    if block.bound_to is .Some(_) || block.runs_in is .Some(_) { return false }
+    let is_beside = if h.m.blocks.get_view(parent) is .Some(to) { to.session == block.session } else { false }
+    is_beside && h.calls.all.any { c =>
+        let named = c.named ?? { return false }
+        c.maker == h.makers[i].id && named.ties && named.block == parent && (if c.what is .Method { to, .. } { to == .Block(h.here(block.key)) } else { false })
+    }
+}
+
+/// It says that it did so, and did not.
+pub fn Host.is_untied(h: Host, number: u32) -> bool {
+    let call = h.calls.all.find({ c => c.number == number }) ?? { return false }
+    let named = call.named ?? { return false }
+    let .Method { to: .Block(at), .. } = call.what else { return false }
+    let bound = if h.m.blocks.get_view(at.block) is .Some(block) { block.bound_to } else { return false }
+    named.ties && bound != Option.Some(named.block)
+}
+
+pub fn Host.is_asked(h: Host, number: u32, maker: u64) -> bool { h.calls.all.any { c => c.number == number && c.maker == maker } }
+
+pub fn Host.answers_no_more(mut h: Host, maker: u64) {
+    for number in [c.number for c in h.calls.all if c.maker == maker] { h.call_is_lost(number, "its creator went away") }
+    h.answers_are_lost(maker)
+}
+
+/// Its time is over, but for one that is read, or whose answer waits here until the store has a change.
+pub fn Host.call_is_due(mut h: Host, number: u32) {
+    if h.calls.read_now.contains(number) || h.calls.all.any({ c => c.number == number && h.has_answer(number, c.maker) }) { h.timer(SLACK_MS * 1_000_000, .Call(number)) } else { h.call_is_lost(number) }
+}
+
+pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {
+    let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
+    let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) | .Text(_) => true }
+    h.answered(number, .Err(lost(only_reads, why)))
+}
+
+pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No>) {
+    let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
+    let call = h.calls.all.remove(i) ?? { return }
+    match call.what {
+        .Review(review) => if said is .Err(no) { h.not_reviewed(review, no) },
+        .Text(search) => h.text_came(search, said),
+        .Method { client, request_id, operation, to, spec } => {
+            let .Some(at) = h.at(client) else { return }
+            if !(to is .Host && is_apart(spec.name)) { h.clients[at].calls -= 1 }
+            let now = said.clone()
+            // What it may see can have changed meanwhile.
+            if h.may_no_more(at, to, spec) is .Some(no) { now = without_words(said, operation is .Some(_), no) }
+            match now {
+                // What a forwarded port carries lets everything else pass.
+                .Ok(result) => {
+                    let said = server.BlockResult { request_id, result, operation }
+                    if to is .Host && spec.name == FORWARD_READ { h.clients[at].out.say_behind(said) } else { h.say(client, said) }
+                },
+                .Err(no) => { h.logs_refusal(client, spec.name, no); h.fails(client, request_id, operation, no) },
+            }
+        },
+    }
+}
+
+pub fn Host.may_no_more(h: Host, i: u64, to: wire.Target, spec: wire.MethodSpec) -> Option<edge.No> {
+    if to is .Block(at) { if (try h.seen_block(i, at)) is .Err(no) { return .Some(no) } }
+    h.lacks_on(i, spec.need, h.judged_on(to, spec), "use ${spec.name} here")
+}
+
+/// That it was done is told to who asked for it, and not what came out.
+priv fn without_words(said: Result<wire.Opaque, edge.No>, is_call: bool, no: edge.No) -> Result<wire.Opaque, edge.No> {
+    if !is_call { return .Err(no.clone()) }
+    match said {
+        .Ok(r) => .Ok(wire.Opaque { format: r.format.clone(), bytes: [] }),
+        .Err(was) => .Err(edge.No { outcome: was.outcome, ..no.clone() }),
+    }
+}
+
+/// Whether somebody still waits for it.
+pub fn Calls.has(c: Calls, number: u32) -> bool { c.all.any { one => one.number == number } }

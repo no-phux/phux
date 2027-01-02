@@ -43,3 +43,10 @@ pub fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> V
         }
     }
 }
+
+/// From a menu nobody sees what a program writes, so it is a notification too.
+priv fn say_no_window(hosted: bool) needs { std.sys.Stdio, std.sys.Fs, native.AppSys, native.AppHost } {
+    let why = desk.edge.no_window(native.lacks(), std.sys.Fs.read_text("/etc/os-release") ?? "")
+    say(why)
+    if hosted { native.AppHost.show_notice(native.Notice { id: "no-window", title: "Phux", body: why }) ?? {} }
+}

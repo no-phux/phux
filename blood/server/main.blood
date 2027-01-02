@@ -1,0 +1,264 @@
+/// The server of phux.
+namespace phuxd
+
+pub shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
+
+/// The server with these arguments, the `label` of this build, and what it is itself beside a server. `phux` has it in itself, and runs it for `phux server`.
+pub fn command(given: Vec<str>, label: str, own: Vec<Offer>) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
+    if given.contains("--version") { return says_version(label, own) }
+    if given.len() > 0 { if given[0] == "restore" { return restores(given.slice(1, given.len())) } }
+    if given.len() > 0 { if given[0] == ASKS_OLD { return says_of_old(given.slice(1, given.len())) } }
+    let asked = match try Asked.of(given) {
+        .Ok(a) => a,
+        .Err(no) => { complains(no.why, ""); return 2 },
+    }
+    asked.label = label.clone()
+    asked.own = own.clone()
+    // After an upgrade nobody waits for who reads it.
+    if asked.resume is .None { opens_log() }
+    // A service that 1.x installed still says it, and has to start.
+    if asked.autosave && std.sys.Env.var("PHUX_SERVICE_MANAGED").is_none() {
+        complains("phux 2.0 has no `--autosave`: it keeps its sessions itself", "start it without `--autosave`")
+        return 2
+    }
+    // Before anything is opened.
+    asked.policy = match try read_policy(named_in(asked)) {
+        .Ok(says) => { for one in says.warnings { tells(.Warning, one) }; says },
+        // After an upgrade its programs would be lost with it.
+        .Err(no) => {
+            if asked.resume is .None { complains("server: ${no.why}", REMEDY); return 1 }
+            tells(.Warning, no.why)
+            untrusted(no.why)
+        },
+    }
+    if asked.resume is .Some(_) { takes_name(started_as()) }
+    if asked.daemonize { let _ = phuxd.Session.setsid() }
+    raises_open_limit()
+    beside(asked)
+}
+
+/// So long the threads beside the loop have to come to an end. By then the store, its lock and the socket are free.
+priv const CALMS_NS: u64 = 1_000_000_000
+
+/// The server, and the threads beside it that read files and look at the computer. One of them may hang in a folder that
+/// is gone, and this process ends without it.
+priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
+    // Before there is another thread: one that does not know of it would let a signal end the process.
+    let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals", ""); return 1 }
+    let (files, around, code) = (Files.new(who_judges(named_in(asked))), machine.Around.here(home_of()), 0u8)
+    scope {
+        let reads = [fork { provide { std.sys.Env.Snapshot } { files.reads_files() } } for _ in 0..READERS]
+        let (tries, rules) = (fork { provide { std.sys.Env.Snapshot } { files.tries_servers() } }, fork { provide { std.sys.Env.Snapshot } { files.reads_rules() } })
+        let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
+        let (turns, lines) = (fork { files.in_turn(around) }, fork { files.writes_lines() })
+        let sharers = [fork { files.works_in_shares() } for _ in 0..SHARERS]
+        let dialers = [fork { files.dials() } for _ in 0..DIALERS]
+        if (try run(asked, signals, files)) is .Err(no) { says_why(no.why, named_in(asked)); code = 1 }
+        files.finish()
+        if !files.calms(CALMS_NS) || files.is_dialing() { std.sys.Process.exit(code) }
+        for one in move reads { one.join() }
+        tries.join()
+        rules.join()
+        for one in move lookers { one.join() }
+        turns.join()
+        lines.join()
+        for one in move sharers { one.join() }
+        for one in move dialers { one.join() }
+    }
+    files.release()
+    std.sys.Signals.close(move signals) ?? {}
+    code
+}
+
+/// So the store begins when it says that.
+priv const DAMAGED: str = "the 2.0 store is damaged"
+
+priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    if why.starts_with(DAMAGED) {
+        let command = restore_command(socket)
+        let back = if why.contains("there is no backup") { "" } else { "`$command` puts that back; " }
+        return complains("server failed: $why", "$back`$command --empty` begins with no sessions; the damaged files are kept")
+    }
+    if !why.starts_with(BROKEN) { return complains("server failed: $why", "") }
+    complains("server: $why", "run `phux config check`")
+}
+
+/// Another server asks so whether this program can take its place, and gives it what it would leave.
+priv fn says_version(label: str, own: Vec<Offer>) -> u8 needs { Io } {
+    if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() {
+        // A server in Blood asks that first, and needs no more. One in Rust only reads what kind it is.
+        if (try stays_away()) is .Err(no) { std.sys.Stdio.eprintln("phux: error: ${no.why}") }
+        std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }
+        return 0
+    }
+    std.sys.Stdio.write_out("phux ${label}\n") ?? { return 1 }
+    let on = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB") ?? { return 0 }
+    let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
+    let can = if on == "1" { try tries(left, own) } else { try rehearses(left, on, own) }
+    if can is .Err(no) { std.sys.Stdio.eprintln("phux: error: ${no.why}"); return 1 }
+    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, TAKES_LOCK, CHATS_COME] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
+    0
+}
+
+/// By these words a server in Blood knows that no.
+pub const IN_USE: str = "is the phux that you use"
+
+/// The socket that it is asked to have.
+pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() } }
+
+/// Who sees it start is told how to end it.
+priv fn says_started(asked: Asked) needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    if std.sys.Stdio.is_tty(2) { std.sys.Stdio.eprintln("phux: info: server: phux 2.0 (Ctrl-C to stop)") }
+    tells_more(.Info, "phux::commands::server::run", "phux server started", [words.Said { name: "pid", text: "${std.sys.Process.pid()}", is_number: true }, words.Said { name: "version", text: asked.label.clone() }, words.Said { name: "socket", text: named_in(asked) }])
+}
+
+priv fn run(asked: Asked, signals: std.sys.SignalWatcher, files: Files) needs { Io, std.sys.Random } fails { Refused } {
+    // Before there is anything that would be lost without it.
+    let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
+    let begun = begins(asked, files)?
+    says_started(asked)
+    in_place(move begun, signals, asked, files, seed)?
+    tells(.Info, "shutting down cleanly")
+}
+
+/// What a server has before it lets anybody in.
+pub linear struct Begun {
+    pub address: Address,
+    pub door: std.os.Fd,
+    pub kept: store.Store,
+    pub host: Host,
+    /// The program of the edge and its arguments, and the one that runs if it was started already.
+    pub edge: Vec<str>,
+    pub runs_edge: Option<terminal.Helper> = .None,
+    pub before: Option<Before> = .None,
+    /// The terminals that nobody has from here on. Their programs hear it once these are closed.
+    pub left_out: Vec<i32> = [],
+}
+
+priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random } fails { Refused } {
+    if asked.resume is .Some(fd) { return goes_on(fd, asked)? }
+    if place.guard.kept_from(place.state_dir(), absolute(named_in(asked))) is .Some(root) { fail refused("${root} $IN_USE, and this server is in no release: name another with PHUX_PROFILE=dev") }
+    let address = Address.claim(named_in(asked))?
+    match try begins_cold(address, asked, files) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
+}
+
+priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
+    let rules = Rules.first(config.config_path(), .None)?
+    let edge = edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as())))?
+    // It is asked before anything is opened, so the one from inside has to be there. If it can't be, `starts_edge` says why.
+    if !edge.is_empty() { let _ = puts_edge(edge[0]) ?? false }
+    let unasked = is_allowed(edge)?
+    is_for_us_alone(place.state_dir())
+    waits_for_store(store_at(address.path)?)
+    let (kept, host) = open(address.path, asked.own, brings(store_at(address.path)?, files))?
+    host.rules = rules
+    if unasked is .Some(why) { host.notes.push("nobody knows yet whether the settings let anybody in from outside, as $why") }
+    // This computer is served all the same, and `starts_edge` tries that again.
+    edge = keeps_edge(address.path, edge) ?? edge.clone()
+    for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
+    let ready = try { host.registers(mut kept, asked.policy)?; address.listen()? }
+    match move ready { .Ok(door) => (edge, kept, host, door), .Err(no) => { kept.close(); fail no } }
+}
+
+priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked, files: Files, seed: str) needs { Io, std.sys.Random } fails { Refused } {
+    let Begun { address, door, kept, host, edge, runs_edge, before, .. } = move begun
+    let (rules, notes): (Rules, Vec<str>) = (host.rules.clone(), [])
+    if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "only the least is allowed, as nobody knows what the settings say: $why. Mend them and run `phux config reload`" } else { "the settings stay as they were before the upgrade: $why" }) }
+    let writer = log_writer(if edge.is_empty() { own_edge(address.path) } else { edge[0].clone() }, place.store(address.path))
+    host.log.has_writer = !writer.is_empty()
+    if writer.is_empty() { notes.push("nothing of what happens is in a signed log: there is no phux-edge beside this program") }
+    host.has_full_log = asked.policy.has_full_log
+    let reaches: Vec<(str, str)> = []
+    let doors = address.opens_aloud(move door, mut reaches, mut notes)
+    drops_builds(address.path)
+    host.has_edge = !edge.is_empty()
+    host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
+    host.may_have_keys = is_there_a_key(host.key_files)
+    host.label = asked.label.clone()
+    if asked.policy.no_share is .Some(why) { notes.push("nothing is shared: $why") }
+    host.socket = address.path.clone()
+    host.came = came_to(place.store(address.path))
+    host.knows_linked(place.store(address.path))
+    host.program = installed(started_as())
+    host.began_as = seen(own_program())
+    host.phux = phux_beside(host.program)
+    let settings = terminal.Settings { env: own_env(), is_login: std.sys.Env.var("PHUX_SERVICE_MANAGED").is_some(), shell: "", version: VERSION, socket: address.path.clone(), reaches }
+    rules.panes(mut settings)
+    rules.panes_at_start(mut settings, host.phux, mut notes)
+    settings.again = again_from(rules.now.restore, seed)
+    host.shell = settings.shell.clone()
+    host.follows_rules()
+    let log_bytes = rules.now.defaults.agent_log_bytes.to_u64()
+    host.starts.is_known = false
+    host.starts.was_told = false
+    host.notes.append_move(move notes)
+    let runs: Vec<GoesOn> = []
+    if move before is .Some(b) {
+        drops_program_copy()
+        let Before { runs: left, memory, .. } = move b
+        runs = move left
+        host.knows_programs(memory)
+        host.was = memory
+    } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
+    let end = try serve(mut host, move kept, move settings, Sessions.new(log_bytes), move doors, signals, asked.alone_ns, move runs, Helpers { edge, writer }, move runs_edge, files)
+    address.leave()
+    if end is .Err(why) { fail Refused { why: "the system can not wait for connections: $why" } }
+}
+
+/// The edge at `at`, and what it is asked for. Without one this server is for this computer alone.
+/// It is started whenever it is there, also when nothing was asked for: only it reads the settings, the environment and
+/// the records, where a listener, a linked computer, an [[uplink]], a key or a guest can be.
+priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { inside.Program, std.sys.Env, std.sys.Process, std.sys.Fs } fails { Refused } {
+    if inside.edge_hash() is .None && (try place.at_end(at)).is_err() {
+        if asked.outside.is_empty() { return [] }
+        fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }
+    }
+    let asked = asked.clone()
+    if asked.resume is .Some(_) { if place.unit.of_this(socket) is .Some((m, body)) {
+        asked.listens({ name => place.unit.value(m, body, name) })
+    } }
+    asked.edge_args(at, socket, phux)
+}
+
+/// Who signs and writes the log of what happens, and where: beside the store. It is the same program as the edge.
+priv fn log_writer(at: str, folder: str) -> Vec<str> needs { inside.Program, std.sys.Fs } {
+    if inside.edge_hash() is .None && (try place.at_end(at)).is_err() { return [] }
+    [at.clone(), "--log", "$folder/audit"]
+}
+
+/// So long the edge has to say that it would start.
+priv const CHECKS_NS: u64 = 10_000_000_000
+
+/// Whoever wants to be reached from elsewhere, but not in this way, is told at once, and not by a server without an
+/// edge. Returned is why one could not be asked, which lets nobody in later either.
+pub fn is_allowed(edge: [str]) -> Option<str> needs { std.sys.Env, std.sys.Process } fails { Refused } {
+    if edge.is_empty() { return .None }
+    let words: Vec<str> = [edge[0].clone(), "--check"]
+    words.append_cloned(edge[1..].to_vec())
+    words = place.in_profile(words)
+    let said = std.sys.Process.run_status(std.sys.Command { args: words[1..].to_vec(), timeout_ns: CHECKS_NS, ..std.sys.command(words[0]) }) catch { no => return .Some("${edge[0]} can't be asked: ${config.io_reason(no)}") }
+    if said.status == .Code(1) { fail Refused { why: std.text.trim(said.stderr).strip_prefix("phux-edge: ") ?? std.text.trim(said.stderr) } }
+    if said.status == .Code(0) { .None } else { .Some("${edge[0]} ended without an answer") }
+}
+
+/// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.
+priv fn drops_program_copy() needs { std.sys.Env, std.sys.Fs } {
+    let copy = std.sys.Env.var_non_empty("PHUX_UPGRADE_SNAPSHOT_DIR") ?? { return }
+    if is_program_copy(copy, std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp") { std.sys.Fs.remove_tree(copy) ?? {} }
+}
+
+/// Nothing else is ever taken away, whatever the variable says.
+pub fn is_program_copy(copy: str, temp: str) -> bool {
+    let name = copy.strip_prefix("${if temp.ends_with("/") { temp[..temp.len() - 1] } else { temp }}/phux-upgrade-") ?? { return false }
+    !name.is_empty() && !name.contains("/")
+}
+
+/// What terminals are given of this process, without what only an upgrade says.
+priv fn own_env() -> std.sys.EnvMap needs { std.sys.Env, std.sys.Fs, Bsd } {
+    let env = std.sys.Env.snapshot()
+    for name in SAID { env = (move env).unset(name) }
+    with_temp_folder(with_phux(move env, own_program()))
+}
+
+/// The lock of the store that the server in Rust left open.
+priv fn said_lock() -> Option<i32> needs { std.sys.Env } { .Some(std.num.parse_i32(std.sys.Env.var_non_empty(SAID[0])?) ?? { return .None }) }

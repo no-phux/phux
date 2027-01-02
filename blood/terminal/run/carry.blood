@@ -1,0 +1,197 @@
+/// A terminal goes on in the next server process, which may be this one after an exec, or another one that gets
+/// the descriptor over a socket. The server in Rust writes and reads the same.
+namespace terminal
+
+/// One line of JSON, and then the engine, a picture in place of one that could not be copied, and what sets
+/// everything that is in neither.
+priv const GOES_ON: str = "terminal.carried/1"
+/// What a program that ended showed last.
+priv const LEFT: str = "terminal.left/1"
+priv const VT: str = "terminal.vt/1"
+/// How much history a picture has that is asked for with all of it.
+priv const ALL_LINES: u64 = 1_000_000
+
+/// What a terminal is, for the next process. Its descriptor goes beside it, if its program runs.
+pub struct Carried { pub format: str, pub bytes: std.bytes.Bytes }
+
+/// Where the engine is in the file of an upgrade.
+@derive(std.Json)
+priv struct Place { at: u64, parts: Vec<u64> }
+
+@derive(std.Json)
+priv struct Head {
+    cols: u16,
+    rows: u16,
+    cell: Option<(u16, u16)> = .None,
+    child: i32,
+    copy: Option<Place> = .None,
+    whole: u64 = 0,
+    picture: u64 = 0,
+    /// The name that a program in front gave itself, and its process group.
+    reader: Option<(str, i32)> = .None,
+}
+
+/// What [`Head`] has. All else is somebody's note, which is kept as it came.
+priv const OWN: [str; 8] = ["cols", "rows", "cell", "child", "copy", "whole", "picture", "reader"]
+
+/// Gives everything there is of it, and reads no more from now on. Only once it said that it can go. `drawn`: a picture of
+/// its screen, which a program with any engine can read.
+pub fn Terminal.carry(mut t: Terminal, now: u64, mut news: Vec<News>, drawn: bool = false) -> Carried needs { Tty } fails { Refused } {
+    if t.is_over() { fail Refused { why: "its program just ended" } }
+    if !t.can_go() { fail Refused { why: UNREAD } }
+    t.fill()
+    let .Some(whole) = (if drawn { t.screen.picture(ALL_LINES).map { move p => p.bytes } } else { t.screen.whole() }) else { fail Refused { why: "its screen can't be copied now" } }
+    let (size, child) = (t.screen.size, t.child.pid)
+    let head = Head { cols: size.cols, rows: size.rows, cell: .Some((size.cell_w, size.cell_h)), child, whole: if drawn { 0 } else { whole.len() }, picture: if drawn { whole.len() } else { 0 }, reader: t.reader.clone() }
+    let line = std.json.encode(head)
+    let all = std.bytes.Bytes.new()
+    all.push_str(line[..line.len() - 1])
+    for (name, value) in t.notes { all.push_str(",${std.json.encode(name)}:${std.json.encode(value)}") }
+    all.push_str("}\n")
+    all.push_bytes(whole.view_of())
+    for one in t.screen.statuses { all.push_bytes(one.1.view_of()) }
+    let title = t.screen.title()
+    if title != "" { all.push_str("\x1b]2;${plain(title)}\x1b\\") }
+    all.push_bytes(t.screen.open_bytes().view_of())
+    t.says.tell(t.n, now, true, mut news)
+    t.stage = .Carried
+    Carried { format: GOES_ON, bytes: all }
+}
+
+/// Without control characters, which would end the title or begin something else.
+priv fn plain(title: str) -> str {
+    let (from, out, at): (Vec<u8>, std.bytes.Bytes, u64) = (std.bytes.of_str(title), std.bytes.Bytes.new(), 0)
+    while at < from.len() {
+        // Those above ASCII have two bytes.
+        if from[at] == 0xC2 && from[at + 1] < 0xA0 { at += 2; continue }
+        if from[at] >= 0x20 && from[at] != 0x7F { out.push_byte(from[at]) }
+        at += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The next process did not take it after all.
+pub fn Terminal.stays(mut t: Terminal) { if t.stage is .Carried || t.stage is .Leaves { .. } { t.stage = .Runs } }
+
+/// A part of what another process wrote.
+priv fn part(bytes: [u8], mut at: u64, len: u64) -> std.bytes.Bytes fails { Refused } {
+    if len > bytes.len() - at { fail Refused { why: "it is cut short" } }
+    at += len
+    owned(bytes[at - len..at])
+}
+
+priv fn Carried.head(c: Carried) -> Option<Head> {
+    let bytes = c.bytes.view_of()
+    .Some(std.json.decode_bytes<Head>(bytes[..std.bytes.find_byte(bytes, 0, bytes.len(), '\n')]) ?? { return .None })
+}
+
+/// The program that goes on in it.
+pub fn Carried.child(c: Carried) -> Option<i32> { if c.format == GOES_ON { .Some(c.head()?.child) } else { .None } }
+
+/// Where in the file of its upgrade the server in Rust has the engine of this one, and how long it is.
+pub fn Carried.stored(c: Carried) -> Option<(u64, u64)> {
+    let place = c.head()?.copy?
+    let len: u64 = 0
+    for one in place.parts { len = len.saturating_add(one) }
+    .Some((place.at, len))
+}
+
+/// Goes on with a terminal that another process gave. `engine` is what was in the file, if anything was.
+pub fn Terminal.take_up(n: u64, c: Carried, move fd: std.os.Fd, move engine: Option<std.bytes.Bytes>, kept: Kept) -> Terminal needs { Tty } fails { Refused } {
+    let (head, notes, screen, filling) = match try read_carried(c, move engine, kept) {
+        .Ok(all) => all,
+        .Err(why) => { std.os.close_quiet(move fd); fail why },
+    }
+    let child = Child.adopt(move fd, head.child) ?? { fail Refused { why: "its program has no number" } }
+    let t = Terminal.go_on(n, move screen, move child, move filling)
+    t.notes = move notes
+    t.reader = head.reader.clone()
+    t
+}
+
+priv fn read_carried(c: Carried, move engine: Option<std.bytes.Bytes>, kept: Kept) -> (Head, Vec<(str, std.json.Value)>, Screen, Option<Filling>) fails { Refused } {
+    if c.format != GOES_ON { fail Refused { why: "${c.format} is not $GOES_ON" } }
+    let bytes = c.bytes.view_of()
+    let end = std.bytes.find_byte(bytes, 0, bytes.len(), '\n')
+    if end == bytes.len() { fail Refused { why: "it has no head" } }
+    let head = match try std.json.decode_bytes<Head>(bytes[..end]) { .Ok(h) => h, .Err(why) => fail Refused { why: why.format() } }
+    if head.cols == 0 || head.rows == 0 { fail Refused { why: "it has no size" } }
+    let at = end + 1
+    let whole = part(bytes, mut at, head.whole)?
+    let picture = part(bytes, mut at, head.picture)?
+    let rest = owned(bytes[at..])
+    if head.copy is .Some(_) { whole = (move engine) ?? { fail Refused { why: "its engine is in no file" } } }
+    let (cell_w, cell_h): (u16, u16) = head.cell ?? (8, 16)
+    let size = Size.of(head.cols.to_u32(), head.rows.to_u32(), cell_w, cell_h)
+    let notes = notes_of(bytes[..end])
+    if whole.is_empty() {
+        let s = Screen.new(size, kept)
+        s.write(picture.view_of())
+        s.write(rest.view_of())
+        s.forget_said()
+        return (head, notes, s, .None)
+    }
+    let (s, filling) = Screen.from_whole(move whole, size, kept) ?? { fail Refused { why: "its engine can't be read" } }
+    // The engine has its title and what is not over yet. Only the program's words for itself are not in it.
+    let aside = Screen.new(Size { cols: 2, rows: 1 }, Kept { lines: 0 })
+    aside.write(rest.view_of())
+    s.forget_said()
+    s.statuses = std.mem.take(mut aside.statuses)
+    (head, notes, s, .Some(filling))
+}
+
+/// What this process would go on with, if it can.
+pub fn can_take_up(c: Carried, engine: Option<std.bytes.Bytes>) -> Screen fails { Refused } {
+    if c.format == LEFT { return read_left(c, Kept {})? }
+    let own = if engine is .Some(e) { Option.Some(owned(e.view_of())) } else { Option<std.bytes.Bytes>.None }
+    let (_, _, screen, rest) = read_carried(c, move own, Kept {})?
+    // To the last line, for what can't be read should be found now.
+    if rest is .Some(filling) { screen.fill(mut filling) }
+    screen
+}
+
+priv fn notes_of(head: [u8]) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    let .Ok(.Object { keys, values }) = try std.json.decode_value_bytes(head, std.json.MAX_DEPTH) else { return out }
+    for i in 0..keys.len() { if !is_own(keys[i]) { out.push((keys[i].clone(), values[i].clone())) } }
+    out
+}
+priv fn is_own(key: str) -> bool { for one in OWN { if one == key { return true } }; false }
+
+// ---- What a program left ----
+
+@derive(std.Json)
+priv struct CutSize { width: u32, height: u32, unit: str, cell: Option<(u16, u16)> = .None }
+@derive(std.Json)
+priv struct Cut { format: str, size: Option<CutSize> = .None, after: u64, leaves_out: bool = false, body: str = "" }
+@derive(std.Json)
+priv struct Left { usual: Cut, whole: Option<Cut> = .None }
+
+priv fn Screen.cut(mut s: Screen, lines: u64) -> Cut fails { Refused } {
+    let picture = s.picture(lines) ?? { fail Refused { why: "what it showed last is too large" } }
+    let size = CutSize { width: s.size.cols.to_u32(), height: s.size.rows.to_u32(), unit: "cells", cell: .Some((s.size.cell_w, s.size.cell_h)) }
+    Cut { format: VT, size: .Some(size), after: 0, leaves_out: picture.leaves_out, body: std.enc.base64_str(picture.bytes.view_of(), .Standard) }
+}
+
+/// What an ended program showed last, for the next process.
+pub fn Screen.carry_left(mut s: Screen) -> Carried fails { Refused } {
+    let left = Left { usual: s.cut(USUAL_HISTORY)? }
+    if left.usual.leaves_out { left.whole = .Some(s.cut(ALL_LINES)?) }
+    Carried { format: LEFT, bytes: owned(std.bytes.of_str(std.json.encode(left)).view_of()) }
+}
+
+pub fn read_left(c: Carried, kept: Kept) -> Screen fails { Refused } {
+    if c.format != LEFT { fail Refused { why: "${c.format} is not $LEFT" } }
+    let left = match try std.json.decode_bytes<Left>(c.bytes.view_of()) { .Ok(left) => left, .Err(why) => fail Refused { why: why.format() } }
+    let cut = left.whole ?? left.usual
+    let size = Size { cols: 80, rows: 24 }
+    if cut.size is .Some(is) {
+        let (cell_w, cell_h): (u16, u16) = is.cell ?? (8, 16)
+        size = Size.of(is.width, is.height, cell_w, cell_h)
+    }
+    let picture = std.enc.base64_decode_vec(cut.body, .Standard) ?? { fail Refused { why: "its picture can't be read" } }
+    let s = Screen.new(size, kept)
+    s.write(picture.view_of())
+    s.forget_said()
+    s
+}

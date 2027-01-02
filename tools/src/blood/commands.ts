@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
+import { judges } from "./judge-commands.ts";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { pageCheck, webBuild } from "./web-app.ts";
+import { pageCheck, webBuild, webPage } from "./web-app.ts";
 import { webTry } from "./web-try.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
@@ -11,30 +12,21 @@ import { voice } from "./voice.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { isCarried, put, take } from "./carried.ts";
+import { edges } from "./edge-commands.ts";
 import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
 import { check as checkArchive } from "./test-archive.ts";
-import { liveCheck } from "./live.ts";
-import { pointerCheck } from "./live-pointer.ts";
-import { besideCheck } from "./live-beside.ts";
-import { olderCheck } from "./live-older.ts";
-import { idleCheck } from "./live-idle.ts";
-import { luaCheck, luaServerCheck } from "./live-lua.ts";
-import { showsCheck } from "./live-shows.ts";
-import { talkCheck } from "./live-talk.ts";
+import { CLIENT_CHECKS, LIVE_CHECKS } from "./live-checks.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
-import { serverCheck } from "./live-server.ts";
-import { serverChatCheck } from "./live-server-chat.ts";
-import { serverFarCheck } from "./live-server-far.ts";
-import { serverTilesCheck } from "./live-server-tiles.ts";
 import { echoCheck, echoGate, parseSide } from "./echo.ts";
 import { oldPhux, readPin, TYPING_PIN } from "../dev/old-phux.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedServerCheck } from "./packed-server.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
-import { allCheck, upgradesCheck } from "./upgrades.ts";
+import { allCheck, backCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+import { store } from "./store.ts";
+import { wire } from "./wire.ts";
 
 export const commands: Record<string, Command> = {
   desk: {
@@ -59,10 +51,12 @@ export const commands: Record<string, Command> = {
   },
   "web-app": {
     summary: "Build the client for a browser (blood/web)",
-    usage: "build DIRECTORY | check | test . | try PHUX",
-    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
+    usage: "build DIRECTORY | page DIRECTORY | check | check-page | test . | try PHUX",
+    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `page` does the same for a phux.wasm that is there already. `check` checks the module, then the page; `check-page` only the page, without a compiler. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
     run(args) {
       if (args[0] === "build") return webBuild(required(args[1], "DIRECTORY"));
+      if (args[0] === "page") return webPage(resolve(required(args[1], "DIRECTORY")));
+      if (args[0] === "check-page") return pageCheck();
       if (args[0] === "try") return webTry(required(args[1], "PHUX"));
       const code = desk(args, "web");
       return code === 0 && args[0] === "check" ? pageCheck() : code;
@@ -81,6 +75,22 @@ export const commands: Record<string, Command> = {
       return args.length > 0 ? lintGiven(args) : lint();
     },
   },
+  "blood-wire": {
+    summary: "Write protocol 2 in Blood (blood/wire/made) from docs/spec/wire-schema-2.json",
+    usage: "[--check]",
+    help: "--check writes nothing, and fails when the files are not what the schema gives.",
+    run(args) {
+      const options = { check: { type: "boolean", default: false } } as const;
+      return wire(parseArgs({ args, options }).values.check);
+    },
+  },
+  "blood-store": {
+    summary: "Build and test the server's store in Blood (blood/store)",
+    usage:
+      "build store.main -o FILE | check | test . | prove | stop PHUX | report PHUX | other PHUX AS...",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. `stop` ends a server of the program PHUX at each write of its store, and fails when a later start lacks something that it said it did. `report` starts a server while the system still writes the crash report of the one before it, and wants a system whose reports take longer than four seconds. `other` opens its socket to another user, as whom AS runs a program (`sudo -n -u nobody`), and fails when that one is answered. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    run: (args) => store(args),
+  },
   "desk-patches": {
     summary: "Check that phux's patches (blood/desktop/patches) fit Blood",
     usage: "[COMMIT | --spare]",
@@ -97,17 +107,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const checks = [
-        showsCheck,
-        besideCheck,
-        talkCheck,
-        luaCheck,
-        olderCheck,
-        idleCheck,
-        pointerCheck,
-        liveCheck,
-      ];
-      for (const one of checks) {
+      for (const one of Object.values(LIVE_CHECKS)) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -121,13 +121,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const one of [
-        serverCheck,
-        serverFarCheck,
-        serverTilesCheck,
-        serverChatCheck,
-        luaServerCheck,
-      ]) {
+      for (const one of Object.values(CLIENT_CHECKS)) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -157,7 +151,7 @@ export const commands: Record<string, Command> = {
       ];
       const everything = branch === "main" && event === "workflow_dispatch";
       const beside = branch === "main" && event === "push";
-      return chooseLanes(branch, event, { everything, x86, released, beside, names });
+      return chooseLanes(branch, { everything, x86, released, beside, names });
     },
   },
   "blood-proof": {
@@ -222,19 +216,9 @@ export const commands: Record<string, Command> = {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
   },
-  "blood-carried": {
-    summary:
-      "Take the terminal client, the edge or the page of phux web out of a built phux, or put one in",
-    usage: "take|put client|edge|page PHUX FILE",
-    run([verb, what = "", phux, file]) {
-      if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      if (!isCarried(what)) throw new UsageError("client, edge or page");
-      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
-    },
-  },
   "blood-packed": {
     summary:
-      "Install a packed archive of the blood channel into a temporary HOME and attach with it",
+      "Install a packed archive of the next channel into a temporary HOME and attach with it",
     usage: "ARCHIVE",
     help: "ARCHIVE is what packaging/pack-release.sh makes for this machine, named by its commit.",
     async run(args) {
@@ -260,22 +244,23 @@ export const commands: Record<string, Command> = {
   },
   "blood-upgrades": {
     summary: "Upgrade a server from one phux to a later one, and that one nine times to itself",
-    usage: "2.0|all OLDER NEWER",
+    usage: "2.0|all|back OLDER NEWER",
     help:
-      "OLDER and NEWER are programs of the blood channel, as its archives have them.\n" +
+      "OLDER and NEWER are programs of the next channel, as its archives have them.\n" +
       "`all` upgrades a 2.0 server beside one of the last 1.x (.config/old-phux.json), which goes on with\n" +
-      "its own program.",
+      "its own program. `back`: NEWER fails to take over.",
     async run(args) {
       const [line, older, newer, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const which = required(line, "2.0 or all");
-      if (which !== "2.0" && which !== "all")
-        throw new UsageError(`${which} is neither 2.0 nor all`);
+      const checks = { "2.0": upgradesCheck, all: allCheck, back: backCheck };
+      const which = required(line, "2.0, all or back");
+      if (which !== "2.0" && which !== "all" && which !== "back")
+        throw new UsageError(`${which} is not 2.0, all or back`);
       const programs = [required(older, "OLDER"), required(newer, "NEWER")] as const;
       const say = (said: string) => {
         console.log(said);
       };
-      await (which === "all" ? allCheck(...programs, say) : upgradesCheck(...programs, say));
+      await checks[which](...programs, say);
       return 0;
     },
   },
@@ -348,4 +333,6 @@ export const commands: Record<string, Command> = {
       return check({ phux, blood }, positionals, Number(values.jobs));
     },
   },
+  ...judges,
+  ...edges,
 };

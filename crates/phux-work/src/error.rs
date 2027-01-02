@@ -10,6 +10,7 @@ pub enum Error {
     #[error("work store io: {0}")]
     Io(#[from] std::io::Error),
     /// SQLite refused a statement.
+    #[cfg(feature = "store")]
     #[error("work store: {0}")]
     Sqlite(#[from] rusqlite::Error),
     /// A stored JSON snapshot did not encode or decode.
@@ -43,6 +44,10 @@ pub enum Error {
     /// for anything.
     #[error("{0}; nothing was sent")]
     NotAsked(String),
+    /// The hub was asked, and gone before it answered. Only a wait ends with
+    /// this, which writes nothing: any other call ends with [`Self::Keeper`].
+    #[error("{0}")]
+    HubLost(String),
     /// The keeper's store failed; the text is the keeper's own error.
     #[error("{0}")]
     Store(String),
@@ -116,6 +121,7 @@ impl Error {
                 | Self::NoClaim { .. }
                 | Self::NotJoined { .. }
                 | Self::NotAsked(_)
+                | Self::HubLost(_)
         )
     }
 

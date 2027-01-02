@@ -53,7 +53,7 @@ pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         let x: view desk.base.Frame = f.frames[i]
         let .Some(says) = x.notice else { continue }
         if x.aside() is .Some(end) { at(mut v, "aside", i, end) { mut v => aside(f, x, says, end, mut v) } } 
-        else if x.has_card() { desk.base.card(f, .Frame { at: i }, i, f.look.line, message(f, x), mut v) { mut v => if x.help is .Some(_) { desk.base.card_row(f, "answers", mut v) { mut v => helps(f, x, mut v) } } } }
+        else if x.has_card() { desk.base.card(f, .Frame { at: i }, "frame ${i}", f.look.line, message(f, x), mut v) { mut v => if x.help is .Some(_) { desk.base.card_row(f, "answers", mut v) { mut v => helps(f, x, mut v) } } } }
         else { at(mut v, "message", i, x.body) { mut v => alone(f, x, says, mut v) } }
     }
     if s.carried is .Some(p) && f.tile(p) is .Some(t) { desk.base.lifts(f, t.at, mut v) }

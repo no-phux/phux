@@ -1,0 +1,113 @@
+namespace config
+
+priv const MAIN: str = "/nonexistent/config.toml"
+
+priv fn text_after(text: str, key: str, edit: Edit) -> str needs { std.sys.Fs, std.sys.Env } fails { Trouble } { edited(text, MAIN, key, edit)?.text }
+
+priv fn why_not(text: str, key: str, edit: Edit) -> str needs { std.sys.Fs, std.sys.Env } {
+    let _ = try { edited(text, MAIN, key, edit)? } catch { error => return error.text() }
+    ""
+}
+
+test "a value is changed in its place, and nothing else is" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let text = "# my config\n\n\n[defaults]\n# keep this\nterm   =   \"xterm-256color\"  # spaced\n\n\n[sidebar]\nwidth = 28  # narrow\n"
+        let out = edited(text, MAIN, "sidebar.width", .Set(.Int(32)))?
+        assert out.text == "# my config\n\n\n[defaults]\n# keep this\nterm   =   \"xterm-256color\"  # spaced\n\n\n[sidebar]\nwidth = 32  # narrow\n"
+        assert out.previous is .Some(.Int(28))
+        assert out.line == .Some("width = 32  # narrow")
+        assert text_after(text, "sidebar.position", .Unset)? == text
+        assert text_after("sidebar.width = 28 # d\n", "sidebar.width", .Set(.Int(30)))? == "sidebar.width = 30 # d\n"
+    }
+}
+
+test "a new table stands behind the others" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let out = edited("[sidebar]\nwidth = 28\n", MAIN, "theme.accent", .Set(.Str("#ff0000")))?
+        assert out.text == "[sidebar]\nwidth = 28\n\n[theme]\naccent = \"#ff0000\"\n"
+        assert out.previous is .None
+        assert out.line == .Some("accent = \"#ff0000\"")
+        assert text_after(out.text, "sidebar.position", .Set(.Str("right")))? == "[sidebar]\nwidth = 28\nposition = \"right\"\n\n[theme]\naccent = \"#ff0000\"\n"
+        assert text_after("", "sidebar.width", .Set(.Int(40)))? == "[sidebar]\nwidth = 40\n"
+    }
+}
+
+test "what does not fit is refused" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        assert why_not("", "sidebar.width", .Set(.Str("wide"))).starts_with("sidebar.width: bad value: ")
+        assert why_not("", "keybindings.prefix", .Set(.Str("not a chord"))).starts_with("keybindings.prefix: bad chord: ")
+        assert why_not("", "defaults.history-bytes", .Set(.Int(67108865))).contains("67108864")
+        assert why_not("", "sidebar.widht", .Set(.Int(1))).starts_with("sidebar.widht: unknown key: ")
+        assert why_not("", "width", .Set(.Int(1))).contains("lives inside a table")
+        assert why_not("", "sidebar..width", .Set(.Int(1))).contains("empty path segment")
+        assert why_not("[sidebar]\nwidth = 1\n", "sidebar.width.x", .Set(.Int(1))).contains("not a table")
+        assert why_not("[keybindings.prefix-table]\n", "keybindings.prefix-table", .Unset).contains("holds a table")
+        assert why_not("[sidebar\n", "sidebar.width", .Set(.Int(1))).starts_with("${MAIN}: 1:")
+        let date = toml.parse("v = 1979-05-27T07:32:00Z")?
+        assert why_not("", "defaults.term", .Set(.Array([date]))).contains("date-time")
+        assert why_not("[sidebar]\nwidht = 1\n", "chrome.compact-cols", .Set(.Int(70))).contains("widht")
+    }
+}
+
+test "words are parted as a shell does it" {
+    assert shell_words("curl -sf 'a b' \"c \\\" d\" e\\ f")? == ["curl", "-sf", "a b", "c \" d", "e f"]
+    assert shell_words("   ")?.is_empty()
+    assert shell_words("a#b \\#c # d 'e\nf")? == ["a#b", "#c", "f"]
+    assert shell_words("a '' b")? == ["a", "", "b"]
+    assert shell_words("x'y z'\"w\"")? == ["xy zw"]
+    assert shell_words("\"\\$$ \\` \\n\"")? == ["$$ ` \\n"]
+    let errors: Vec<str> = []
+    for text in ["\"open", "\"open\\", "'open", "x\\"] {
+        let _ = try { shell_words(text)? } catch {
+            error => {
+                errors.push(error.message.clone())
+                continue
+            },
+        }
+    }
+    assert errors == ["unterminated double quote", "unterminated double quote", "unterminated single quote", "trailing backslash"]
+}
+
+test "a value is shown as it is written" {
+    assert shown(.None) == "unset"
+    assert shown(.Some(.Str("a b"))) == "a b"
+    assert shown(.Some(.Array([.Str("a"), .Str("b c"), .Str("it's"), .Str(""), .Int(3)]))) == "a 'b c' 'it'\\''s' '' 3"
+    assert shown(.Some(.Bool(true))) == "true"
+    for (kind, text) in [("defaults.browser", "chrome 'a b'"), ("sidebar.width", "7"), ("sidebar.position", "right"), ("defaults.mouse", "false")] {
+        let .Set(value) = setting_row(kind)?.read(text)? else { continue }
+        assert shown(.Some(value)) == text
+    }
+}
+
+test "a file is written whole, or not at all" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.sys.Clock.Live } {
+        let dir = std.r#test.TempDir.with_prefix("config")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(std.r#test.TempDir.path(dir))?
+        let path = "${root}/nested/deeper/config.toml"
+        assert write_edit(path, "sidebar.width", .Set(.Int(32)))?.previous is .None
+        assert std.sys.Fs.read_text(path)? == "[sidebar]\nwidth = 32\n"
+        assert write_edit(path, "sidebar.width", .Set(.Int(40)))?.previous is .Some(.Int(32))
+        write_edits(path, [("sidebar.width", .Unset), ("sidebar.position", .Set(.Str("right")))])?
+        assert std.sys.Fs.read_text(path)? == "[sidebar]\nposition = \"right\"\n"
+        let refused = try { write_edits(path, [("sidebar.position", .Unset), ("sidebar.width", .Set(.Str("wide")))])?; "" } catch { error => error.text() }
+        assert refused.starts_with("sidebar.width: bad value")
+        assert std.sys.Fs.read_text(path)? == "[sidebar]\nposition = \"right\"\n"
+        // A link stays one, and its file is changed.
+        let link = "${root}/link.toml"
+        std.sys.Fs.symlink(path, link)?
+        let _ = write_edit(link, "sidebar.width", .Set(.Int(3)))?
+        assert std.sys.Fs.lstat(link)?.kind is .Symlink
+        assert std.sys.Fs.read_text(path)? == "[sidebar]\nposition = \"right\"\nwidth = 3\n"
+        let no_link = try { Document.open(link, .ProductionState, false)?.close(); "" } catch { error => error.message }
+        assert no_link == "${link} must not be a symlink"
+        // Somebody else has the file.
+        let held = Document.open(path, .SharedSettings)?
+        let busy = try { let _ = write_edit(path, "sidebar.width", .Set(.Int(4)))?; "" } catch { error => error.message }
+        assert busy.starts_with("could not write ${path}: config is busy or could not be locked; retry: ")
+        std.sys.Fs.write(path, std.bytes.of_str("# by hand\n")) ?? ()
+        let stale = try { held.save("[sidebar]\n")?; "" } catch { error => error.message }
+        assert stale == "config file changed on disk since it was read; retry"
+        assert std.sys.Fs.read_text(path)? == "# by hand\n"
+    }
+}

@@ -1,0 +1,156 @@
+### keybindings.* bad 1
+## config.toml
+keybindings.copy-mode-stay = "yes"
+keybindings.defaults = "yes"
+keybindings.global = "x"
+keybindings.mode-options = "x"
+keybindings.modes = "x"
+keybindings.prefix = 5
+keybindings.prefix-table = "x"
+keybindings.which-key = "yes"
+keybindings.which-key-delay-ms = -1
+### keybindings.* bad 2
+## config.toml
+keybindings.copy-mode-stay = 1
+keybindings.defaults = 1
+keybindings.global = 5
+keybindings.mode-options = 5
+keybindings.modes = 5
+keybindings.prefix = true
+keybindings.prefix-table = 5
+keybindings.which-key = 1
+keybindings.which-key-delay-ms = "7"
+### keybindings.* bad 3
+## config.toml
+keybindings.global = { nonsense = 1 }
+keybindings.mode-options = { nonsense = 1 }
+keybindings.modes = { nonsense = 1 }
+keybindings.prefix = ["a"]
+keybindings.prefix-table = { nonsense = 1 }
+keybindings.which-key-delay-ms = 1.0
+### keybindings.* bad 4
+## config.toml
+keybindings.which-key-delay-ms = 4294967296
+### mistyped keybindings
+## config.toml
+keybindings.copy-mode-stayx = 1
+### labs good
+## config.toml
+labs = { one = false }
+### labs bad 1
+## config.toml
+labs = "x"
+### labs bad 2
+## config.toml
+labs = 5
+### labs bad 3
+## config.toml
+labs = { nonsense = 1 }
+### lua good
+## config.toml
+lua = { init = "word é" }
+### lua bad 1
+## config.toml
+lua = "x"
+### lua bad 2
+## config.toml
+lua = 5
+### lua bad 3
+## config.toml
+lua = { nonsense = 1 }
+### lua.* good
+## config.toml
+lua.init = "word é"
+### lua.* bad 1
+## config.toml
+lua.init = 5
+### lua.* bad 2
+## config.toml
+lua.init = true
+### lua.* bad 3
+## config.toml
+lua.init = ["a"]
+### mistyped lua
+## config.toml
+lua.initx = 1
+### notifications good
+## config.toml
+notifications = { blocked = false, done = false }
+### notifications bad 1
+## config.toml
+notifications = "x"
+### notifications bad 2
+## config.toml
+notifications = 5
+### notifications bad 3
+## config.toml
+notifications = { nonsense = 1 }
+### notifications.* good
+## config.toml
+notifications.blocked = false
+notifications.done = false
+notifications.from-programs = "notes"
+notifications.mode = "off"
+notifications.sound = true
+notifications.suppress-focused = false
+notifications.terminal-protocol = "osc99"
+### notifications.* bad 1
+## config.toml
+notifications.blocked = "yes"
+notifications.done = "yes"
+notifications.from-programs = "wrong"
+notifications.mode = "wrong"
+notifications.sound = "yes"
+notifications.suppress-focused = "yes"
+notifications.terminal-protocol = "wrong"
+### notifications.* bad 2
+## config.toml
+notifications.blocked = 1
+notifications.done = 1
+notifications.from-programs = 3
+notifications.mode = 3
+notifications.sound = 1
+notifications.suppress-focused = 1
+notifications.terminal-protocol = 3
+### mistyped notifications
+## config.toml
+notifications.blockedx = 1
+### plugin-settings good
+## config.toml
+plugin-settings = { one = {  } }
+### plugin-settings bad 1
+## config.toml
+plugin-settings = "x"
+### plugin-settings bad 2
+## config.toml
+plugin-settings = 5
+### plugin-settings bad 3
+## config.toml
+plugin-settings = { nonsense = 1 }
+### plugins good
+## config.toml
+plugins = [{ manifest = "word é" }, { manifest = "word é" }]
+### plugins bad 1
+## config.toml
+plugins = "x"
+### plugins bad 2
+## config.toml
+plugins = [5]
+### plugins bad 3
+## config.toml
+plugins = { a = 1 }
+### plugins[].enabled good
+## config.toml
+plugins = [{ manifest = "word é", enabled = false }]
+### plugins[].enabled bad 1
+## config.toml
+plugins = [{ manifest = "word é", enabled = "yes" }]
+### plugins[].enabled bad 2
+## config.toml
+plugins = [{ manifest = "word é", enabled = 1 }]
+### plugins[].manifest good
+## config.toml
+plugins = [{ manifest = "word é" }]
+### plugins[].manifest bad 1
+## config.toml
+plugins = [{ manifest = 5 }]

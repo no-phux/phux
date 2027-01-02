@@ -1,0 +1,51 @@
+namespace phux.draw
+
+priv fn sample() -> phux.cast.Cast {
+    let header = phux.cast.Header { cols: 4, rows: 2 }
+    phux.cast.Cast { header, events: [
+        phux.cast.Event { at: 0, kind: .Output, data: "A" },
+        phux.cast.Event { at: 450, kind: .Output, data: "\r\n\u{1b}[31m█" },
+        phux.cast.Event { at: 1000, kind: .Exit, data: "0" },
+    ] }
+}
+
+test "a letter is drawn in a cell and in two, bold, and as a box when the font has it not" {
+    let f = face()
+    assert f.ink(0x41, 8, false)[6] == 0xfe00
+    assert f.ink(0x41, 8, true)[2] == 0x7e00
+    assert f.ink(0x41, 16, false)[6] == 0x0fe0
+    assert f.ink(0x2500, 8, true)[8] == 0xff00
+    assert f.ink(0x2714, 16, false)[7] != f.ink(0x2714, 8, false)[7]
+    assert f.ink(0x65e5, 16, false)[1] == 0x7ffe
+    assert f.ink(0x65e5, 8, false)[14] == 0x7e00
+}
+
+test "a GIF has the lines that changed, and how long each stays" {
+    let one = made(sample(), Wanted { is_gif: true })?
+    assert one.frames == 2 && !one.is_short
+    let r = image.gif_open(one.bytes, image.Caps.default())?
+    let first = image.gif_next(one.bytes, mut r)? ?? { assert false; return }
+    assert first.delay_ms == 500
+    let second = image.gif_next(one.bytes, mut r)? ?? { assert false; return }
+    assert second.delay_ms == 2600
+    assert image.gif_next(one.bytes, mut r)? is .None
+}
+
+test "an APNG says how many pictures it has, also when it is cut short" {
+    for most in [1000000u64, 1] {
+        let one = made(sample(), Wanted { is_gif: false, most })?
+        assert one.frames == (if most == 1 { 1u32 } else { 2 })
+        assert std.bytes.load_u32_be(one.bytes, COUNT_AT) == one.frames
+        assert one.is_short == (most == 1)
+        let first = image.decode(one.bytes, image.Caps.default())?
+        assert first.w == 32 && first.h == 32
+    }
+}
+
+test "what is between two markers goes faster" {
+    let c = sample()
+    c.events.insert(1, phux.cast.Event { at: 100, kind: .Mark, data: "" })?
+    c.events.insert(3, phux.cast.Event { at: 500, kind: .Mark, data: "" })?
+    c.hurry(2.0)
+    assert [e.at for e in c.events] == [0, 100, 275, 300, 800]
+}

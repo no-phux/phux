@@ -1,0 +1,205 @@
+/// The way in for programs that make blocks: a connection of which the first byte is `{` speaks lines of JSON, and no
+/// frames (docs/creators.md).
+namespace phuxd
+
+priv const BAD_LINES: u64 = 64
+/// So much may wait to be read by a program. It is let go if more would.
+priv const PROGRAM_BEHIND: u64 = 8 * 1024 * 1024
+/// And so many lines, but for those of `piles_up`.
+priv const MOST_UNREAD: u64 = 1024
+/// Events are heard at this pace, after a second's worth at once. Nobody else is held up by one that rings all the time.
+priv const EVENT_NS: u64 = 2_500_000
+priv const EVENTS_AHEAD_NS: u64 = 1_000_000_000
+
+/// What a connection has more when it is a program's.
+pub struct Door {
+    pub speaker: Speaker,
+    /// Its number in the host, once it asked to register.
+    pub maker: Option<u64> = .None,
+    /// It is not registered yet, so nothing else that it says is heard.
+    holds: bool = false,
+    /// Lines that were written for it since all of them were taken.
+    unread: u64 = 0,
+    bad: u64 = 0,
+    /// It is not heard before this.
+    paid_until: u64 = 0,
+    /// Where no line ends, as far as anybody looked.
+    looked: u64 = 0,
+}
+
+/// The creators in this process have the first numbers.
+priv const PROGRAMS: u64 = 1 << 32
+
+/// What the first byte says that this is.
+pub fn Conn.is_program(mut c: Conn) -> bool {
+    if !(c.words is .Phux) { return false }
+    if c.door is .None && c.client is .None && !c.rx.is_empty() { if c.rx.view_of()[0] == '{' { c.door = .Some(Door { speaker: Speaker.new() }) } }
+    c.door is .Some(_)
+}
+
+/// Whether it asked for that already, and nobody has to find out who it is.
+pub fn Conn.is_registered(c: Conn) -> bool { if c.door is .Some(d) { d.maker is .Some(_) } else { false } }
+
+/// The end of the first line that is there, if it ends.
+priv fn Conn.line_end(mut c: Conn) -> Option<u64> {
+    let .Some(d) = c.door else { return .None }
+    let from = d.looked
+    let end = std.bytes.find_byte(c.rx.view_of(), from, c.rx.len(), '\n')
+    c.looked(end)
+    if end < c.rx.len() { .Some(end) } else { .None }
+}
+
+/// Nothing of what it said and was not heard counts.
+pub fn Conn.forgets_rest(mut c: Conn) { c.rx.clear(); c.looked(0) }
+
+priv fn Conn.looked(mut c: Conn, at: u64) { if c.door is .Some(d) { let d = d.clone(); d.looked = at; c.door = .Some(d) } }
+
+pub fn Conn.rests_until(c: Conn) -> Option<u64> { if c.door is .Some(d) { .Some(d.paid_until) } else { .None } }
+
+priv fn Conn.holds(c: Conn) -> bool { if c.door is .Some(d) { d.holds } else { false } }
+
+/// Hears its lines, a few at a time and no faster than it may.
+pub fn Conn.hear_lines(mut c: Conn, mut host: Host, now_ns: u64) {
+    for _ in 0..AT_ONCE {
+        if c.stage is .Leaves { .. } || c.holds() || (c.rests_until() ?? 0) > now_ns { break }
+        let .Some(end) = c.line_end() else {
+            if c.rx.len() > LONGEST_LINE { c.turn(mut host, "other", "a line may be at most $LONGEST_LINE bytes") }
+            break
+        }
+        let line = c.rx.view_of()[..end].to_vec()
+        c.rx.consume(end + 1)
+        c.looked(0)
+        c.hear_line(mut host, line, now_ns)
+    }
+    c.take_lines(mut host, now_ns)
+    if c.ended && !c.holds() && (c.line_end() is .None) && !c.is_waited_for(host) { c.leaves(now_ns) }
+}
+
+/// Whether something that it said still waits for the store. Once it has left nothing of that would count.
+priv fn Conn.is_waited_for(c: Conn, host: Host) -> bool { if c.door is .Some(d) { if d.maker is .Some(maker) { return host.kept.waits.has_line_of(maker) } }; false }
+
+/// Whether a line of it is there to be heard now.
+pub fn Conn.has_line(c: Conn, now_ns: u64) -> bool {
+    let .Some(d) = c.door else { return false }
+    !c.has_to_wait && !(c.stage is .Leaves { .. }) && !d.holds && d.paid_until <= now_ns && c.has_unheard()
+}
+
+/// Whether there is a line that it has to wait with.
+pub fn Conn.has_unheard(c: Conn) -> bool {
+    let .Some(d) = c.door else { return false }
+    std.bytes.find_byte(c.rx.view_of(), d.looked, c.rx.len(), '\n') < c.rx.len()
+}
+
+/// The last that it hears before the host knows it, or what the host lets it go for.
+priv fn Conn.turn(mut c: Conn, mut host: Host, code: str, why: str) {
+    let .Some(d) = c.door else { return }
+    if d.maker is .Some(maker) { host.turns_away(maker, code, [why.clone()]); return }
+    c.tx.push_bytes(turned_away(code, [why.clone()]).view_of())
+    c.leaves(host.now)
+}
+
+priv fn Conn.hear_line(mut c: Conn, mut host: Host, line: [u8], now_ns: u64) {
+    let .Some(was) = c.door else { return }
+    let d = was.clone()
+    let said = d.speaker.hear(line)
+    match said {
+        .Registers { declaration, proof } => if d.maker is .None {
+            let id = PROGRAMS + c.id
+            match try host.comes(id, declaration, proof, c.peer) {
+                .Ok(_) => { d.maker = .Some(id); d.holds = true; c.stage = .In },
+                .Err(no) => { c.tx.push_bytes(turned_away(no.code, no.why).view_of()); c.leaves(now_ns) },
+            }
+        } else { c.tx.push_bytes(refused_line("it is registered already").view_of()) },
+        _ => {
+            let .Some(maker) = d.maker else { return c.turn(mut host, "declaration", "the first line must be creator_register") }
+            host.pays(maker, line.len())
+            match said {
+                .Said(what) => {
+                    if what is .Reported(_) { d.paid_until = std.num.max(d.paid_until, now_ns.saturating_sub(EVENTS_AHEAD_NS)) + EVENT_NS }
+                    host.heard(maker, what, line.len())
+                    d.paid_until = std.num.max(d.paid_until, host.rests(maker))
+                },
+                .Unknown(what) => { d.unread += 1; c.tx.push_bytes(unsupported(what).view_of()); host.owes(maker, line.len()) },
+                .Bad(why) => {
+                    d.bad += 1
+                    d.unread += 1
+                    c.tx.push_bytes(refused_line("a line: $why").view_of())
+                    host.owes(maker, line.len())
+                    if d.bad >= BAD_LINES { host.turns_away(maker, "other", ["$BAD_LINES lines were none that can be read"]) }
+                },
+                .Registers { .. } => {},
+            }
+        },
+    }
+    c.door = .Some(d)
+}
+
+/// What people did while it was away comes all at once, one line for each block. That is no sign that it does not read.
+priv fn piles_up(what: wire.ToCreator) -> bool { what is .ClosedHere(_) || what is .Released(_) || what is .Start(_) }
+
+/// Takes what the host has for the program.
+pub fn Conn.take_lines(mut c: Conn, mut host: Host, now_ns: u64) {
+    let .Some(was) = c.door else { return }
+    let .Some(maker) = was.maker else { return }
+    let d = was.clone()
+    if c.waits() == 0 { d.unread = 0 }
+    for what in host.take_told(maker) {
+        if what is .Ready(_) { d.holds = false }
+        if !piles_up(what) { d.unread += 1 }
+        c.tx.push_bytes(d.speaker.line(what, host.beyond(what)).view_of())
+    }
+    if host.take_turned(maker) is .Some(last) { c.tx.push_bytes(turned_away(last.0, last.1).view_of()) }
+    let unread = d.unread
+    c.door = .Some(d)
+    if !host.is_program(maker) { c.leaves(now_ns) } else if c.waits() > PROGRAM_BEHIND || unread > MOST_UNREAD {
+        host.program_went(maker, "it does not read what it is sent")
+        c.gone = true
+    }
+}
+
+/// It can't be heard any more.
+pub fn Conn.leaves_host(mut c: Conn, mut host: Host) {
+    if c.client is .Some(id) {
+        if c.has_ended() && !c.gone && c.words is .Phux { host.take_rest(id, mut c.tx) }
+        host.leave(id)
+    }
+    c.client = .None
+    let .Some(was) = c.door else { return }
+    let .Some(maker) = was.maker else { return }
+    host.program_went(maker, "its connection ended")
+    let d = was.clone()
+    d.maker = .None
+    c.door = .Some(d)
+}
+
+// ---- What the host has for it ----
+
+pub fn Host.is_program(h: Host, maker: u64) -> bool { h.makers.any { m => m.id == maker && !m.p.has_gone } }
+
+pub fn Host.take_told(mut h: Host, maker: u64) -> Vec<wire.ToCreator> {
+    let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return [] }
+    h.mail_for(i)
+}
+
+pub fn Host.take_turned(mut h: Host, maker: u64) -> Option<(str, Vec<str>)> {
+    let i = h.makers.find_index({ m => m.id == maker })?
+    std.mem.take(mut h.makers[i].p.turned)
+}
+
+pub fn Host.rests(h: Host, maker: u64) -> u64 { if (h.makers.find { m => m.id == maker }) is .Some(m) { m.p.rests } else { 0 } }
+
+/// A line was heard that says nothing.
+pub fn Host.owes(mut h: Host, maker: u64, cost: u64) { if (h.makers.find_index { m => m.id == maker && !m.p.has_gone }) is .Some(i) { h.gives_back(i, cost) } }
+
+pub fn Host.beyond(h: Host, what: wire.ToCreator) -> Beyond {
+    let number: Option<u32> = match what { .MethodRead(m) => .Some(m.request_id), .MethodCall(m) => .Some(m.request_id), _ => .None }
+    Beyond { host: h.m.host, alias: h.alias_for(what), named: if number is .Some(n) { h.named_in(n) } else { .None }, socket: h.socket.clone(), keys: h.keys_for(what) }
+}
+
+/// Where that finds the ssh keys of whoever lends theirs, if its creator says that it uses them.
+priv fn Host.keys_for(h: Host, what: wire.ToCreator) -> Option<str> {
+    let .Start(m) = what else { return .None }
+    let row = h.m.blocks.get_cloned(m.block)?
+    let maker = h.makers.find({ one => one.name == row.made_by.creator && one.generation == Option.Some(m.generation) })?
+    if maker.declaration.flavors.any({ f => f.name == m.flavor && f.uses_ssh_keys }) { h.lends.at.clone() } else { .None }
+}

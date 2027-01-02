@@ -1,0 +1,151 @@
+/// A report is a folder: what people and agents read, the same as data, and the end of each log. `latest` leads to the
+/// newest, so that nobody copies a long path.
+namespace phux.report
+
+pub const LATEST: str = "latest"
+priv const LINES: u64 = 400
+
+/// What a terminal client sees, as it says so on standard input. What is not known is left out.
+@derive(std.Json)
+pub struct View {
+    pub session: Option<str> = .None,
+    pub pane: Option<str> = .None,
+    pub window: Option<u64> = .None,
+    pub viewport: Option<(u16, u16)> = .None,
+    pub alt_screen: Option<bool> = .None,
+    pub mouse_tracking: Option<bool> = .None,
+    pub screen: Option<str> = .None,
+}
+
+pub struct Draft { pub note: Option<str>, pub seen: View }
+
+pub struct Written { pub id: str, pub dir: str }
+
+@derive(std.Json)
+priv struct Meta {
+    schema_version: u32 = 1,
+    id: str,
+    captured_at: str,
+    version: str,
+    profile: str,
+    pid: u32,
+    os: str,
+    arch: str,
+    @std.Json(omit_empty)
+    session: Option<str>,
+    @std.Json(omit_empty)
+    pane: Option<str>,
+    @std.Json(omit_empty)
+    window: Option<u64>,
+    @std.Json(omit_empty)
+    viewport: Option<Cells>,
+    @std.Json(omit_empty)
+    alt_screen: Option<bool>,
+    @std.Json(omit_empty)
+    mouse_tracking: Option<bool>,
+    @std.Json(omit_empty)
+    note: Option<str>,
+    server_log: str,
+    client_log: str,
+}
+
+@derive(std.Json, Copy)
+priv struct Cells { cols: u16, rows: u16 }
+
+pub fn write_in(root: str, state: str, draft: Draft) -> Written needs { phux.Io } fails { std.sys.IoError } {
+    let now = std.sys.Clock.wall().ns
+    let (secs, rest) = (now / 1000000000, (now % 1000000000).to_u64())
+    let id = "r-${secs}-"
+    std.text.push_hex_u64(mut id, rest / 1000 % 65536, 4)
+    let dir = "${root}/${id}"
+    std.sys.Fs.make_dir_all(dir)?
+    let pid = std.sys.FsSys.getpid().to_u32()
+    let (server_log, client_log) = ("${state}/server.log", "${state}/client-${pid}.log")
+    let s = draft.seen
+    let session: Option<str> = match s.session { .Some(name) if !name.trim().is_empty() => .Some(name.clone()), _ => .None }
+    let millis = "${1000 + rest / 1000000}"
+    let meta = Meta {
+        id: id.clone(), captured_at: "${secs}.${millis[1..]}Z", version: phux.VERSION, profile: place.profile(), pid, os: system(), arch: machine(),
+        session, pane: s.pane.clone(), window: s.window, viewport: if s.viewport is .Some((cols, rows)) { .Some(Cells { cols, rows }) } else { .None },
+        alt_screen: s.alt_screen, mouse_tracking: s.mouse_tracking, note: draft.note.clone(), server_log, client_log,
+    }
+    private("${dir}/meta.json", std.json.encode_pretty(meta))?
+    private("${dir}/report.md", page(meta, s.screen, root))?
+    // A report is made to be handed on, and a crash quotes what was on a screen.
+    for (log, name) in [(meta.server_log.clone(), "server.log.tail"), (meta.client_log.clone(), "client.log.tail"), ("${state}/client-crash.log", "client-crash.log.tail")] {
+        if end_of(log) is .Some(tail) { private("${dir}/${name}", phux.quotes.without(tail))? }
+    }
+    if s.screen is .Some(screen) { private("${dir}/screen.txt", screen)? }
+    let pointer = "${root}/${LATEST}"
+    std.sys.Fs.remove(pointer) ?? {}
+    std.sys.Fs.symlink(id, pointer)?
+    Written { id, dir }
+}
+
+/// Only its owner may read it.
+priv fn private(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = std.sys.AtomicFile.create(path, 0o600)?
+    let done = try f.write_all(std.bytes.of_str(text))
+    if done is .Err(e) { std.sys.AtomicFile.abort(move f); fail e }
+    std.sys.AtomicFile.commit(move f)?
+}
+
+/// The names that every report has had.
+priv fn system() -> str { match std.os.target() { .MacOs => "macos", .Linux => "linux", _ => "unknown" } }
+priv fn machine() -> str needs { std.os.UnameSys } {
+    let name = std.os.UtsName { bytes: [0; 1536] }
+    let asked = std.os.UnameSys.uname(mut name)
+    if asked != 0 { return "unknown" }
+    match std.os.uts_arch(name) { .Some(.Aarch64) => "aarch64", .Some(.X86_64) => "x86_64", .None => "unknown" }
+}
+
+priv fn page(m: Meta, screen: Option<str>, root: str) -> str {
+    let out = "# phux bug report `${m.id}`\n\nHand this path to an agent:\n\n    ${root}/${m.id}\n\nOr from a shell:\n\n    phux report show ${m.id}\n\n"
+    let facts: Vec<(str, Option<str>)> = [
+        ("captured", .Some(m.captured_at.clone())), ("version", .Some(m.version.clone())), ("profile", .Some(m.profile.clone())),
+        ("pid", .Some("${m.pid}")), ("os", .Some("${m.os}/${m.arch}")), ("session", m.session.clone()), ("pane", m.pane.clone()),
+        ("window", if m.window is .Some(n) { .Some("${n}") } else { .None }),
+        ("viewport", if m.viewport is .Some(v) { .Some("${v.cols}x${v.rows}") } else { .None }),
+        ("alt_screen", if m.alt_screen is .Some(b) { .Some("${b}") } else { .None }),
+        ("mouse_tracking", if m.mouse_tracking is .Some(b) { .Some("${b}") } else { .None }),
+    ]
+    for (name, value) in facts { if value is .Some(v) { out.push("- ${name}: ${v}\n") } }
+    if m.note is .Some(note) { out.push("\n## Note\n\n${note}\n") }
+    out.push("\n## Files in this bundle\n\n- `report.md` — this file\n- `meta.json` — the same fields as structured data\n")
+    if screen is .Some(_) { out.push("- `screen.txt` — focused pane dump at capture time\n") }
+    out.push("- `server.log.tail` / `client.log.tail` / `client-crash.log.tail` — last lines, when present; what a crash quotes is left out\n")
+    out.push("- server log path: ${m.server_log}\n- client log path: ${m.client_log}\n")
+    if screen is .Some(s) { out.push("\n## Screen\n\n```\n${s}${if s.ends_with("\n") { "" } else { "\n" }}```\n") }
+    out
+}
+
+priv fn end_of(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? { return .None }
+    if text.is_empty() { return .None }
+    let all = phux.quotes.lines(text)
+    let out = ""
+    for i in (if all.len() > LINES { all.len() - LINES } else { 0 })..all.len() { out.push(all[i]); out.push("\n") }
+    .Some(out)
+}
+
+/// The newest first.
+pub fn written(root: str) -> Vec<Written> needs { std.sys.Fs } {
+    let names: Vec<str> = [e.name.clone() for e in std.sys.Fs.list(root) ?? [] if e.kind is .Dir && e.name != LATEST]
+    names.sort_by({ a, b => b.cmp(a) })
+    [Written { id: n.clone(), dir: "${root}/${n}" } for n in names]
+}
+
+pub fn called(root: str, id: str) -> Option<Written> needs { std.sys.Fs } {
+    let dir = if id.starts_with("/") { id.clone() } else { "${root}/${id}" }
+    if is_folder(dir) { .Some(Written { id: id.clone(), dir }) } else { .None }
+}
+
+/// The one that `latest` leads to.
+pub fn latest(root: str) -> Option<Written> needs { std.sys.Fs } {
+    let pointer = "${root}/${LATEST}"
+    let to = std.sys.Fs.read_link(pointer) ?? std.sys.Fs.read_text(pointer) ?? { return .None }
+    let dir = if to.starts_with("/") { to } else { "${root}/${to}" }
+    if is_folder(dir) { .Some(Written { id: place.leaf(dir), dir }) } else { .None }
+}
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }

@@ -1,0 +1,150 @@
+/// The tools beside those of the Rust program, whose catalog is checked in until the switch. What they take and say
+/// of themselves is the same. What they answer may differ only as written here.
+namespace phux.reference
+
+/// Of mail and claims.
+priv const WHO: str = "the command prints it, and the schema in Rust doesn't say so"
+
+/// What an answer has no longer (`-`) or only now (`+`), and why. Rust's schemas are mostly of what a 1.x server
+/// answers. Those here say what phux 2.0 has answered all along: crates/phux/tests/server/answers.rs holds both to it.
+priv const ANSWERS: [(str, str, str); 18] = [
+    ("phux_ls", "-hosts -hosts_complete -resources -terminals -unreachable -sessions.exec -sessions.keep_empty -sessions.panes -sessions.project -sessions.touched", "version 4, of a 1.x server"),
+    ("phux_ls", "+blocks +computers +sessions.needs_you +sessions.unseen", "version 5, of a 2.0 server"),
+    ("phux_new", "+block +replayed +satellite +started_server", "what was made, as `phux ls` has it"),
+    ("phux_spawn", "+block +session +started_server", "what was made, as `phux ls` has it"),
+    ("phux_resource_wait", "-cursor -evidence_lost -exit.exited_at_ms -exit.reason -retained +block", "2.0 says how it ended, and nothing of a journal"),
+    ("phux_ask", "-surface +answer", "a 2.0 server keeps the answer, and no surface"),
+    ("phux_insert_pane", "-direction -ratio -session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
+    ("phux_insert_pane", "+new_block +target_block", "the key of a block lasts, its number does not"),
+    ("phux_move_pane", "-cross_session -direction -ratio -session_id -source_session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
+    ("phux_move_pane", "+source_block +target_block", "the key of a block lasts, its number does not"),
+    ("phux_swap_pane", "-session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
+    ("phux_swap_pane", "+first_block +second_block", "the key of a block lasts, its number does not"),
+    ("phux_mail_read", "+identity_note +schema_version", WHO),
+    ("phux_mail_ack", "+identity_note +schema_version", WHO),
+    ("phux_claim_take", "+identity_note +schema_version", WHO),
+    ("phux_claim_renew", "+identity_note +schema_version", WHO),
+    ("phux_claim_release", "+identity_note +schema_version", WHO),
+    ("phux_claim_list", "+schema_version", WHO),
+]
+
+/// Any answer may have these, which tell what it is about: `with_place` in mcp/added.blood.
+priv const ANYWHERE: [str; 2] = ["+computer", "+resource_id"]
+
+/// The ways that a value may be, but for the receipt of a call in the background.
+priv fn ways(v: std.json.Value, defs: std.json.Value) -> Vec<std.json.Value> {
+    if phux.values.text(v, "$$ref") is .Some(name) { return ways(phux.values.at(defs, place.leaf(name)), defs) }
+    let out = [v.clone()]
+    for key in ["anyOf", "oneOf", "allOf"] {
+        for one in phux.values.items_of(phux.values.at(v, key)) {
+            if !phux.values.items_of(phux.values.at(one, "required")).contains(phux.values.word("operation_id")) { out.append_move(ways(one, defs)) }
+        }
+    }
+    out
+}
+
+priv fn fields(all: Vec<std.json.Value>) -> Vec<str> {
+    let out: Vec<str> = []
+    for v in all { for key in phux.values.keys_of(phux.values.at(v, "properties")) { if !out.contains(key) { out.push(key.clone()) } } }
+    out
+}
+
+priv fn below(all: Vec<std.json.Value>, key: str, defs: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for v in all { if phux.values.has(phux.values.at(v, "properties"), key) { out.append_move(ways(phux.values.at(phux.values.at(v, "properties"), key), defs)) } }
+    for i in 0..out.len() { if phux.values.has(out[i], "items") { out.append_move(ways(phux.values.at(out[i], "items"), defs)) } }
+    out
+}
+
+priv struct Said { all: Vec<std.json.Value>, defs: std.json.Value }
+
+priv fn said(tool: std.json.Value) -> Said {
+    let schema = phux.values.at(tool, "outputSchema")
+    let defs = phux.values.at(schema, "$$defs")
+    Said { all: ways(schema, defs), defs }
+}
+
+/// The only values that it may have, if that is said.
+priv fn closed(all: Vec<std.json.Value>) -> Vec<str> {
+    let out: Vec<str> = []
+    for v in all {
+        for one in phux.values.items_of(phux.values.at(v, "enum")) { if !(one is .Null) { out.push(one.encode()) } }
+        if phux.values.has(v, "const") && !(phux.values.at(v, "const") is .Null) { out.push(phux.values.at(v, "const").encode()) }
+    }
+    out.sort()
+    out.dedup()
+    out
+}
+
+/// Fields that only one of them names, and closed lists of words that are not the same. Nothing is said of what is within one that the other lacks.
+priv fn apart(was: Said, now: Said, path: str, mut out: Vec<str>) {
+    let (old, new) = (fields(was.all), fields(now.all))
+    for f in old {
+        if !new.contains(f) { out.push("-${path}${f}"); continue }
+        let (before, after) = (below(was.all, f, was.defs), below(now.all, f, now.defs))
+        let (few, many) = (closed(before), closed(after))
+        // A strict reader fails on a word that it does not know, and one without a list knows none.
+        if !few.is_empty() && few != many { out.push("=${path}${f}:${std.text.join(many, ",")}") }
+        apart(Said { all: before, defs: was.defs.clone() }, Said { all: after, defs: now.defs.clone() }, "${path}${f}.", mut out)
+    }
+    for f in new { if !old.contains(f) { out.push("+${path}${f}") } }
+}
+
+priv fn parsed(text: str) -> Vec<std.json.Value> { [phux.values.of(l) for l in text.lines()] }
+
+priv fn name_of(tool: std.json.Value) -> str { phux.values.text(tool, "name") ?? "" }
+
+test "the tools differ from the checked-in ones only as written down" {
+    let was = provide { std.sys.Host } { parsed(phux.tool.repo_text("crates/phux-mcp/tests/golden/catalog.json")) }
+    let now = parsed(catalog())
+    let wrong: Vec<str> = []
+    let (old, new) = ([name_of(t) for t in was], [name_of(t) for t in now])
+    std.test.assert_eq("the tools and their order:\n${std.text.join(old, " ")}\n${std.text.join(new, " ")}", old == new, true)
+    for t in now {
+        let name = name_of(t)
+        let Some(before) = was.find({ o => name_of(o) == name }) else { continue }
+        if !phux.values.same(phux.values.without(t, "outputSchema"), phux.values.without(before, "outputSchema")) { wrong.push("${name}: what it takes or says of itself") }
+        // Rust says of most tools nothing about what they answer.
+        if !phux.values.has(before, "outputSchema") { continue }
+        let found: Vec<str> = []
+        apart(said(before), said(t), "", mut found)
+        found.retain({ f => !ANYWHERE.any({ a => a == f }) })
+        let meant: Vec<str> = []
+        for (tool, which, _) in ANSWERS { if tool == name { meant.append_move(which.split(" ")) } }
+        for f in found { if !meant.contains(f) { wrong.push("${name}: ${f} is not written down") } }
+        for f in meant { if !found.contains(f) { wrong.push("${name}: ${f} no longer holds") } }
+    }
+    expect_none(wrong)
+}
+
+/// Every word that a value may be, wherever in it.
+priv fn words_of(v: std.json.Value, mut out: Vec<str>) {
+    if phux.values.text(v, "const") is .Some(word) { if !out.contains(word) { out.push(word) } }
+    for w in phux.values.items_of(phux.values.at(v, "enum")) { if w is .Str { value } { if !out.contains(value) { out.push(value.clone()) } } }
+    match v {
+        .Object { values, .. } => for i in 0..values.len() { words_of(values[i], mut out) },
+        .List { items } => for i in 0..items.len() { words_of(items[i], mut out) },
+        _ => {},
+    }
+}
+
+/// What only this phux reads in one.
+priv const ONLY_HERE: [str; 10] = ["+command", "+command_default", "+keeps", "+keeps-append", "+workspaces", "+workspaces-append", "+talks.can", "+talks.can-append", "+talks-append.can", "+talks-append.can-append"]
+
+/// Its definitions have names of their own here, and say nothing of Rust.
+test "an editor is told the same of a plugin's manifest" {
+    let (was, now) = (phux.values.of(provide { std.sys.Host } { phux.tool.repo_text("docs/spec/plugin.schema.json") }), phux.values.of(plugin.json_schema()))
+    let (old, new) = (phux.values.at(was, "definitions"), phux.values.at(now, "definitions"))
+    let wrong: Vec<str> = []
+    apart(Said { all: ways(was, old), defs: old }, Said { all: ways(now, new), defs: new }, "", mut wrong)
+    let found = wrong.clone()
+    wrong.retain({ f => !ONLY_HERE.any({ o => o == f }) })
+    for o in ONLY_HERE { if !found.contains(o) { wrong.push("${o} no longer holds") } }
+    let (had, has): (Vec<str>, Vec<str>) = ([], [])
+    words_of(was, mut had)
+    words_of(now, mut has)
+    had.sort()
+    has.sort()
+    if had != has { wrong.push("${std.text.join(had, " ")}\n${std.text.join(has, " ")}") }
+    expect_none(wrong)
+}

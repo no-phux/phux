@@ -1,0 +1,123 @@
+/// Changes to the user's file. Everything else in it stays as it stands: comments, order, blank lines.
+namespace config
+
+/// What a change did.
+pub struct Edited {
+    /// All of the file.
+    pub text: str,
+    /// What the file itself said before, whatever the others say.
+    pub previous: Option<toml.Value>,
+    /// For a new value, its line as it stands now.
+    pub line: Option<str>,
+}
+
+/// `text` with `edit` at `key`, when the result loads and the check finds nothing wrong there.
+pub fn edited(text: str, path: str, key: str, edit: Edit, themes: Vec<PluginTheme> = []) -> Edited needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    let out = changed(text, path, key, edit)?
+    validate(out.text, path, [key.clone()], themes)?
+    out
+}
+
+/// The same for several keys at once. Only the last text has to be right.
+pub fn edited_all(text: str, path: str, edits: Vec<(str, Edit)>, themes: Vec<PluginTheme> = []) -> str needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    let out = text.clone()
+    for (key, edit) in edits { out = changed(out, path, key, edit)?.text }
+    validate(out, path, [key.clone() for (key, _) in edits], themes)?
+    out
+}
+
+/// A value as TOML, tables and lists within one line.
+pub fn toml_text(value: toml.Value) -> str {
+    match value {
+        .Str(text) => quoted_text(text),
+        .Int(n) => "$n",
+        .Float(n) => float_text(n),
+        .Bool(on) => if on { "true" } else { "false" },
+        .DateTime { raw, .. } => raw.clone(),
+        .Array(items) => "[${std.text.join([toml_text(i) for i in items], ", ")}]",
+        .Table(entries) => if entries.is_empty() { "{}" } else { "{ ${std.text.join(["${toml_key(e.key)} = ${toml_text(e.value)}" for e in entries], ", ")} }" },
+    }
+}
+
+/// Without escapes where that is possible.
+priv fn quoted_text(text: str) -> str {
+    let needs_escapes = text.contains("\"") || text.contains("\\")
+    for i in 0..text.len() { let b = text.byte(i); if b == '\'' || b < 0x20 || b == 0x7f { needs_escapes = false } }
+    if needs_escapes { "'${text}'" } else { toml.format_toml_string(text) }
+}
+
+/// A key as TOML: bare when it can be.
+pub fn toml_key(key: str) -> str {
+    if !key.is_empty() && is_plain(key, "-_") { return key.clone() }
+    toml.format_toml_string(key)
+}
+
+priv fn changed(text: str, path: str, key: str, edit: Edit) -> Edited fails { Trouble } {
+    if !key.contains(".") { fail refused("${key}: a setting lives inside a table; use `<table>.<key>` (there are no top-level settings)") }
+    let parts: Vec<str> = [p.clone() for p in key.split(".")]
+    if parts.any({ p => p.is_empty() }) { fail refused("${key}: empty path segment") }
+    let before = parse(text, path)?
+    need_table(before, parts, key, if edit is .Unset { "unset" } else { "set" })?
+    let previous = held_at(before, parts)
+    if previous is .Some(.Table(_)) && line_of(text, parts) is .None { fail refused("${key}: holds a table, not a value; edit the file directly") }
+    let way = std.text.join([toml_key(p) for p in parts], ".")
+    match edit {
+        .Unset => {
+            if previous is .None { return Edited { text: text.clone(), previous: .None, line: .None } }
+            let out = toml.edit(text, [.Del { path: way, if_exists: true }]) catch { error => fail refused("${key}: ${edit_reason(error)}") }
+            Edited { text: out, previous, line: .None }
+        },
+        .Set(value) => {
+            if holds_date(value) { fail refused("${key}: no setting takes a date-time value") }
+            let out = toml.set_value(text, way, toml_text(value)) catch { error => fail refused("${key}: ${edit_reason(error)}") }
+            Edited { line: .Some(line_of(out, parts) ?? "${toml_key(parts[parts.len() - 1])} = ${toml_text(value)}"), text: out, previous }
+        },
+    }
+}
+
+/// Every part of the way to the key has to be a table, or nothing yet.
+priv fn need_table(value: toml.Value, parts: Vec<str>, key: str, verb: str) fails { Trouble } {
+    for i in 1..parts.len() {
+        let held = held_at(value, [p.clone() for p in parts[..i]]) ?? { return }
+        if !(held is .Table(_)) { fail refused("${key}: `${parts[i - 1]}` is not a table, so nothing can be ${verb} beneath it") }
+    }
+}
+
+/// The line of the key as it stands, from its last name on. A table of its own has none, nor has what is in a `{ }`.
+priv fn line_of(text: str, parts: Vec<str>) -> Option<str> {
+    let doc = toml.parse_cst_bytes_with(text, .V1_1) catch { toml.Error { .. } => return .None }
+    for section in doc.sections {
+        for item in section.items {
+            let .Entry { entry } = item else { continue }
+            let names: Vec<str> = [a.key.clone() for a in section.addr]
+            for k in entry.keys { names.push(k.name.clone()) }
+            if names == parts { return .Some(text[entry.keys[entry.keys.len() - 1].span.start..entry.line_span.end].trim().clone()) }
+        }
+    }
+    .None
+}
+
+priv fn holds_date(value: toml.Value) -> bool {
+    match value {
+        .DateTime { .. } => true,
+        .Array(items) => items.any({ i => holds_date(i) }),
+        .Table(entries) => entries.any({ e => holds_date(e.value) }),
+        _ => false,
+    }
+}
+
+pub fn edit_reason(error: toml.EditError) -> str {
+    match error {
+        .Parse { error: why } => why.msg.clone(),
+        .NotFound { .. } => "is not there",
+        .Conflict { msg, .. } => msg.clone(),
+    }
+}
+
+/// The new text has to load, and nothing may be wrong at `keys`. What is wrong elsewhere was so before.
+priv fn validate(text: str, path: str, keys: Vec<str>, themes: Vec<PluginTheme>) needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    for f in check(text, path, themes)?.findings {
+        if f.fault != .NoEffect && keys.contains(f.path) { fail refused("${f.path}: ${f.fault.label()}: ${f.message}") }
+    }
+    let _ = load_text(text, path, Limits {})?
+}

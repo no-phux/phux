@@ -31,9 +31,9 @@ priv fn set_option(mut term: engine.Term, option: i32, value: Option<Addr>) -> i
             term.pwd.clear()
             if optional<CStrView>(value) is .Some(s) { append_view(mut term.pwd, s) }
         },
-        12 => { term.fg = optional<engine.Rgb>(value); term.vt.palette.base_fg = engine.to_rgb(term.fg ?? engine.from_rgb(vt.DEFAULT_FG_DARK)) },
-        13 => { term.bg = optional<engine.Rgb>(value); term.vt.palette.base_bg = engine.to_rgb(term.bg ?? engine.from_rgb(vt.DEFAULT_BG_DARK)) },
-        14 => { term.cursor = optional<engine.Rgb>(value); term.vt.palette.base_cursor = engine.to_rgb(term.cursor ?? engine.from_rgb(vt.DEFAULT_CURSOR_DARK)) },
+        12 => { term.fg = optional<engine.Rgb>(value); term.vt.palette.base_fg = engine.to_rgb(term.fg ?? engine.from_rgb(vt.Palette.default_dark().base_fg)) },
+        13 => { term.bg = optional<engine.Rgb>(value); term.vt.palette.base_bg = engine.to_rgb(term.bg ?? engine.from_rgb(vt.Palette.default_dark().base_bg)) },
+        14 => { term.cursor = optional<engine.Rgb>(value); term.vt.palette.base_cursor = engine.to_rgb(term.cursor ?? engine.from_rgb(vt.Palette.default_dark().base_cursor)) },
         15 => {
             let palette = engine.default_palette()
             if value is .Some(v) { for i in 0..256 { palette[i] = load<engine.Rgb>(v.at(i * 3)) } }

@@ -1,0 +1,307 @@
+/// What programs say, which is checked before it counts: each speaks only for itself and for the runs that it has.
+namespace phuxd
+
+priv const LONGEST_TEXT: u64 = 256
+priv const LONGEST_PATH: u64 = 4096
+priv const LONGEST_ASK: u64 = 65536
+
+pub fn Host.hear_program(mut h: Host, i: u64, what: wire.FromCreator, cost: u64) {
+    let maker = h.makers[i].id
+    h.makers[i].p.refused = .None
+    if h.makers[i].generation is .None { h.refuses(i, what, "it spoke before it registered") } else {
+        let before = h.kept.numbered()
+        if (try h.hears_said(i, what)) is .Err(no) { if !no.crossed { h.refuses(i, what, no.why) } }
+        let wrote = h.kept.numbered() - before
+        if (h.makers.find_index { m => m.id == maker }) is .Some(at) { h.makers[at].p.wrote(wrote, h.now) }
+    }
+    if (h.makers.find_index { m => m.id == maker }) is .Some(at) { h.gives_back(at, cost) }
+}
+
+/// A second's worth of changes may come at once, and then so many a second.
+priv const WRITE_NS: u64 = 4_000_000
+priv const BURST_NS: u64 = 4_000_000_000
+
+priv fn Program.wrote(mut p: Program, count: u64, now: u64) { if count > 0 { p.rests = std.num.max(p.rests, now.saturating_sub(BURST_NS)) + count * WRITE_NS } }
+
+/// A line takes as much of the credit as it is long.
+pub fn Host.pays(mut h: Host, maker: u64, cost: u64) {
+    let .Some(i) = (h.makers.find_index { m => m.id == maker && !m.p.has_gone }) else { return }
+    let left = h.makers[i].p.left
+    if cost > left { return h.turns_away(maker, "credit", ["it sent more than its credit: $left bytes were left"]) }
+    h.makers[i].p.left = left - cost
+}
+
+pub fn Host.gives_back(mut h: Host, i: u64, cost: u64) {
+    h.makers[i].p.owed += cost
+    let owed = h.makers[i].p.owed
+    if owed == 0 || h.makers[i].generation is .None || (owed < CREDIT / 4 && h.makers[i].p.left >= CREDIT / 4) { return }
+    h.makers[i].p.left += owed
+    h.makers[i].p.owed = 0
+    h.makers[i].told.push(.Credit(creator.Credit { generation: h.makers[i].generation ?? { return }, bytes: owed }))
+}
+
+/// It hears why nothing was done.
+pub fn Host.refuses(mut h: Host, i: u64, what: wire.FromCreator, why: str) {
+    let no = creator.NotTaken { what: word_for(what), why: why.clone() }
+    if run_in(what) is .Some(at) { no.block = .Some(at.0); no.run = .Some(at.1) }
+    match what {
+        .AnnounceBlock(m) => { no.request_id = .Some(m.request_id); no.external = .Some(m.what.external.clone()) },
+        .WithdrawExternal(m) => no.external = .Some(m.external.clone()),
+        .MethodResult(m) => no.request_id = .Some(m.request_id),
+        .RequestFailed(m) => no.request_id = .Some(m.request_id),
+        .Reviewed(m) => no.request_id = .Some(m.request_id),
+        .Saved(m) => no.request_id = .Some(m.request_id),
+        .Cut(m) => no.request_id = m.request_id,
+        _ => {},
+    }
+    h.makers[i].told.push(.NotTaken(no))
+}
+
+/// The type of its line.
+priv fn word_for(what: wire.FromCreator) -> str {
+    match what {
+        .RunResumed(_) => "run_resumed", .ListDone(_) => "list_done", .AnnounceBlock(_) => "block_announce", .WithdrawExternal(_) => "block_withdraw_external",
+        .Started(_) => "block_started", .StartFailed(_) => "block_failed", .Withdraw(_) => "block_withdraw", .Rebind(_) => "block_rebind", .AnswerTaken(_) => "answer_taken",
+        .Ended(_) => "block_ended", .Lost(_) => "block_lost", .Keep(_) => "block_keep", .StatusChanged(_) => "block_status", .Asked(_) => "block_ask",
+        .Unasked(_) => "block_unask", .Reported(_) => "block_event", .StreamOutput(_) | .LogOutput(_) | .SnapshotOutput(_) => "block_output",
+        .Cut(m) => if m.request_id is .Some(_) { "block_cut" } else { "block_output" },
+        .InputTaken(_) => "input_taken", .MethodResult(_) | .RequestFailed(_) => "block_result", .Reviewed(_) => "start_review", .Saved(_) => "block_saved", _ => "",
+    }
+}
+
+/// The run that it is about, and the registration that it names.
+priv fn run_in(what: wire.FromCreator) -> Option<(wire.BlockKey, wire.RunId, wire.CreatorGeneration)> {
+    match what {
+        .RunResumed(m) => .Some((m.block, m.run, m.generation)),
+        .Started(m) => .Some((m.block, m.run, m.generation)),
+        .StartFailed(m) => .Some((m.block, m.run, m.generation)),
+        .Withdraw(m) => .Some((m.block, m.run, m.generation)),
+        .Rebind(m) => .Some((m.block, m.run, m.generation)),
+        .AnswerTaken(m) => .Some((m.block, m.run, m.generation)),
+        .Ended(m) => .Some((m.block, m.run, m.generation)),
+        .Lost(m) => .Some((m.block, m.run, m.generation)),
+        .Keep(m) => .Some((m.block, m.run, m.generation)),
+        .StatusChanged(m) => .Some((m.block, m.run, m.generation)),
+        .Asked(m) => .Some((m.block, m.run, m.generation)),
+        .Unasked(m) => .Some((m.block, m.run, m.generation)),
+        .Reported(m) => .Some((m.block, m.run, m.generation)),
+        .StreamOutput(m) => .Some((m.block, m.run, m.generation)),
+        .LogOutput(m) => .Some((m.block, m.run, m.generation)),
+        .SnapshotOutput(m) => .Some((m.block, m.run, m.generation)),
+        .InputTaken(m) => .Some((m.block, m.run, m.generation)),
+        .Cut(m) => if m.request_id is .None { .Some((m.block, m.run, m.generation)) } else { .None },
+        _ => .None,
+    }
+}
+
+priv fn Host.hears_said(mut h: Host, i: u64, what: wire.FromCreator) fails { Not } {
+    match what {
+        .ListDone(m) => { h.is_current(i, m.generation)?; return h.list_done(i) },
+        .AnnounceBlock(m) => { h.is_current(i, m.generation)?; return h.announces(i, m)? },
+        .WithdrawExternal(m) => { h.is_current(i, m.generation)?; return h.withdraws_external(i, m)? },
+        .RunResumed(m) => { h.is_current(i, m.generation)?; return h.resumes(i, m)? },
+        .MethodResult(m) => {
+            h.was_asked(i, m.request_id)?
+            if h.is_untied(m.request_id) { return h.call_done(m.request_id, .Err((.Refused, "its creator did not tie the two"))) }
+        },
+        .RequestFailed(m) => h.was_asked(i, m.request_id)?,
+        .Reviewed(m) => h.was_asked(i, m.request_id)?,
+        .NotKnown(m) => { if m.request_id is .Some(n) { if h.is_asked(n, h.makers[i].id) { h.call_done(n, .Err((.Refused, "its creator does not know that"))) } }; return },
+        .Saved(_) => fail not("it was not asked that"),
+        _ => {},
+    }
+    if h.is_verdict(i, what)? { return h.hear_one(i, what) }
+    let is_done = if run_in(what) is .Some(at) { h.hears_of_run(i, what, at)? } else { false }
+    if !is_done { h.hear_one(i, what) }
+    if h.makers[i].p.refused is .Some(why) { fail not(why) }
+}
+
+/// Whether it says what became of something that it was sent itself. A program can end of what is typed into it, and its
+/// block can be closed, before it says that it took that.
+priv fn Host.is_verdict(h: Host, i: u64, what: wire.FromCreator) -> bool fails { Not } {
+    let (is_it, generation) = match what {
+        .InputTaken(m) => (h.sent.is_for(m.operation, m.block, h.makers[i].id), m.generation),
+        .AnswerTaken(m) => (h.answers.is_for(m.operation, m.block, m.run, m.ask, h.makers[i].id), m.generation),
+        _ => return false,
+    }
+    if is_it { h.is_current(i, generation)? }
+    is_it
+}
+
+/// Checks what it says of a run, and does what only a program can ask for. Whether that was all.
+priv fn Host.hears_of_run(mut h: Host, i: u64, what: wire.FromCreator, at: (wire.BlockKey, wire.RunId, wire.CreatorGeneration)) -> bool fails { Not } {
+    let (block, run, generation) = at
+    if h.is_told(i, block, run, generation) {
+        match what {
+            .Withdraw(m) => { h.withdraws(i, m)?; return true },
+            .Ended(m) => { h.stops_end(block, run, .Some(if m.outcome is .Known(how) { how.clone() } else { .Unobserved }))?; return true },
+            .Lost(_) => { h.stops_end(block, run, .None)?; return true },
+            _ => {},
+        }
+    }
+    if what is .Lost(_) { if h.state_of(block, run, generation) == Option.Some(.Lost) { return true } }
+    h.has(i, block, run, generation)?
+    let flavor = h.flavor_of(block) ?? { fail not("its flavor is not declared any more") }
+    match what {
+        // What it says of its process nobody here has seen.
+        .Started(_) => {
+            if h.state_of(block, run, generation) == Option.Some(.Starting) { h.report(i, .RunStarted { block, run, generation, proc: .None }, Beside {}) }
+            return true
+        },
+        .StartFailed(_) => if h.state_of(block, run, generation) != Option.Some(.Starting) { fail not("it had started") },
+        .Ended(_) => if h.leaves.contains((block, run)) {
+            h.leaves.retain { one => one != (block, run) }
+            h.report(i, .RunEnded { block, run, outcome: .Unobserved, why: .None }, Beside {})
+            return true
+        },
+        .Withdraw(m) => { h.withdraws(i, m)?; return true },
+        .Rebind(m) => { h.rebinds(i, m)?; return true },
+        .AnswerTaken(_) => fail not("it was not sent that answer"),
+        .Keep(m) => h.may_save(block, m.state.bytes.len())?,
+        .StatusChanged(m) => checks_status(m.status)?,
+        .Asked(m) => {
+            if !(flavor.facts.converses || flavor.facts.controllable || flavor.facts.needs_binding) { fail not("its flavor neither converses, nor can be typed into, nor needs a block to be bound to") }
+            agents.check(m.ask) catch { no => fail not(no.why) }
+            h.may_ask(block, m.ask)?
+        },
+        .Reported(m) => {
+            if !(flavor.events.any({ e => e.name == m.name })) { fail not("event ${m.name} is not declared") }
+            if m.body is .Some(body) { if body.bytes.len() > LONGEST_EVENT { fail not("event ${m.name} is too large") } }
+        },
+        .StreamOutput(m) => h.sends_out(block, m.output, .Stream)?,
+        .Cut(m) => h.sends_out(block, m.output, .Stream)?,
+        .SnapshotOutput(m) => { h.sends_out(block, m.output, .Snapshot)?; if m.body.len() > LONGEST_SNAPSHOT { fail not("a snapshot may have $LONGEST_SNAPSHOT bytes") } },
+        .LogOutput(m) => { h.sends_out(block, m.output, .Log)?; if m.body.len() > LONGEST_RECORD { fail not("a record may have $LONGEST_RECORD bytes") } },
+        _ => {},
+    }
+    false
+}
+
+priv fn Host.is_current(h: Host, i: u64, generation: wire.CreatorGeneration) fails { Not } {
+    if h.makers[i].generation != Option.Some(generation) { fail not("it names registration ${generation.n}") }
+}
+
+priv fn Host.was_asked(h: Host, i: u64, number: u32) fails { Not } {
+    let id = h.makers[i].id
+    // A view that is gone meanwhile asks nothing any more, and nobody hears of that.
+    let is_asked = if number.to_u64() < VIEWS { h.is_asked(number, id) } else { h.draws_for(number.to_u64()).all({ other => other == id }) }
+    if !is_asked { fail not("it was not asked that") }
+}
+
+pub fn Host.is_own(h: Host, i: u64, key: wire.BlockKey) fails { Not } {
+    let .Some(block) = h.m.blocks.get_view(key) else { fail not("no such block") }
+    if block.made_by.creator != h.makers[i].name { fail not("it is not its own") }
+}
+
+/// Fails unless it has this run now.
+priv fn Host.has(h: Host, i: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) fails { Not } {
+    h.is_current(i, generation)?
+    if h.makers[i].p.closed.contains((block, run)) { fail Not { why: "its block is gone", crossed: true } }
+    h.is_own(i, block)?
+    if h.state_of(block, run, generation) is .Some(now) { if state.is_open(now) { return } }
+    fail not("it does not hold that run")
+}
+
+priv fn Host.state_of(h: Host, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) -> Option<wire.RunState> {
+    let now = (h.m.blocks.get_cloned(block)?).run?
+    if now.id == run && now.generation == generation { .Some(now.state) } else { .None }
+}
+
+/// Whether it was told to stop this run of a block that is gone, and did not say yet that it is over.
+priv fn Host.is_told(h: Host, i: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) -> bool {
+    h.makers[i].generation == Option.Some(generation) && h.makers[i].p.closed.contains((block, run)) && h.m.stops.contains((block, run))
+}
+
+priv fn Host.stops_end(mut h: Host, block: wire.BlockKey, run: wire.RunId, outcome: Option<wire.Outcome>) fails { Not } {
+    let ask: state.Ask = if outcome is .Some(how) { .RunEnded { block, run, outcome: how.clone(), why: .None } } else { .RunLost { block, run } }
+    h.for_it(ask, Beside {})?
+}
+
+/// The server does what the program asked for.
+priv fn Host.for_it(mut h: Host, ask: state.Ask, move beside: Beside) fails { Not } { h.change(state.Caller.server(), ask, move beside) catch { why => fail not(why.text()) } }
+
+// ---- Blocks that leave ----
+
+priv fn Host.withdraws(mut h: Host, i: u64, m: creator.Withdraw) fails { Not } {
+    let why = m.why.known().cloned() ?? { fail not("nobody here knows why it goes") }
+    if h.m.blocks.contains(m.block) || !h.is_told(i, m.block, m.run, m.generation) { return h.takes_out(m.block, why)? }
+    h.stops_end(m.block, m.run, .Some(if why is .Ended(e) { if e.outcome is .Known(how) { how.clone() } else { .Unobserved } } else { .Unobserved }))?
+}
+
+priv fn Host.withdraws_external(mut h: Host, i: u64, m: creator.WithdrawExternal) fails { Not } {
+    let why = m.why.known().cloned() ?? { fail not("nobody here knows why it goes") }
+    let .Some(row) = h.m.externals.get_cloned(state.ExternalName { creator: h.makers[i].name.clone(), id: m.external.clone() }) else { return }
+    match h.kept_from(i, row.block, .WithdrawExternal(m.clone()))? {
+        .By(_) => fail not("another registration holds it"),
+        .HandsOver => {},
+        .Free => h.takes_out(row.block, why)?,
+    }
+}
+
+priv fn Host.takes_out(mut h: Host, block: wire.BlockKey, why: wire.Withdrawn) fails { Not } {
+    let is_private = why is .NotShared
+    let row = h.m.blocks.get_cloned(block)
+    if row is .None && h.m.stops_of(block).is_empty() && !is_private { return }
+    let name: Option<str> = if row is .Some(b) { b.name.clone() } else { .None }
+    h.for_it(.Withdraw { block, why: why.clone() }, Beside { forget: if is_private { .Some((block, name)) } else { .None } })?
+}
+
+// ---- What a block goes with ----
+
+pub fn Host.ties(h: Host, bound_to: Option<wire.BlockKey>, runs_in: Option<wire.BlockRef>) -> Vec<wire.BlockRef> {
+    let all: Vec<wire.BlockRef> = []
+    if bound_to is .Some(key) { all.push(h.here(key)) }
+    if runs_in is .Some(at) { all.push(at) }
+    all
+}
+
+/// A block goes only with one of its creator's own, or with the one that its creator runs in.
+pub fn Host.may_tie(h: Host, i: u64, ties: Vec<wire.BlockRef>) fails { Not } {
+    for to in ties {
+        let is_near = to.host == h.m.host && (h.makers[i].p.runs_in == Option.Some(to.block) || (try h.is_own(i, to.block)).is_ok())
+        if !is_near { fail not("a block can be tied only to one of its creator's own, or to the one its creator runs in") }
+    }
+}
+
+priv fn Host.rebinds(mut h: Host, i: u64, m: creator.Rebind) fails { Not } {
+    let block = h.m.blocks.get_cloned(m.block) ?? { fail not("no such block") }
+    let old = h.ties(block.bound_to, block.runs_in)
+    let fresh = h.ties(m.bound_to, m.runs_in)
+    fresh.retain { to => !old.contains(to) }
+    if !(m.runs_in is .None && h.was_asked_to_bind(i, block, m)) {
+        h.may_tie(i, fresh)?
+        for to in fresh {
+            if block.reach == .Granted { fail not("a block that others may reach is not tied to another one") }
+            let is_beside = if h.m.blocks.get_view(to.block) is .Some(other) { other.session == block.session } else { false }
+            if !is_beside { fail not("a block is tied only to one in its own session") }
+        }
+    }
+    let ask: state.Ask = .Op(.Rebind(wire.OpRebind { block: m.block, bound_to: m.bound_to, runs_in: m.runs_in }))
+    h.change(h.makers[i].caller(), ask, Beside {}) catch { why => fail not(why.text()) }
+}
+
+// ---- What is said of a block ----
+
+priv fn is_line(text: Option<str>) -> bool { if text is .Some(t) { t.len() <= LONGEST_TEXT && std.bytes.of_str(t).all { b => b >= 32 && b != 127 } } else { true } }
+
+/// The text as a status can have it.
+pub fn status_line(text: str) -> Option<str> {
+    let line = std.bytes.Bytes.new()
+    for c in text.chars() { let n: u32 = c; if !agents.is_control(n) { line.push_scalar(n) } }
+    let all = std.text.from_utf8_lossy(line.view_of())
+    if all.is_empty() { .None } else { .Some(all[..all.floor_char_boundary(LONGEST_TEXT)].clone()) }
+}
+
+pub fn checks_status(s: wire.Status) fails { Not } {
+    if !is_line(s.title) { fail not("title is not one line of at most $LONGEST_TEXT bytes") }
+    if !is_line(s.note) { fail not("note is not one line of at most $LONGEST_TEXT bytes") }
+    if s.directory is .Some(path) { if path.len() > LONGEST_PATH { fail not("the directory is too long") } }
+    if s.detail is .Some(raw) { if raw.text().len() > LONGEST_PATH { fail not("its detail is over $LONGEST_PATH bytes") } }
+}
+
+/// An output is sent as it is declared.
+priv fn Host.sends_out(h: Host, block: wire.BlockKey, output: str, as_a: wire.Delivery) fails { Not } {
+    let flavor = h.flavor_of(block) ?? { fail not("its flavor is not declared any more") }
+    let spec = (flavor.outputs.find { o => o.name == output }) ?? { fail not("output $output is not declared") }
+    if spec.delivery != .Known(as_a) { fail not("output $output is not sent that way") }
+}

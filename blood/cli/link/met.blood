@@ -1,0 +1,96 @@
+/// The first words with a server, and what to say when nobody answers.
+namespace phux.met
+
+pub const ANOTHER_PATH: str = "phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET"
+
+/// Connects to the server at `socket`, and through it to `computer` if that is not empty.
+pub fn greeted(socket: str, computer: str, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    if place.is_line_one(socket) {
+        fail phux.refused("no_server", "no server running at ${socket}", "a socket called `${place.LINE_ONE}` is one of phux 1.x; leave it out, or name another", 1)
+    }
+    if fallen(socket, computer) is .Some(no) { fail no }
+    try { tried(socket, computer, wait, name)? } catch { why => fail judged(socket, computer, wait, why) }
+}
+
+/// A server that is just being replaced ends the first connection, and takes the next one.
+pub fn tried(socket: str, computer: str, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+    if place.forbidden(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
+    if place.shared(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
+    if phux.link.is_way(socket) { return phux.line.at_door(socket, wait)? }
+    match try phux.line.to(socket, computer, wait, name) {
+        .Ok(l) => return l,
+        .Err(why) => if !(why is .Over(_)) { fail why },
+    }
+    phux.line.to(socket, computer, wait, name)?
+}
+
+/// One that fell still accepts while the system writes its crash report. It answers nobody, and would pass for one of 1.x.
+priv fn fallen(socket: str, computer: str) -> Option<phux.Refusal> needs { phux.Io } {
+    let h = place.holder.of("${socket}.lock")?
+    if !h.is_ending || !computer.is_empty() { return .None }
+    .Some(phux.refused("no_server", "the server at ${socket} has just ended", "wait for ${h.to_end()}", 1))
+}
+
+pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> phux.Refusal needs { phux.Io } {
+    if fallen(socket, computer) is .Some(no) { return no }
+    match why {
+        .Old => phux.link.old(computer),
+        .Refused(no) if !computer.is_empty() && no.code is .SatelliteUnreachable => phux.there.cut_off(computer, no.message),
+        .Refused(no) if !computer.is_empty() && !(no.code is .PermissionDenied) => phux.link.no_way(no.message),
+        .Newer | .NotLetIn(_) | .Refused(_) => phux.link.refusal(why),
+        .Unreached { kind, why: said } => unreached(socket, computer, kind, said),
+        .Silent(ns) => phux.refused("timeout", "${if computer.is_empty() { "the server at ${socket}" } else { "the computer '${computer}'" }} did not answer within ${phux.line.seconds(ns)} s", look(socket), 4),
+        _ => phux.refused("no_server", "no phux 2.0 server answers at ${socket}: ${why.text()}", look(socket), 1),
+    }
+}
+
+priv fn unreached(socket: str, computer: str, kind: std.sys.IoKind, said: str) -> phux.Refusal needs { phux.Io } {
+    if place.not_a_socket(socket) is .Some(what) { return phux.refused("no_server", what, ANOTHER_PATH, 1) }
+    if phux.line.is_nobody(kind) && !computer.is_empty() {
+        return phux.refused("no_server", "the phux server here is the way to '${computer}', and none runs", "`phux server --ensure` starts one", 1)
+    }
+    if phux.line.is_nobody(kind) && !phux.link.is_way(socket) {
+        let starts = "`${phux.place.typed(socket, "server --ensure")}` starts a 2.0 server"
+        let .Some(old) = phux.old.beside(socket) else {
+            let none = "no server running at ${socket}"
+            let r = if phux.service.failed_unit(socket) is .Some(no) {
+                phux.refused("no_server", "$none; its service ${no.unit} failed${if no.why == "" { "" } else { ": ${no.why}" }}", "`journalctl --user -u ${no.unit}` and `phux service logs` say more; $starts", 1)
+            } else { phux.refused("no_server", none, starts, 1) }
+            r.is_not_here = true
+            return r
+        }
+        let way = if old.is_reached { "`${phux.place.typed(old.socket, "ls")}` lists what runs there" } else { phux.old.far_way() }
+        return phux.refused("no_server", old.words(.None), "${way}; ${starts}", 1)
+    }
+    if kind is .Denied {
+        let locked = locked_out(socket) ?? "a sandbox may forbid it: allow this socket there, or run phux outside"
+        let r = phux.refused("transport", "phux may not open the socket ${socket}: ${said}", locked, 1)
+        r.is_final = true
+        return r
+    }
+    phux.refused("no_server", "no phux 2.0 server answers at ${socket}: ${said}", look(socket), 1)
+}
+
+/// The part of the path whose mode keeps its own user out.
+priv fn locked_out(socket: str) -> Option<str> needs { phux.Io } {
+    let path = socket.clone()
+    let (what, needed): (str, u16) = ("socket", 0o600)
+    loop {
+        let found = try place.at_end(path)
+        if found is .Ok(stat) {
+            let mode = stat.mode & 0o777
+            if mode & needed == needed { return .None }
+            return .Some("the ${what}'s mode is ${octal(mode)}, which locks you out: run `chmod ${if needed == 0o600 { "600" } else { "700" }} ${path}`")
+        }
+        if !path.contains("/") || path.len() < 2 { return .None }
+        path = place.folder(path)
+        what = "directory"
+        needed = 0o700
+    }
+}
+
+priv fn octal(mode: u16) -> str { "0${mode / 64 % 8}${mode / 8 % 8}${mode % 8}" }
+
+priv fn look(socket: str) -> str needs { phux.Io } {
+    if phux.link.is_way(socket) { "`phux host ls` says how each computer is" } else { "`${phux.place.typed(socket, "doctor")}` looks for what is wrong" }
+}

@@ -1,0 +1,324 @@
+/// What a change means in the words that `phux watch` prints.
+namespace phux.watch
+
+/// What is told of a block.
+pub const OF_BLOCK: [str; 15] = [
+    "asked", "bell", "command_finished", "command_started", "cwd_changed", "done", "exited", "idle", "killed", "needs_you", "notify",
+    "pane_closed", "pane_spawned", "title_changed", "working",
+]
+/// What is told of a session, to who watches all of them.
+pub const OF_SESSION: [str; 3] = ["session_created", "session_deleted", "session_renamed"]
+
+@derive(Eq, Show)
+pub struct Line {
+    pub word: str,
+    /// What stands behind the word for a person.
+    human: str = "",
+    /// `terminal` or `session`, and which.
+    kind: str = "terminal",
+    of: str,
+    /// Each name with its value, which is JSON already.
+    fields: Vec<(str, str)> = [],
+}
+
+pub fn Line.text(l: Line) -> str { "${l.of}\t${l.word}${l.human}" }
+
+pub fn Line.json(l: Line) -> str {
+    let all = l.fields.clone()
+    put(mut all, "event", std.json.encode(l.word))
+    put(mut all, l.kind, std.json.encode(l.of))
+    "{${std.text.join(["${std.json.encode(k)}:${v}" for (k, v) in all], ",")}}"
+}
+
+priv fn put(mut all: Vec<(str, str)>, name: str, value: str) {
+    for i in 0..all.len() { if all[i].0 == name { all[i].1 = value.clone(); return } }
+    all.push((name.clone(), value.clone()))
+}
+
+/// The fields of a JSON object, or none of anything else.
+priv fn fields(json: str) -> Vec<(str, str)> {
+    let .Ok(.Object { keys, values }) = try std.json.Value.parse(json) else { return [] }
+    let out: Vec<(str, str)> = []
+    for i in 0..keys.len() { put(mut out, keys.get(i), values.get(i).encode()) }
+    out
+}
+
+/// How the program of a block ended.
+@derive(Copy, Eq, Show)
+priv struct End { killed: bool, code: Option<i32> }
+
+priv fn End.word(e: End) -> str { if e.killed { "killed" } else { "exited" } }
+
+/// What was already true of a block, so that a later change is told apart from it.
+priv struct Had {
+    key: wire.BlockKey,
+    at: str,
+    session: Option<wire.SessionKey> = .None,
+    /// The last reading that had it.
+    reading: u32 = 0,
+    /// How it ended, when a reading says that it left.
+    end: Option<End> = .None,
+    /// `outcome`, `asks` and `commands` are of this run.
+    run: Option<wire.RunId> = .None,
+    outcome: Option<End> = .None,
+    /// The questions that are open.
+    asks: Vec<(str, u64)> = [],
+    /// How many commands of its shell are over.
+    commands: u64 = 0,
+    activity: str = "",
+    title: Option<str> = .None,
+    directory: Option<str> = .None,
+}
+
+pub struct Known {
+    priv home: phux.address.Home,
+    /// Nothing is told of any other.
+    priv only: Option<wire.BlockKey>,
+    priv blocks: Vec<Had> = [],
+    priv sessions: Vec<(wire.SessionKey, str)> = [],
+    /// Counts the readings.
+    priv reading: u32 = 0,
+    /// Everything was read once. Only then is there news.
+    priv begun: bool = false,
+}
+
+pub fn Known.of(home: phux.address.Home, of: Option<phux.link.Found>) -> Known {
+    let k = Known { home: home.clone(), only: .None }
+    if of is .Some(f) { k.only = .Some(f.block.block); k.blocks.push(Had { key: f.block.block, at: f.at.text() }) }
+    k
+}
+
+pub fn Known.hear(mut k: Known, news: Vec<phux.link.News>) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for n in news {
+        let lines = k.one(n)
+        // All that the first reading has was so before, but for a block that closed after it was found.
+        if !k.begun { lines = [l.clone() for l in lines if l.word == "pane_closed"] }
+        if n is .Whole { k.begun = true }
+        out.append_cloned(lines)
+    }
+    out
+}
+
+priv fn Known.one(mut k: Known, n: phux.link.News) -> Vec<Line> {
+    match n {
+        .Begin => { k.reading += 1; [] },
+        .Whole => k.left_out(),
+        .Listed(there) => {
+            let out: Vec<Line> = []
+            for (key, _) in k.sessions.clone() { if !there.contains(key) { out.append_cloned(k.unlisted(key)) } }
+            out
+        },
+        .Gone(key) => k.unlisted(key),
+        .Read(s) => k.read(s),
+        .Event(e) => k.event(e),
+    }
+}
+
+/// The blocks that this reading lacks. Only once all of it is there: one that moved is in another session.
+priv fn Known.left_out(mut k: Known) -> Vec<Line> {
+    let gone: Vec<Line> = []
+    let kept: Vec<Had> = []
+    for had in k.blocks { if had.reading == k.reading { kept.push(had.clone()) } else { gone.append_cloned(had.closed(had.end)) } }
+    k.blocks = kept
+    gone
+}
+
+priv fn Known.unlisted(mut k: Known, key: wire.SessionKey) -> Vec<Line> {
+    for i in 0..k.sessions.len() {
+        if k.sessions[i].0 != key { continue }
+        let name = k.sessions[i].1.clone()
+        k.sessions = [s.clone() for s in k.sessions if s.0 != key]
+        return [of_session(key, "session_deleted", name)]
+    }
+    []
+}
+
+priv fn of_session(key: wire.SessionKey, word: str, name: str) -> Line {
+    Line { word: word.clone(), human: " ${phux.quoted(name)}", kind: "session", of: key.text(), fields: [("name", std.json.encode(name))] }
+}
+
+/// What a reading of a session has that was not known, and the other way round.
+priv fn Known.read(mut k: Known, s: wire.SessionView) -> Vec<Line> {
+    for left in s.left { if k.at(left.block) is .Some(i) { k.blocks[i].end = ended_so(.Some(left.clone())) } }
+    let out = k.session(s.session)
+    for b in s.blocks { out.append_cloned(k.viewed(b)) }
+    out
+}
+
+priv fn Known.viewed(mut k: Known, b: wire.BlockView) -> Vec<Line> {
+    let is_new = k.at(b.block.key) is .None
+    let out = k.block(b.block)
+    let .Some(i) = k.at(b.block.key) else { return out }
+    if b.status is .Some(s) && s.detail is .Some(d) {
+        let over = k.blocks[i].finished(commands(d.text()))
+        // Those of a new one ended before anybody here knew of it.
+        if !is_new { out.append_cloned(over) }
+    }
+    out.append_cloned(k.blocks[i].asked(b.asks))
+    if b.status is .Some(s) { out.append_cloned(k.blocks[i].status(s)) }
+    out
+}
+
+priv fn Known.at(k: Known, key: wire.BlockKey) -> Option<u64> {
+    for i in 0..k.blocks.len() { if k.blocks[i].key == key { return .Some(i) } }
+    .None
+}
+
+priv fn Known.event(mut k: Known, e: server.EventSent) -> Vec<Line> {
+    let .Known(change) = e.event.change else { return [] }
+    match change {
+        .Session(s) => k.session(s),
+        .SessionGone => if e.session is .Some(key) { k.session_gone(key) } else { [] },
+        .Block(b) => k.block(b),
+        .BlockGone(gone) => k.block_gone(gone),
+        .Status(s) => if k.at(s.block) is .Some(i) { k.blocks[i].status(s.status) } else { [] },
+        .Ask(a) => if k.at(a.block) is .Some(i) { k.blocks[i].asks.push(called(a.ask)); [k.blocks[i].question(a.ask)] } else { [] },
+        .Custom(c) => if k.at(c.block) is .Some(i) { k.blocks[i].custom(c.name, e.body) } else { [] },
+        _ => [],
+    }
+}
+
+priv fn Known.session(mut k: Known, s: wire.Session) -> Vec<Line> {
+    if k.only is .Some(_) { return [] }
+    for i in 0..k.sessions.len() {
+        if k.sessions[i].0 != s.key { continue }
+        if k.sessions[i].1 == s.name { return [] }
+        k.sessions[i].1 = s.name.clone()
+        return [of_session(s.key, "session_renamed", s.name)]
+    }
+    k.sessions.push((s.key, s.name.clone()))
+    [of_session(s.key, "session_created", s.name)]
+}
+
+priv fn Known.session_gone(mut k: Known, key: wire.SessionKey) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let kept: Vec<Had> = []
+    for had in k.blocks { if had.session == .Some(key) { out.append_cloned(had.closed(.None)) } else { kept.push(had.clone()) } }
+    k.blocks = kept
+    out.append_cloned(k.unlisted(key))
+    out
+}
+
+priv fn Known.block_gone(mut k: Known, gone: wire.ChangeBlockGone) -> Vec<Line> {
+    let .Some(i) = k.at(gone.block) else { return [] }
+    // It comes there as it was.
+    if phux.link.moved_to(gone.left) is .Some(to) { k.blocks[i].session = .Some(to); return [] }
+    let had = k.blocks[i].clone()
+    k.blocks = [b.clone() for b in k.blocks if b.key != gone.block]
+    had.closed(ended_so(gone.left))
+}
+
+priv fn Known.block(mut k: Known, b: wire.Block) -> Vec<Line> {
+    if k.only is .Some(only) && only != b.key { return [] }
+    let out: Vec<Line> = []
+    let i = k.at(b.key) ?? {
+        let had = Had { key: b.key, at: phux.address.Address.of(b.alias, k.home).text() }
+        out.push(had.line("pane_spawned"))
+        k.blocks.push(had)
+        k.blocks.len() - 1
+    }
+    k.blocks[i].session = .Some(b.session)
+    k.blocks[i].reading = k.reading
+    k.blocks[i].end = .None
+    out.append_cloned(k.blocks[i].runs(b.run))
+    out
+}
+
+priv fn called(a: wire.Ask) -> (str, u64) { (a.id.text(), a.revision) }
+
+/// How a block left, when it went with its program.
+priv fn ended_so(left: Option<wire.Left>) -> Option<End> {
+    let .Some(l) = left else { return .None }
+    if l.why is .Known(.Ended(e)) { ending(.Some(e.outcome.clone())) } else { .None }
+}
+
+priv fn ending(outcome: Option<wire.Open<wire.Outcome>>) -> Option<End> {
+    match outcome {
+        .Some(.Known(.Exited(x))) => .Some(End { killed: false, code: .Some(x.code) }),
+        .Some(.Known(.Signaled(_))) => .Some(End { killed: true, code: .None }),
+        _ => .None,
+    }
+}
+
+priv fn Had.line(h: Had, word: str) -> Line { Line { word: word.clone(), of: h.at.clone() } }
+
+/// `name` is what the code is called there.
+priv fn Had.over(h: Had, word: str, name: str, code: Option<i32>) -> Line {
+    let (human, value): (str, str) = if code is .Some(n) { (" exit=${n}", "${n}") } else { ("", "null") }
+    Line { word: word.clone(), human, of: h.at.clone(), fields: [(name.clone(), value)] }
+}
+
+/// A block that goes with its program is told of once by the server and here twice, as on 1.x: the program is over, and
+/// the pane is closed.
+pub fn Had.closed(h: Had, end: Option<End>) -> Vec<Line> {
+    let out: Vec<Line> = []
+    if end is .Some(e) && h.outcome is .None { out.push(h.over(e.word(), "exit_code", e.code)) }
+    out.push(h.over("pane_closed", "exit_status", if end is .Some(e) { e.code } else { .None }))
+    out
+}
+
+/// Another run counts its questions and commands from the start.
+priv fn Had.runs(mut h: Had, run: Option<wire.Run>) -> Vec<Line> {
+    let id: Option<wire.RunId> = if run is .Some(r) { .Some(r.id) } else { .None }
+    if h.run != id { h.run = id; h.outcome = .None; h.asks = []; h.commands = 0 }
+    let now: Option<End> = if run is .Some(r) { ending(r.outcome) } else { .None }
+    let is_same = if now is .Some(a) && h.outcome is .Some(b) { a.killed == b.killed } else { now is .None && h.outcome is .None }
+    if is_same { return [] }
+    h.outcome = now
+    if now is .Some(e) { [h.over(e.word(), "exit_code", e.code)] } else { [] }
+}
+
+/// What a terminal says of the commands of its shell.
+@derive(std.Json, Copy)
+priv struct Commands { over: u64, exit_code: Option<i32> = .None }
+@derive(std.Json, Copy)
+priv struct Detail { commands: Option<Commands> = .None }
+
+priv fn commands(detail: str) -> Option<Commands> { if (try std.json.decode<Detail>(detail)) is .Ok(d) { d.commands } else { .None } }
+
+/// The last command, when it was not told yet: a reading may have been ahead of the event.
+pub fn Had.finished(mut h: Had, now: Option<Commands>) -> Vec<Line> {
+    let .Some(c) = now else { return [] }
+    if c.over <= h.commands { return [] }
+    h.commands = c.over
+    [h.over("command_finished", "exit_code", c.exit_code)]
+}
+
+/// The questions that are new among all that are open.
+priv fn Had.asked(mut h: Had, asks: Vec<wire.Ask>) -> Vec<Line> {
+    let had = h.asks.clone()
+    h.asks = [called(a) for a in asks]
+    [h.question(a) for a in asks if !had.contains(called(a))]
+}
+
+priv fn Had.question(h: Had, a: wire.Ask) -> Line {
+    Line { word: "asked", human: " ${phux.quoted(a.title)}", of: h.at.clone(), fields: fields(std.json.encode(phux.link.Question.of(a))) }
+}
+
+priv fn Had.status(mut h: Had, s: wire.Status) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let word: str = match s.activity { .Known(.Idle) => "idle", .Known(.Working) => "working", .Known(.NeedsYou) => "needs_you", .Known(.Done) => "done", _ => "" }
+    if !word.is_empty() && word != h.activity { h.activity = word.clone(); out.push(h.line(word)) }
+    if s.title != h.title {
+        h.title = s.title.clone()
+        if s.title is .Some(t) { out.push(Line { word: "title_changed", human: " ${phux.quoted(t)}", of: h.at.clone(), fields: [("title", std.json.encode(t))] }) }
+    }
+    if s.directory != h.directory {
+        h.directory = s.directory.clone()
+        if s.directory is .Some(d) { out.push(Line { word: "cwd_changed", human: " ${d}", of: h.at.clone(), fields: [("cwd", std.json.encode(d))] }) }
+    }
+    out
+}
+
+/// An event of the creator's own, with what its body says if that is JSON.
+@derive(std.Json)
+priv struct Body { exit_code: Option<i64> = .None, title: Option<str> = .None }
+
+pub fn Had.custom(mut h: Had, name: str, body: Option<wire.Opaque>) -> Vec<Line> {
+    let text = if body is .Some(b) { std.text.from_utf8(b.bytes) ?? "" } else { "" }
+    if name == "command_finished" && (try std.json.decode<Commands>(text)) is .Ok(c) { return h.finished(.Some(c)) }
+    let said = std.json.decode<Body>(text) ?? Body {}
+    let human = if said.exit_code is .Some(n) { " exit=${n}" } else if said.title is .Some(t) { " ${phux.quoted(t)}" } else { "" }
+    [Line { word: name.clone(), human, of: h.at.clone(), fields: fields(text) }]
+}

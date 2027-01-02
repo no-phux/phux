@@ -67,9 +67,9 @@ whole_linux() {
     readelf -d "$program" | grep -qE "NEEDED.*\[lib$name\.so" || die "built without lib$name"
   done
   # Input methods: a library that is opened when it runs on X11, and a protocol on Wayland. Then what
-  # needs D-Bus: that library, screen readers, notices and file dialogs. And the name that readers say.
+  # needs D-Bus: that library, screen readers, notices and file dialogs.
   for name in libxcb-imdkit.so.1 zwp_text_input_manager_v3 libdbus-1.so.3 org.a11y.atspi \
-    org.freedesktop.Notifications org.freedesktop.portal.FileChooser 'Phux Blood'; do
+    org.freedesktop.Notifications org.freedesktop.portal.FileChooser; do
     LC_ALL=C grep -aqF "$name" "$program" || die "built without $name"
   done
 }

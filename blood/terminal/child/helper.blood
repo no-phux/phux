@@ -1,0 +1,92 @@
+/// A program of phux's own that talks with the server over two sockets: one for words, one for descriptors.
+namespace terminal
+
+pub linear struct Helper {
+    pub pid: i32,
+    pub words: std.os.Fd,
+    pub hands: std.os.Fd,
+}
+
+priv fn not_spawned(e: std.os.Errno) -> NotStarted { NotStarted { stage: "spawn", errno: e.code } }
+
+/// The server's ends of the sockets of one that runs.
+pub fn Helper.of(pid: i32, move words: std.os.Fd, move hands: std.os.Fd) -> Helper { Helper { pid, words, hands } }
+
+/// The program finds the other ends as its descriptors 0 and 1. No other program has these.
+pub fn Helper.start(argv: Vec<str>) -> Helper needs { Tty } fails { NotStarted } {
+    let list = listed(argv)?
+    let (words, its_words) = std.os.unix_pair() catch { e => fail not_spawned(e) }
+    let (hands, its_hands) = std.os.unix_pair() catch {
+        e => { std.os.close_quiet(move words); std.os.close_quiet(move its_words); fail not_spawned(e) },
+    }
+    let pid = try Sys.start_helper(list.view_of(), its_words.borrow().raw_fd(), its_hands.borrow().raw_fd())
+    std.os.close_quiet(move its_words)
+    std.os.close_quiet(move its_hands)
+    // The program may wait on its ends, so only this one does not.
+    set_waits(words, false)
+    set_waits(hands, false)
+    match pid {
+        .Ok(pid) => Helper.of(pid, move words, move hands),
+        .Err(e) => { std.os.close_quiet(move words); std.os.close_quiet(move hands); fail not_spawned(e) },
+    }
+}
+
+/// The same for a program that is never given a descriptor: its number, and the server's end of its words.
+pub fn start_writer(argv: Vec<str>) -> (i32, std.os.Fd) needs { Tty } fails { NotStarted } {
+    let list = listed(argv)?
+    let (words, its_words) = std.os.unix_pair() catch { e => fail not_spawned(e) }
+    let pid = try Sys.start_helper(list.view_of(), its_words.borrow().raw_fd(), -1)
+    std.os.close_quiet(move its_words)
+    set_waits(words, false)
+    match pid { .Ok(pid) => (pid, words), .Err(e) => { std.os.close_quiet(move words); fail not_spawned(e) } }
+}
+
+/// Ends it at once. `is_over` has to be asked until it says so.
+pub fn kill_helper(pid: i32) needs { Tty } { if pid > 1 { let _ = Sys.kill(pid, 9) ?? 0 } }
+
+/// Sends one signal to one child that has not ended yet.
+pub fn signal(pid: i32, which: i32) needs { Tty } { if pid > 1 { let _ = Sys.kill(pid, which) ?? 0 } }
+
+/// Whether that process is there, whoever started it.
+pub fn runs(pid: i32) -> bool needs { Tty } { if pid <= 1 { false } else { match try Sys.kill(pid, 0) { .Ok(_) => true, .Err(no) => no.code == std.os.EPERM } } }
+
+/// Whether a child has ended. From then on its number may be another process's, so it is asked only once more.
+pub fn is_over(pid: i32) -> bool needs { Tty } {
+    match try Sys.ended(pid) { .Ok(_) => true, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+}
+
+pub fn Helper.close(move h: Helper) -> i32 needs { std.os.Libc } {
+    let Helper { pid, words, hands } = move h
+    std.os.close_quiet(move words)
+    std.os.close_quiet(move hands)
+    pid
+}
+
+/// Gives a copy, which has to stay open until the other side says that it has its own.
+pub fn send_hand(sock: std.os.Fd, fd: std.os.Fd, number: u64) -> std.os.Fd needs { Tty } fails { std.os.Errno } {
+    std.os.from_raw(Sys.send_hand(sock.borrow().raw_fd(), fd.borrow().raw_fd(), number)?)
+}
+
+/// The next descriptor and its number. `EAGAIN` if none is there, `EPROTO` if what is there is not one whole one.
+pub fn receive_hand(sock: std.os.Fd) -> (std.os.Fd, u64) needs { Tty } fails { std.os.Errno } {
+    let number: u64 = 0
+    let fd = std.os.from_raw(Sys.recv_hand(sock.borrow().raw_fd(), mut number)?)
+    set_waits(fd, false)
+    (fd, number)
+}
+
+/// How many of `bytes` went out, and with the first of them the descriptor `fd`, unless that is below 0. `EAGAIN` if there is no room.
+pub fn send_with(sock: std.os.Fd, bytes: [u8], fd: i32) -> u64 needs { Tty } fails { std.os.Errno } {
+    Sys.send_with(sock.borrow().raw_fd(), bytes, fd)?.to_u64()
+}
+
+/// Reads what is there, 64 KiB at most, and the descriptors that came with it. Nothing read: the other end is gone.
+pub fn receive_with(sock: std.os.Fd, mut into: std.bytes.Bytes) -> Vec<std.os.Fd> needs { Tty } fails { std.os.Errno } {
+    let room: Vec<u8> = Vec.filled(65536, 0)
+    let fds: Vec<i32> = Vec.filled(32, -1)
+    let n = Sys.recv_with(sock.borrow().raw_fd(), mut room, mut fds)?
+    into.push_bytes(room[..std.num.min(n.to_u64(), room.len())])
+    let out: Vec<std.os.Fd> = []
+    for fd in fds { if fd >= 0 { out.push(std.os.from_raw(fd)) } }
+    out
+}

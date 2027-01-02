@@ -38,7 +38,7 @@ const DESKTOP = [
   ".github/{workflows/blood-desktop.yml,actions/{desk-libs,wgpu-native}/**}",
   ".config/wgpu-native.json",
   ".config/hex.json",
-  "blood/{desktop,client,web,dev,voice}/**",
+  "blood/{desktop,client,web,words,dev,voice}/**",
   "plugins/claude-talk/**",
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock,voice*}.ts",
@@ -218,7 +218,7 @@ function lastGreen(
   return undefined;
 }
 
-function isBelow(sha: string): boolean {
+export function isBelow(sha: string): boolean {
   try {
     git(["merge-base", "--is-ancestor", sha, "HEAD"], ROOT);
     return true;
@@ -411,19 +411,8 @@ function choose(chosen: Lanes, released: boolean): number {
   return 0;
 }
 
-/**
- * Whose turn a run has on the Macs. Main's ordinary commits share one: a commit is built, and of those that wait only
- * the newest. A release and a run by hand have their own.
- */
-export function turn(branch: string, event: string, subject: string): string {
-  const isOrdinary =
-    branch === "main" && event === "push" && !subject.startsWith("chore: release ");
-  return isOrdinary ? "main" : (process.env["GITHUB_RUN_ID"] ?? "own");
-}
-
-/** For blood.yml's `plan`: BRANCH is what it runs on, and EVENT what started it. */
-export function main(branch: string, event: string, options: Options): number {
-  writeOutputs({ turn: turn(branch, event, git(["log", "-1", "--format=%s"])) });
+/** For blood.yml's `plan`: BRANCH is what it runs on. */
+export function main(branch: string, options: Options): number {
   const { everything, x86, released, beside, names } = options;
   const isAll = everything || x86 || names.length > 0;
   const history = isAll ? { paths: undefined, lists: [], base: undefined } : since(branch);

@@ -1,0 +1,106 @@
+/// How much waits for a client, and what waits for the log. The order is in `order_tests`.
+namespace phuxd
+
+priv fn nonces(to: std.bytes.Bytes) -> Vec<u64> {
+    let (out, at): (Vec<u64>, u64) = ([], 0)
+    let all = to.view_of()
+    while (wire.frame_len(all[at..], wire.MAX_FRAME_LEN) ?? .None) is .Some(len) {
+        if (wire.FromServer.decode(all[at..at + len]) ?? { return out }) is .Client(.Pong(p)) { out.push(p.nonce) }
+        at += len
+    }
+    out
+}
+
+test "a picture lets all pass but what comes after it in its view" {
+    let o = Out.new()
+    let (of_one, of_two) = (its(1), its(2))
+    for n in 1..4 { o.say(server.Pong { nonce: n }, of_one, true) }
+    o.say(server.Pong { nonce: 4 }, of_one)
+    o.say(server.Pong { nonce: 5 }, of_two)
+    o.say(server.Pong { nonce: 6 })
+    let to = std.bytes.Bytes.new()
+    o.take(mut to, 0)
+    assert nonces(to) == [5, 6, 1]
+    while !o.is_empty() { o.take(mut to, 0) }
+    assert nonces(to) == [5, 6, 1, 2, 3, 4]
+    assert o.total() == 0 && !o.has_picture()
+}
+
+test "one that reads nothing is given up" {
+    let o = Out.new()
+    let much = server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: 1, bytes: std.Vec.filled(200_000, 0u8) }
+    for _ in 0..20 { o.say(much, its(1)) }
+    assert o.is_behind(wire.StreamId { n: 1 }) && o.is_full() && !o.is_lost
+    for _ in 0..200 { o.say(much) }
+    assert o.is_lost
+}
+
+test "an answer waits for its line in the log, and what views show does not" {
+    let o = Out.new()
+    let (view, opened) = (its(1), its(2))
+    o.say(server.Pong { nonce: 1 })
+    o.is_asked()
+    // It was said before its line was added, and the next one after.
+    o.say(server.Pong { nonce: 2 })
+    o.waits_for_line(7)
+    o.say(server.Pong { nonce: 3 }, .Any, false, .Some(wire.StreamId { n: 2 }))
+    o.say(server.Pong { nonce: 4 }, view)
+    o.say(server.Pong { nonce: 5 }, opened)
+    o.say_behind(server.Pong { nonce: 6 })
+    let to = std.bytes.Bytes.new()
+    o.take(mut to, 6)
+    assert nonces(to) == [1, 4, 6]
+    assert o.is_held(6) && !o.has_next(6) && o.has_next(7)
+    o.take(mut to, 7)
+    assert nonces(to) == [1, 4, 6, 2, 3, 5] && o.is_empty() && o.total() == 0
+}
+
+/// Also when just one thing waits, or nothing.
+test "a client that is cut hears only why" {
+    for waits in 0..3u64 {
+        let o = Out.new()
+        for n in 1..=waits { o.say(server.Pong { nonce: n }, its(1), n == 2) }
+        o.say_behind(server.Pong { nonce: 7 })
+        // Nor does it wait for the log, in which that may never be.
+        o.waits_for_line(7)
+        o.says_last(server.Pong { nonce: 8 })
+        o.say(server.Pong { nonce: 9 }, its(1))
+        o.say_behind(server.Pong { nonce: 10 })
+        let to = std.bytes.Bytes.new()
+        o.take(mut to, 6)
+        assert nonces(to) == [8] && o.is_empty() && !o.is_held(6) && o.total() == 0 && !o.has_picture()
+    }
+}
+
+/// The view typed into goes on when the others stop, and so does one with little that waits. It stops too when it has as
+/// much, and all of them when twice that waits, wherever somebody types then.
+test "what waits for a client that does not read is bounded" {
+    let o = Out.new()
+    // A picture may be larger than all that, and puts no view behind by itself.
+    o.put(4, 1, 2 * BEHIND, true)
+    assert !o.is_behind(wire.StreamId { n: 4 }) && !o.is_behind(wire.StreamId { n: 1 })
+    o.put(1, 1, BEHIND)
+    o.types_into(2)
+    assert o.is_behind(wire.StreamId { n: 1 }) && !o.is_behind(wire.StreamId { n: 2 }) && !o.is_behind(wire.StreamId { n: 3 })
+    for view in [2u64, 3] { o.put(view, 1, BEHIND / 16) }
+    assert o.is_behind(wire.StreamId { n: 3 }) && !o.is_behind(wire.StreamId { n: 2 })
+    o.put(2, 1, BEHIND)
+    assert o.is_behind(wire.StreamId { n: 2 }) && o.is_behind(wire.StreamId { n: 4 })
+    o.types_into(3)
+    assert o.is_behind(wire.StreamId { n: 3 })
+}
+
+/// What the connection has keeps its order, so it gets no more before it wrote most of that.
+test "the connection has little of what waits" {
+    let o = Out.new()
+    for n in 1..=40 { o.put(1, n, 50_000) }
+    let to = std.bytes.Bytes.new()
+    for _ in 0..40 { o.on_way = to.len(); o.take(mut to, 0) }
+    assert to.len() >= AT_A_TIME && to.len() < 2 * AT_A_TIME
+    o.types_into(2)
+    o.put(2, 1)
+    o.on_way = 0
+    to.clear()
+    o.take(mut to, 0)
+    assert numbers(to)[0] == 201
+}

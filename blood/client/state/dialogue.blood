@@ -1,6 +1,6 @@
 /// The plugin action that is talking with this client, and what comes of each thing it asks.
-/// Everything is about the pane
-/// that had the focus when it began, and never about a later one.
+/// Pane-anchored dialogues stay bound to the pane that had focus when they began; unanchored
+/// dialogues (such as session-drop actions) are not tied to a single pane.
 namespace bphux.state
 
 priv const MOST_OPENED: u64 = 16
@@ -49,6 +49,17 @@ pub fn Core.begin_talk(mut c: Core, plugin: str) -> u64 {
     c.talking = t
     c.talks
 }
+
+/// Begins a dialogue not bound to a pane, so focus or pane changes do not end it.
+pub fn Core.begin_talk_unanchored(mut c: Core, plugin: str) -> u64 {
+    c.end_talk()
+    c.talks += 1
+    c.talking = Talking { number: c.talks, plugin: plugin.clone(), anchor: .None }
+    c.talks
+}
+
+/// True while a plugin dialogue is active on this connection.
+pub fn Core.is_talking(c: Core) -> bool { c.talking.number != 0 }
 
 /// Ends the dialogue: its question and its panes go with it.
 pub fn Core.end_talk(mut c: Core) {

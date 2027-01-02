@@ -1,0 +1,149 @@
+/// `phux agent emit` and `log`: the records of an agent's session.
+namespace phux.agents
+
+priv const TYPES: [str; 10] = ["session_start", "prompt", "tool_start", "tool_end", "notification", "ask", "stop", "session_end", "state", "provider_raw"]
+/// How long a record may be, with its line end.
+priv const LONGEST_RECORD: u64 = 16384
+
+/// Append one record to a pane's agent session
+///
+/// The record is one `AgentEventsJsonlV1` line: `--type` from the closed set (`session_start`, `prompt`,
+/// `tool_start`, `tool_end`, `notification`, `ask`, `stop`, `session_end`, `state`, `provider_raw`) and `--data`, a
+/// JSON object. The server stamps `seq` and `ts_ms` and derives the agent's lifecycle state from the stream. Only a
+/// local connection may append; a remote peer is refused with `not_producer`. Prints nothing on success.
+@derive(phux.Verb)
+@phux.Verb(name: "emit", order: 40, tool: "acts", tool_name: "phux_agent_emit",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Append one AgentEventsJsonlV1 record to a pane's AgentSession log. The server stamps `seq` and `ts_ms`; the caller supplies `type` (closed vocabulary) and an optional `data` object (default `{}`). The server derives the agent's lifecycle state from the stream (`prompt`/`tool_start` -> working, `ask` -> blocked, `stop` -> done, `session_end` -> retract). Returns the stamped header {schema_version, resource, seq, ts_ms, type}.")
+pub struct Emit {
+    /// The session: its resource id, the pane hosting it, or `%name`.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Record type, one of the closed `AgentEventsJsonlV1` set. A type outside it is refused as `record_invalid`, with
+    /// nothing written.
+    @phux.Verb(flag: "--type", value: "T", tool: "type", says: "Record type.",
+        schema: r#"{"minLength":null,"maxLength":null,"enum":["session_start","prompt","tool_start","tool_end","notification","ask","stop","session_end","state","provider_raw"]}"#)
+    pub event_type: str,
+    /// Record payload: a JSON object inline, or `-` to read it from stdin. `{}` when omitted.
+    @phux.Verb(flag: "--data", value: "JSON", tool: "data", schema: r#"{"type":"object"}"#, says: "Record payload, a JSON object. Omit for `{}`.")
+    pub data: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Emitted>,
+}
+
+/// Read a pane's agent session stream
+///
+/// The retained records arrive first and, with `--follow`, live records after them until Ctrl-C or the session
+/// closes. There is no `--timeout`. A follower that falls behind records the session has already evicted exits 1
+/// rather than skip them.
+@derive(phux.Verb)
+@phux.Verb(name: "log", order: 100, tool: "writes", tool_name: "phux_agent_log",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Read the retained AgentEventsJsonlV1 records of a pane's AgentSession: one bounded read of the server-side ring, never a live follow (a tool result is one text block; the CLI's `phux agent log --follow` is the streaming form). Returns {schema_version, resource, parent, provider, native_id, records: [{seq, ts_ms, type, data}]}.")
+pub struct Log {
+    /// The session: its resource id, the pane hosting it, or `%name`.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Keep streaming live records after the retained ones.
+    @phux.Verb(flag: "--follow")
+    pub follow: bool,
+    /// Return only the last N retained records.
+    @phux.Verb(flag: "--tail", value: "N", tool: "tail", schema: r#"{"type":"integer","minimum":1,"maximum":10000}"#)
+    pub tail: Option<u64>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Logged>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Emitted {
+    pub schema_version: u8 = 1,
+    pub resource: str,
+    pub seq: Option<u64>,
+    pub ts_ms: Option<u64>,
+    @std.Json(rename: "type")
+    pub kind: str,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Logged {
+    pub schema_version: u8 = 1,
+    pub resource: str,
+    pub parent: Option<str>,
+    pub provider: Option<str>,
+    pub native_id: Option<str>,
+    pub records: Vec<Kept>,
+}
+
+/// One record, with what the server put on it.
+@derive(std.Json, std.JsonSchema)
+pub struct Kept {
+    pub seq: u64,
+    pub ts_ms: u64,
+    @std.Json(rename: "type")
+    pub kind: str,
+    pub data: std.json.Value = .Null,
+}
+
+@derive(std.Json)
+priv struct Added { seq: u64, ts_ms: u64, asks: Option<phux.link.Asked> = .None }
+
+@derive(std.Json)
+priv struct Line { @std.Json(rename: "type") kind: str, data: std.json.Value }
+
+priv fn invalid(why: str) -> phux.Refusal {
+    no("agent emit", phux.refused("record_invalid", "record invalid: ${why}", "--type is one of ${std.text.join([t.clone() for t in TYPES], ", ")}; --data is a JSON object under 16 KiB", 2))
+}
+
+/// The line that is added.
+priv fn line_of(kind: str, data: Option<str>) -> str needs { phux.Io } fails { phux.Refusal } {
+    let text = match data {
+        .None => "{}",
+        .Some("-") => match try std.sys.Stdio.read_all_bytes(std.u64.MAX) { .Ok(all) => std.text.from_utf8_lossy(all.view_of().to_vec()), .Err(why) => fail invalid("--data - : ${why}") },
+        .Some(t) => t.clone(),
+    }
+    let value = match try std.json.Value.parse(text) { .Ok(v) => v, .Err(why) => fail invalid("--data is not JSON: ${phux.archive.told(why, text)}") }
+    if !TYPES.any({ t => t == kind }) { fail invalid("'${kind}' is not an AgentEventsJsonlV1 record type; use one of ${std.text.join([t.clone() for t in TYPES], ", ")}") }
+    if !(value is .Object { .. }) { fail invalid("record data must be a JSON object") }
+    let line = "${std.json.encode(Line { kind: kind.clone(), data: value })}\n"
+    if line.len() > LONGEST_RECORD { fail invalid("record is ${line.len()} bytes; the ceiling is ${LONGEST_RECORD}") }
+    line
+}
+
+priv fn emit(c: Emit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let line = line_of(c.event_type, c.data)?
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    let its = its_session(mut l, "agent emit", rest)?
+    let said: Option<Says> = if phux.link.view_of(l.current()?, its.block.block) is .Some(b) { detail_of<Says>(b) } else { .None }
+    let answer = match try l.call(its.block, "add", wire.Opaque { format: "agent.records/1", bytes: std.bytes.of_str(line) }) { .Ok(a) => a, .Err(why) => fail not_added(its, why) }
+    let added: Added = phux.link.read_json(answer)?
+    // Its first record says that the conversation is there, which is the one to go on with from now, unless the block
+    // has another agent before it.
+    if said is .Some(s) && s.fresh is .Some(f) && its.host is .Some(h) {
+        let begun = About { provider: s.provider.clone(), native_id: .Some(f.id.clone()) }
+        talks(mut l, h.key, first_in(l.current()?, h.key, .Some(its.block.block)) ?? begun, false, mut out)
+    }
+    if added.asks is .Some(asked) && its.host is .Some(h) { tell(mut l, h, asked, mut out) }
+    if out.json { out.answer(Emitted { resource: its.at.text(), seq: .Some(added.seq), ts_ms: .Some(added.ts_ms), kind: c.event_type.clone() }) }
+    0
+}
+
+/// Lets the block that the agent runs in tell what the record asks, if it is of a kind that takes this. The agent shows
+/// it in a dialog of its own. The record is kept either way.
+priv fn tell(mut l: phux.link.Link, h: Host, asked: phux.link.Asked, mut out: phux.Out) needs { phux.Io } {
+    let to = wire.BlockRef { host: l.hello().host, block: h.key }
+    let why = (try l.call(to, "ask", wire.Opaque { format: "terminal.ask/1", bytes: std.bytes.of_str(std.json.encode(asked)) })).err() ?? { return }
+    // It is refused while somebody waits for the answer to another question.
+    if why.code != "no_such_target" && why.code != "cli_error" { out.say(.Warn, "the record is kept, but its pane does not ask it: ${why.message}") }
+}
+
+/// The creator of sessions says in the first word which kind of reason it is.
+priv fn not_added(its: Its, why: phux.Refusal) -> phux.Refusal {
+    if why.code == "permission_denied" {
+        return no("agent emit", phux.refused("not_producer", "this connection may not append to ${its.at.text()}: ${why.message}",
+            "append from a local connection (this machine's socket or localhost); a remote peer cannot feed a session, and an SDK-owned session takes appends only from its native controller", 2))
+    }
+    if why.code != "cli_error" { return why.clone() }
+    if (try why.message.strip_prefix("record_invalid: ")) is .Ok(rest) { return invalid(rest) }
+    if (try why.message.strip_prefix("overflow: ")) is .Ok(rest) { return no("agent emit", phux.refused("overflow", "overflow: ${rest}", "raise `defaults.agent-log-bytes`, or emit smaller records", 2)) }
+    no("agent emit", phux.refused("agent_session_refused", "refused: ${why.message}", "run `phux doctor` for a health check", 1))
+}

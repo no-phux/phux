@@ -1,0 +1,98 @@
+/// What became of the answers that were given: each is passed on once, and a question has one on its way at a time.
+namespace agents
+
+/// So many are remembered.
+pub const MOST_ANSWERS: u64 = 512
+
+/// One question, as an answer names it.
+@derive(Eq)
+pub struct Of { pub block: wire.BlockKey, pub ask: wire.AskId, pub revision: u64 }
+
+/// What its creator said, or that nobody can tell.
+@derive(Eq)
+pub struct Said { pub verdict: wire.Verdict, pub why: Option<str> = .None }
+
+pub fn Said.unknown() -> Said { Said { verdict: .Unknown } }
+
+/// A client, and its request.
+@derive(Copy, Eq, Show)
+pub struct Waiter { pub client: u32, pub request: u32 }
+
+pub struct Given {
+    operation: wire.OperationId,
+    of: Of,
+    /// The same question of a later run is another one.
+    run: Option<wire.RunId>,
+    /// The creator that it was passed on to. Only that one can say what became of it.
+    to: u64 = 0,
+    waiting: Vec<Waiter>,
+    /// Its creator took too long. What it says after that is told to nobody.
+    is_late: bool = false,
+    said: Option<Said> = .None,
+}
+
+pub struct Answers { all: Vec<Given> = [] }
+
+pub fn Answers.new() -> Answers { Answers {} }
+
+pub enum Known {
+    New,
+    /// It is on its way, and who asked hears of it too.
+    OnItsWay,
+    Judged(Said),
+    /// Another answer had this id.
+    Other,
+}
+
+priv fn Answers.find(a: Answers, operation: wire.OperationId) -> Option<u64> { a.all.find_index { g => g.operation == operation } }
+
+pub fn Answers.ask(mut a: Answers, operation: wire.OperationId, of: Of, waiter: Waiter) -> Known {
+    let .Some(i) = a.find(operation) else { return .New }
+    if a.all[i].of != of { return .Other }
+    if a.all[i].said is .Some(said) { return .Judged(said.clone()) }
+    if a.all[i].is_late { return .Judged(Said.unknown()) }
+    a.all[i].waiting.push(waiter)
+    .OnItsWay
+}
+
+/// Whether another answer to this is on its way.
+pub fn Answers.is_answered(a: Answers, of: Of, run: Option<wire.RunId>) -> bool { a.all.any { g => g.said is .None && g.of == of && g.run == run } }
+
+/// It was passed on. False if there is no room for it: what nobody has judged yet is not forgotten.
+pub fn Answers.give(mut a: Answers, operation: wire.OperationId, of: Of, run: Option<wire.RunId>, to: u64, waiter: Waiter) -> bool {
+    if a.all.len() >= MOST_ANSWERS {
+        let .Some(oldest) = (a.all.find_index { g => g.said is .Some(_) }) else { return false }
+        let _ = a.all.remove(oldest) ?? { return false }
+    }
+    a.all.push(Given { operation, of: of.clone(), run, to, waiting: [waiter] })
+    true
+}
+
+/// Whether the word of the creator `to` on it counts: it was passed on to that one, for that question of that run.
+pub fn Answers.is_for(a: Answers, operation: wire.OperationId, block: wire.BlockKey, run: wire.RunId, ask: wire.AskId, to: u64) -> bool {
+    a.all.any { g => g.operation == operation && g.of.block == block && g.of.ask == ask && g.to == to && g.run == Option.Some(run) }
+}
+
+/// Which revision of its question this answer is for.
+pub fn Answers.revision_of(a: Answers, operation: wire.OperationId) -> Option<u64> { .Some(a.all[a.find(operation)?].of.revision) }
+
+/// Nobody judged it in time. Who waited is told that nobody knows.
+pub fn Answers.late(mut a: Answers, operation: wire.OperationId) -> Vec<Waiter> {
+    let .Some(i) = a.find(operation) else { return [] }
+    if a.all[i].said is .Some(_) { return [] }
+    a.all[i].is_late = true
+    std.mem.take(mut a.all[i].waiting)
+}
+
+/// Its creator judged it. One that was late stays unknown, as that was told already.
+pub fn Answers.judge(mut a: Answers, operation: wire.OperationId, said: Said) -> Vec<Waiter> {
+    let .Some(i) = a.find(operation) else { return [] }
+    if a.all[i].said is .Some(_) { return [] }
+    a.all[i].said = .Some(if a.all[i].is_late { Said.unknown() } else { said.clone() })
+    std.mem.take(mut a.all[i].waiting)
+}
+
+/// What this creator did not judge, which went away.
+pub fn Answers.lost(a: Answers, to: u64) -> Vec<wire.OperationId> {
+    [g.operation for g in a.all if g.said is .None && g.to == to]
+}

@@ -179,7 +179,7 @@ exit 1
 /** What the name of an archive says: phux-vX.Y.Z-TARGET.tar.gz, or phux-CHANNEL.COMMIT-TARGET.tar.gz. */
 export function build(name: string): { channel: string; id: string; target: string } {
   const [, version, moving, sha, target = ""] =
-    /^phux-(?:v(\d+\.\d+\.\d+)|(next|blood)\.([0-9a-f]{40}))-(.*)\.tar\.gz$/.exec(name) ?? [];
+    /^phux-(?:v(\d+\.\d+\.\d+)|(next)\.([0-9a-f]{40}))-(.*)\.tar\.gz$/.exec(name) ?? [];
   const id = version ?? sha;
   if (id === undefined) throw new Failure(`${name} is not named like an archive of phux`);
   return { channel: moving ?? "stable", id, target };
@@ -196,6 +196,8 @@ export class Home {
     this.phux = join(folder, "bin/phux");
     this.env = {
       HOME: folder,
+      // By this phux knows a home that is for a try, and a Mac's is not /tmp.
+      TMPDIR: tmpdir(),
       PATH: "/usr/bin:/bin",
       SHELL: "/bin/sh",
       PS1: "ready>",
@@ -383,6 +385,24 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
   return failed;
 }
 
+/** A server of `home`, and what it said, for when nobody can reach it. */
+export function serves(home: Home, args: readonly string[], env: Env) {
+  const log = join(home.folder, "server.said");
+  const server = Bun.spawn([home.phux, "server", ...args], {
+    env,
+    cwd: home.folder,
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: Bun.file(log),
+  });
+  const said = () => {
+    const end = server.exitCode ?? server.signalCode;
+    const state = end === null ? "it runs" : `it ended with ${String(end)}`;
+    return `${state}, and said: ${existsSync(log) ? readFileSync(log, "utf8") : ""}`;
+  };
+  return { server, said };
+}
+
 /** Fails unless ARCHIVE attaches with the client it carries, and says why when it cannot. */
 export async function packedCheck(archive: string, say: (line: string) => void): Promise<void> {
   // Short: a socket's path has a limit of about a hundred bytes.
@@ -391,17 +411,13 @@ export async function packedCheck(archive: string, say: (line: string) => void):
   try {
     await home.install(resolve(archive));
     home.configure();
-    server = Bun.spawn([home.phux, "server", "--exit-after-idle", "120s"], {
-      env: home.env,
-      cwd: home.folder,
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
+    const started = serves(home, ["--exit-after-idle", "120s"], home.env);
+    server = started.server;
     await until(
-      () => existsSync(join(home.folder, "run/s")),
-      () => "the server",
+      () => existsSync(join(home.folder, "run/s")) || server?.exitCode !== null,
+      () => `the server: ${started.said()}`,
     );
+    if (server.exitCode !== null) throw new Failure(`the server: ${started.said()}`);
     await run([home.phux, "new", "--json", "-s", SESSION, "--", "/bin/sh"], home.env);
     const failed = await cases(home, say);
     if (failed > 0) throw new Failure(`${String(failed)} cases failed`);

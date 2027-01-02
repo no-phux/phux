@@ -1,0 +1,116 @@
+/// What phux 1.x keeps besides the records of its server, for `phux preview-upgrade`.
+namespace phuxd
+
+/// One of these.
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct RestItem {
+    /// What it is, for a program.
+    pub what: str,
+    /// What there is of it.
+    pub found: str,
+    /// What becomes of it.
+    pub fate: str,
+    /// Why it could not be looked at.
+    @std.Json(omit_empty: true)
+    pub fault: Option<str> = .None,
+}
+
+pub fn RestItem.text(i: RestItem) -> str { if i.fault is .Some(why) { "${i.found}: could not be read, please look at it: $why" } else { "${i.found}: ${i.fate}" } }
+
+/// The store of mail and claims is the same file in 2.0. Its missions stay in it, and the plugin of that name can bring the tasks.
+priv const WORK_FATE: str = "2.0 goes on with the same mail and claims. The tasks stay where they are: `phux plugin enable mission`, then `phux mission import` in a session brings them"
+/// 2.0 reads the same files.
+priv const DEVICES_FATE: str = "2.0 lets them in as before"
+priv const SCROLLBACK_FATE: str = "stays where it is, and 2.0 does not show it"
+priv const AUTOSAVE_FATE: str = "stays where it is: 2.0 keeps its sessions itself and does not read it"
+/// Of a file that lists who may come in.
+priv const MOST_OF_LIST: u64 = 16 * 1024 * 1024
+
+/// Where a 1.x phux keeps its things.
+pub struct OldPlaces { pub store: str, pub work: str, pub tokens: str, pub keys: str, pub autosave: str }
+
+/// Those of the 1.x server on `socket`, by the variables that it goes by.
+pub fn old_places(socket: str) -> OldPlaces needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let state = place.state_dir()
+    OldPlaces {
+        store: place.old_store(socket), work: "$state/work/work-v1.sqlite", tokens: std.sys.Env.var_non_empty("PHUX_WS_TOKENS") ?? "$state/remote-tokens",
+        keys: std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS") ?? "$state/workload-keys", autosave: "$state/workspace.json",
+    }
+}
+
+/// Whatever there is. Nothing is said of what there is none of.
+pub fn rest_of(at: OldPlaces, dir: str) -> Vec<RestItem> needs { store.Io, std.sys.Fs } {
+    let all: [(str, str, str, Result<Option<str>, Refused>); 4] = [
+        ("work", "mail, claims and missions", WORK_FATE, try work_in(at.work, dir)),
+        ("devices", "paired devices and keys", DEVICES_FATE, try devices_in(at)),
+        ("scrollback", "saved scrollback", SCROLLBACK_FATE, try scrollback_in(at.store)),
+        ("autosave", "the autosave file", AUTOSAVE_FATE, try autosave_at(at.autosave)),
+    ]
+    let out: Vec<RestItem> = []
+    for (what, name, fate, got) in all {
+        match got {
+            .Ok(.Some(found)) => out.push(RestItem { what: what.clone(), found: found.clone(), fate: fate.clone() }),
+            .Ok(.None) => {},
+            // One line, whatever is in it.
+            .Err(no) => out.push(RestItem { what: what.clone(), found: name.clone(), fate: fate.clone(), fault: .Some(a_name(no.why) ?? "it says nothing") }),
+        }
+    }
+    out
+}
+
+/// `1 key`, `2 keys`.
+pub fn count_of(n: u64, one: str) -> str { "$n $one${if n == 1 { "" } else { "s" }}" }
+
+/// `2 keys, 1 claim`, without those that there are none of.
+priv fn counts_of(all: [(u64, str, str)]) -> Option<str> {
+    let some = ["${count_of(n, one)}$more" for (n, one, more) in all if n > 0]
+    if some.is_empty() { .None } else { .Some(std.text.join(some, ", ")) }
+}
+
+priv fn work_in(path: str, dir: str) -> Option<str> needs { store.Io } fails { Refused } {
+    std.os.mkdir_bytes(std.bytes.of_str(dir), 0o700) catch { why => fail refused("$why") }
+    let now = std.time.wall_ns() / 1_000_000_000
+    let all = store.counts_in(path, dir, [
+        "SELECT COUNT(*) FROM mail_delivery WHERE read_at IS NULL", "SELECT COUNT(*) FROM claim WHERE expires_at > $now", "SELECT COUNT(*) FROM objective WHERE archived = 0",
+    ]) catch { no => fail refused(no.why) }
+    let .Some(n) = all else { return .None }
+    .Some(counts_of([(n[0].to_u64(), "message", " nobody has read"), (n[1].to_u64(), "claim", ""), (n[2].to_u64(), "open mission task", "")]) ?? "mail and missions, all of them done")
+}
+
+@derive(std.Json)
+priv struct LetIn { credentials: Vec<LetInOne> = [] }
+@derive(std.Json)
+priv struct LetInOne { id: str, revoked_at: std.json.Value = std.json.Value.Null }
+
+/// How many may come in by this file. A device whose token was made again has a record for each.
+priv fn let_in(path: str) -> u64 needs { std.sys.Fs } fails { Refused } {
+    let is = match try place.at_end(path) { .Ok(is) => is, .Err(why) => { if why.kind is .NotFound { return 0 }; fail refused("$why") } }
+    if !(is.kind is .File) || is.len > MOST_OF_LIST { fail refused("$path is no file, or too large") }
+    let bytes = std.sys.Fs.read(path) catch { why => fail refused("$why") }
+    let all = std.json.decode_bytes<LetIn>(bytes) catch { why => fail refused("$path: ${why.format()}") }
+    let ids = [one.id.clone() for one in all.credentials if one.revoked_at.is_null()]
+    ids.sort()
+    ids.dedup()
+    ids.len()
+}
+
+priv fn devices_in(at: OldPlaces) -> Option<str> needs { std.sys.Fs } fails { Refused } { counts_of([(let_in(at.tokens)?, "paired device", ""), (let_in(at.keys)?, "key", "")]) }
+
+priv fn size_text(bytes: u64) -> str { if bytes < 1_000_000 { "less than 1 MB" } else { "${(bytes + 999_999) / 1_000_000} MB" } }
+
+priv fn scrollback_in(old: str) -> Option<str> needs { std.sys.Fs } fails { Refused } {
+    let dir = "${old.strip_suffix(".sqlite3") ?? old}.scrollback"
+    let all = match try std.sys.Fs.list(dir) { .Ok(all) => all.clone(), .Err(why) => { if why.kind is .NotFound { return .None }; fail refused("$why") } }
+    let (panes, bytes) = (0u64, 0u64)
+    for one in all {
+        let is = std.sys.Fs.lstat("$dir/${one.name}") catch { why => fail refused("$why") }
+        if is.kind is .File { panes += 1; bytes += is.len }
+    }
+    if panes == 0 { .None } else { .Some("saved scrollback of ${count_of(panes, "pane")}, ${size_text(bytes)}") }
+}
+
+priv fn autosave_at(path: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let is = match try place.at_end(path) { .Ok(is) => is, .Err(why) => { if why.kind is .NotFound { return .None }; fail refused("$why") } }
+    let when = std.time.local(is.modified) catch { why => fail refused("$why") }
+    .Some("the autosave file of ${std.time.format_civil(when, "%Y-%m-%d %H:%M")}")
+}

@@ -96,6 +96,8 @@ pub enum Ask {
     Divide { of: Edge, ratio: f32 },
     /// Puts a session where another of its computer stands, which makes room. Both are keys.
     MoveSession { line: LineId, key: str, onto: str },
+    /// Drops a dragged session onto another computer for a session-drop plugin action.
+    DropSession { from_computer: str, from_line: LineId, session: str, session_key: str, to_computer: str },
     MoveTab { on: PaneRef, to: u64 },
     /// Folds the session of that key in the list, or unfolds it.
     Fold { computer: str, key: str, on: bool },
@@ -161,6 +163,8 @@ pub enum Ask {
     /// The cursor where a program did not choose one.
     Cursor { shape: vt.CursorShape },
     Rebind { keys: Vec<(Chord, str)>, after: Vec<(Vec<Chord>, str)> },
+    /// The keys of copy mode, as `config.toml` has them for every client.
+    CopyKeys { keys: bphux.input.CopyKeys },
     /// The computers whose panes may use this one's ssh-agent.
     Lend { to: Vec<str> },
     /// What each plugin may do, by its id, as the settings say.
@@ -168,7 +172,8 @@ pub enum Ask {
     /// The settings changed, and with them maybe the plugins that are on.
     ListPlugins,
     /// The answer to the card of a plugin: let it, or run it again. No puts the card away.
-    PluginCard { yes: bool },
+    /// `asked` is what it said, and another one is not answered.
+    PluginCard { yes: bool, asked: str },
     /// Shows once more how it failed last.
     PluginFailure { id: str },
     /// Finds out what is under the pointer there, for `Facts.under`.

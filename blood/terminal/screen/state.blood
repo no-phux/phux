@@ -1,0 +1,122 @@
+/// What a terminal shows, row by row and cell by cell, for a program that reads it.
+namespace terminal
+
+@derive(Copy, Eq, Show)
+pub enum Color { Usual, Palette(u8), Rgb(u8, u8, u8) }
+
+@derive(Copy, Eq, Show)
+pub struct Look {
+    pub bold: bool, pub faint: bool, pub italic: bool, pub underline: bool, pub blink: bool, pub inverse: bool, pub invisible: bool,
+    pub strikethrough: bool, pub overline: bool, pub fg: Color, pub bg: Color,
+}
+
+/// How one cell looks, where that is not as usual.
+pub struct CellLook { pub col: u16, pub row: u16, pub semantic: Option<str>, pub style: Look }
+
+/// Rows without the blanks at their end, and which of them go on in the next.
+pub struct Rows { pub lines: Vec<str> = [], pub wraps: Vec<u32> = [] }
+
+pub struct State {
+    pub size: Size,
+    pub cursor: vt.Cursor,
+    pub is_cursor_shown: bool,
+    pub title: str,
+    pub screen: Rows,
+    pub above: Rows,
+    /// Whether there is more above than was asked for.
+    pub is_cut: bool,
+    pub cells: Option<Vec<CellLook>>,
+}
+
+/// The screen and the last `lines` rows above it. With `cells`, those that do not look as usual are in it too.
+pub fn Screen.state(mut s: Screen, lines: u64, cells: bool) -> State {
+    let past = s.past()
+    let from = past - std.num.min(lines, past)
+    let above = s.rows(from, past)
+    let screen = s.rows(past, past + s.size.rows.to_u64())
+    let looks: Option<Vec<CellLook>> = if cells { .Some(s.looks(past)) } else { .None }
+    engine.close_rows(mut s.term)
+    State {
+        size: s.size, cursor: engine.active_screen(s.term.vt).cursor, is_cursor_shown: s.term.vt.modes.cursor_visible,
+        title: s.title(), screen: move screen, above: move above, is_cut: lines > 0 && from > 0, cells: move looks,
+    }
+}
+
+priv fn Screen.rows(mut s: Screen, from: u64, to: u64) -> Rows {
+    let rows = Rows {}
+    for row in from..to {
+        let (text, goes_on) = s.row_text(row)
+        if goes_on { rows.wraps.push((row - from).to_u32()) }
+        rows.lines.push(std.text.trim_end(text))
+    }
+    rows
+}
+
+/// A row with the blanks at its end, and whether its line goes on in the next. `engine.close_rows` has to follow.
+pub fn Screen.row_text(mut s: Screen, row: u64) -> (str, bool) {
+    let goes_on = s.goes_on(row)
+    let all = engine.active_screen(s.term.vt)
+    let pen = engine.new_pen(engine.EMIT_PLAIN)
+    let span = engine.Span { from: vt.AbsPoint.new(row, 0), to: vt.AbsPoint.new(row, s.size.cols.to_u64() - 1), rectangle: false }
+    engine.put_row_of(mut pen, all, row, span, engine.Look { emit: engine.EMIT_PLAIN, unwrap: false, trim: false })
+    (std.text.from_utf8_lossy(pen.out.view_of()), goes_on)
+}
+
+pub fn Screen.goes_on(mut s: Screen, row: u64) -> bool {
+    engine.open_rows(mut s.term, s.term.vt.is_alt_screen(), row - std.num.min(row, 1), row)
+    engine.active_screen(s.term.vt).row_meta(row).is_wrapped()
+}
+
+priv fn Screen.looks(mut s: Screen, past: u64) -> Vec<CellLook> {
+    let found: Vec<CellLook> = []
+    for row in 0..s.size.rows {
+        let all = engine.active_screen(s.term.vt)
+        for col in 0..s.size.cols {
+            let info = engine.cell_info(all, past + row.to_u64(), col.to_u64())
+            if look_of(info, row, col) is .Some(look) { found.push(look) }
+        }
+    }
+    found
+}
+
+/// None for a cell like any other, and for the second half of a wide one.
+priv fn look_of(info: engine.CellInfo, row: u16, col: u16) -> Option<CellLook> {
+    let cell = vt.Cell.from_raw(info.raw)
+    if cell.width_bits() == vt.WIDE_TAIL { return .None }
+    let semantic: Option<str> = match cell.semantic() { .Prompt => .Some("prompt"), .Input => .Some("input"), _ => .None }
+    let style = engine.c_style(info.style)
+    if engine.is_background(info.raw) { style = engine.background_style(info.raw) }
+    if semantic is .None && is_usual(style) { return .None }
+    .Some(CellLook { col, row, semantic, style: look(style) })
+}
+
+/// The bits are those of `engine.c_style`; the kind of underline is in the upper byte.
+priv fn look(s: engine.CStyle) -> Look {
+    let f = s.flags
+    Look {
+        bold: f & 1 != 0, italic: f & 2 != 0, faint: f & 4 != 0, blink: f & 8 != 0, inverse: f & 16 != 0, invisible: f & 32 != 0, strikethrough: f & 64 != 0,
+        overline: f & 128 != 0, underline: f >> 8 != 0, fg: color(s.fg), bg: color(s.bg),
+    }
+}
+
+priv fn color(c: engine.CColor) -> Color { match c.tag { 1 => .Palette(c.r), 2 => .Rgb(c.r, c.g, c.b), _ => .Usual } }
+
+/// The color of an underline alone is not told.
+priv fn is_usual(style: engine.CStyle) -> bool { style.flags == 0 && style.fg.tag == 0 && style.bg.tag == 0 }
+
+/// How a screen is drawn.
+@derive(Copy)
+pub struct Drawing { pub as_html: bool = false, pub unwrap: bool = false }
+
+/// It drawn as HTML or as sequences, with the last `lines` rows above it, if that is at most `most` bytes.
+pub fn Screen.rendered(mut s: Screen, how: Drawing, lines: u64, most: u64) -> Result<std.bytes.Bytes, u64> {
+    let past = s.past()
+    let emit = if how.as_html { engine.EMIT_HTML } else { engine.EMIT_VT }
+    let pen = engine.new_pen(emit)
+    let alternate = s.term.vt.is_alt_screen()
+    let from = vt.AbsPoint.new(past - std.num.min(lines, past), 0)
+    let to = vt.AbsPoint.new(past + s.size.rows.to_u64() - 1, s.size.cols.to_u64() - 1)
+    engine.put_contents(mut pen, mut s.term, alternate, engine.Span { from, to, rectangle: false }, engine.Look { emit, unwrap: how.unwrap, trim: true })
+    engine.close_rows(mut s.term)
+    if pen.out.len() > most { .Err(pen.out.len()) } else { .Ok(move pen.out) }
+}

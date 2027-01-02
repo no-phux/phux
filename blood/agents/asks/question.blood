@@ -1,0 +1,293 @@
+/// The one question that a block asks at a time: asked by a command that waits for the answer, by a program that wants
+/// it typed, or by a program that shows it itself and only tells of it.
+namespace agents
+
+/// The longest answer that is typed.
+pub const MOST_TYPED: u64 = 1000
+priv const MOST_PROPOSED: u64 = 16
+/// So many answers are kept for who asked.
+pub const MOST_OVER: u64 = 16
+pub const LONGEST_LINE: u64 = 256
+/// How long a page waits to be opened. Who asked may be gone by then.
+pub const LINK_MS: u64 = 60_000
+/// How long it is believed that somebody waits for an answer. A command that was killed can't take its question back.
+pub const LAPSE_NS: u64 = 30_000_000_000
+
+/// The program that has the keyboard of a terminal.
+@derive(Copy, Eq, Show)
+pub struct Front {
+    /// Its process group, and when that began, so that nobody else is taken for it.
+    pub pgid: i32,
+    pub started: u64,
+    /// It reads each key, and not lines as a shell does.
+    pub reads_keys: bool,
+}
+
+pub fn Front.is_same(f: Front, other: Front) -> bool { f.pgid == other.pgid && f.started == other.started }
+
+@derive(Copy, Eq, Show)
+pub enum By {
+    /// A program that wants the answer typed. None: nobody knows which.
+    Program(Option<Front>),
+    /// A program shows it itself. `waits` once it was seen to wait.
+    Dialog { front: Option<Front>, waits: bool },
+    /// Somebody reads the answer with a command.
+    Command,
+}
+
+/// What somebody asks.
+pub struct Asks {
+    pub question: str,
+    pub suggestions: Vec<str> = [],
+    pub link: Option<wire.WebLink> = .None,
+}
+
+/// What became of a question that a command asked.
+@derive(Eq)
+pub enum Became { Open, Answered(str), Withdrawn }
+
+@derive(Eq)
+pub struct Over { id: str, revision: u64, became: Became }
+
+pub struct Question {
+    open: Option<wire.Ask> = .None,
+    by: By = .Program(.None),
+    /// Counts the questions. It begins with the time, as a later server counts on.
+    asked: u64,
+    over: Vec<Over> = [],
+    /// When whoever asked said last that it waits, if it did.
+    heard: Option<u64> = .None,
+    /// Those of the runs before.
+    lost: Vec<Name> = [],
+}
+
+/// What the next run is told of a question. Its words and its answer may be a secret, so they are never written.
+@derive(Eq, std.Json)
+pub struct Name { pub id: str, pub revision: u64, @std.Json(omit_empty) pub is_open: Option<bool> = .None }
+
+/// What is to be told: a question that is over, and one that is new.
+pub struct Turn { pub revision: u64, pub over: Option<wire.AskId> = .None, pub ask: Option<wire.Ask> = .None }
+
+/// What an answer leads to.
+@derive(Eq)
+pub enum Judged {
+    Says(wire.Verdict, Option<str>),
+    /// This line is to be typed, and the question is over once it was.
+    Types(str),
+}
+
+pub fn Question.new(now: wire.Stamp) -> Question { Question { asked: now.n } }
+
+priv fn Question.is_waited_for(q: Question) -> bool { q.open is .Some(_) && q.by is .Command }
+
+pub fn Question.end_if_over(mut q: Question, now: wire.Stamp) {
+    let over = if q.open is .Some(ask) { if ask.until is .Some(until) { until.n <= now.n } else { false } } else { false }
+    if over { let _ = q.close() }
+}
+
+/// A program that is not asked through a command says what it asks now, or that it asks nothing.
+pub fn Question.asks(mut q: Question, asks: Option<Asks>, front: Option<Front>, now: wire.Stamp) -> Turn {
+    q.end_if_over(now)
+    if q.is_waited_for() { return Turn { revision: q.asked } }
+    q.asked += 1
+    let over = q.close()
+    q.by = .Program(front)
+    if asks is .Some(a) {
+        if (try new_ask("${q.asked}", a, q.asked, now)) is .Ok(ask) { q.open = .Some(wire.Ask { answerable: front is .Some(_), ..ask }) }
+    }
+    Turn { revision: q.asked, over, ask: q.open.clone() }
+}
+
+/// Asks under a name. The same words again are the same question.
+pub fn Question.ask(mut q: Question, id: str, asks: Asks, by: By, now: wire.Stamp) -> Turn fails { Bad } {
+    q.end_if_over(now)
+    if q.is_waited_for() && by is .Dialog { .. } { fail bad("somebody waits for the answer to another question there") }
+    let made = new_ask(id, asks, q.asked + 1, now)?
+    let fresh = wire.Ask { answerable: !(by is .Dialog { .. }), ..made }
+    if q.open is .Some(open) {
+        if open.id == fresh.id && same_words(open, fresh) && (q.by is .Command) == (by is .Command) {
+            q.by = by
+            return Turn { revision: open.revision }
+        }
+    }
+    q.asked += 1
+    let over = q.close()
+    if over == Option.Some(fresh.id.clone()) { over = .None }
+    q.by = by
+    q.open = .Some(fresh.clone())
+    Turn { revision: q.asked, over, ask: .Some(fresh) }
+}
+
+pub fn Question.close(mut q: Question) -> Option<wire.AskId> { q.settle(.Withdrawn) }
+
+priv fn Question.settle(mut q: Question, move became: Became) -> Option<wire.AskId> {
+    let ask = std.mem.take(mut q.open)?
+    q.heard = .None
+    if q.by is .Command {
+        if q.over.len() == MOST_OVER { q.over = q.over[1..].to_vec() }
+        q.over.push(Over { id: ask.id.text(), revision: ask.revision, became })
+    }
+    .Some(ask.id)
+}
+
+/// The program that showed a question goes on, by its own word.
+pub fn Question.went_on(mut q: Question) -> Option<wire.AskId> { if q.by is .Dialog { .. } { q.close() } else { .None } }
+
+/// What became of a question that a command asked. Without a revision the newest of that name is meant.
+pub fn Question.became(mut q: Question, id: str, revision: Option<u64>, now: wire.Stamp) -> Option<Became> {
+    q.end_if_over(now)
+    if q.by is .Command { if q.open is .Some(ask) { if ask.id.text() == id && (revision ?? ask.revision) == ask.revision { return .Some(.Open) } } }
+    let at = q.over.len()
+    while at > 0 {
+        at -= 1
+        if q.over[at].id == id && (revision ?? q.over[at].revision) == q.over[at].revision { return .Some(q.over[at].became.clone()) }
+    }
+    .None
+}
+
+/// Whoever asked says that it waits, or that it does not any more: then it stays open.
+pub fn Question.hears(mut q: Question, id: str, revision: Option<u64>, waits: bool, now: Now) {
+    if q.became(id, revision, now.at) == Option.Some(.Open) { q.heard = if waits { .Some(now.ns) } else { .None } }
+}
+
+/// Takes it back if whoever asked is gone.
+pub fn Question.lapse(mut q: Question, now: u64) -> Option<wire.AskId> { if now >= q.heard? + LAPSE_NS { q.close() } else { .None } }
+
+/// Those of commands that the next run is to know, the newest last.
+pub fn Question.names(mut q: Question, now: wire.Stamp) -> Vec<Name> {
+    q.end_if_over(now)
+    let all = q.lost.clone()
+    for one in q.over { all.push(Name { id: one.id.clone(), revision: one.revision }) }
+    if q.is_waited_for() { if q.open is .Some(ask) { all.push(Name { id: ask.id.text(), revision: ask.revision, is_open: .Some(true) }) } }
+    all[all.len().saturating_sub(MOST_OVER)..].to_vec()
+}
+
+/// For a run that begins where these were asked before.
+pub fn Question.after(lost: Vec<Name>, now: wire.Stamp) -> Question { Question { lost: [Name { is_open: .None, ..one.clone() } for one in lost], ..Question.new(now) } }
+
+/// Whether an earlier run had it.
+pub fn Question.is_lost(q: Question, id: str, revision: Option<u64>) -> bool { q.lost.any({ one => one.id == id && (revision ?? one.revision) == one.revision }) }
+
+/// What the next run shows of the one that was open.
+pub fn lost_line(names: Vec<Name>) -> Option<str> {
+    let open = names.find({ one => one.is_open == Option.Some(true) })?
+    // It comes from a file, and is drawn.
+    .Some("\x1b[2m-- `phux ask` had the question \"${only(open.id, is_plain)}\" open here. It ended with what ran here, and nobody had answered it. --\x1b[0m\r\n")
+}
+
+/// Who asked takes it back.
+pub fn Question.take_back(mut q: Question, id: str, revision: Option<u64>, now: wire.Stamp) -> Option<wire.AskId> {
+    if q.became(id, revision, now) == Option.Some(.Open) { q.close() } else { .None }
+}
+
+/// The program was seen to do this. One that waited and goes on has its answer.
+pub fn Question.is_seen(mut q: Question, activity: wire.Activity) -> Option<wire.AskId> {
+    let .Dialog { front, waits } = q.by else { return .None }
+    match activity {
+        .NeedsYou => { q.by = .Dialog { front, waits: true }; .None },
+        .Unknown | .Idle => .None,
+        _ => if waits { q.close() } else { .None },
+    }
+}
+
+/// The same by its own word: that it is idle is no guess then.
+pub fn Question.is_told(mut q: Question, activity: wire.Activity) -> Option<wire.AskId> {
+    if q.by is .Dialog { waits: true, .. } && activity == .Idle { q.close() } else { q.is_seen(activity) }
+}
+
+/// What a program asked goes with it.
+pub fn Question.asker(q: Question) -> Option<Front> {
+    if q.open is .None { return .None }
+    match q.by { .Program(front) => front, .Dialog { front, .. } => front, .Command => .None }
+}
+
+/// Judges an answer. It is typed only for the program that asked, and while that reads the keyboard: a shell would run
+/// it as a command.
+pub fn Question.answer(mut q: Question, id: wire.AskId, revision: u64, reply: wire.Open<wire.Reply>, front: Option<Front>) -> Judged {
+    let .Some(open) = q.open.clone() else { return .Says(.TooLate, .None) }
+    if open.id != id || open.revision != revision { return .Says(.TooLate, .None) }
+    let .Some(text) = text_of(reply, open) else { return refused("the answer is empty, too long or more than one line") }
+    let by = match q.by {
+        .Program(by) => by,
+        .Dialog { .. } => return refused("the agent asks this in its pane; answer there"),
+        .Command => { let _ = q.settle(.Answered(text)); return .Says(.Taken, .None) },
+    }
+    let .Some(by) = by else { return refused("phux types an answer only for an agent it knows, and another program asked; answer in its terminal") }
+    let is_there = if front is .Some(f) { f.is_same(by) && f.reads_keys } else { false }
+    if !is_there { return refused("the agent that asked does not read the keyboard now, so the answer was not typed") }
+    .Types(text)
+}
+
+/// The answer that was to be typed is on its way.
+pub fn Question.was_typed(mut q: Question) { q.open = .None }
+
+priv fn refused(why: str) -> Judged { .Says(.Refused, .Some(why.clone())) }
+
+// ---- Its words ----
+
+priv fn is_plain(c: u32) -> bool { !is_control(c) }
+pub fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
+
+/// No space, and nothing that turns the direction of a line.
+pub fn is_drawn(c: u32) -> bool {
+    let is_space = c <= 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x205f || c == 0x3000
+    let turns = c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x2028 && c <= 0x202f) || (c >= 0x2066 && c <= 0x2069)
+    !is_space && !turns && !is_control(c)
+}
+
+/// The text without what `keeps` does not want.
+pub fn only(text: str, keeps: (u32) -> bool) -> str {
+    let out = ""
+    for c in std.text.chars(text) { if keeps(c) { std.text.push_char(mut out, c) } }
+    out
+}
+
+/// The question on one line, and whole if that leaves something out.
+priv fn in_words(question: str) -> (str, Option<str>) {
+    let words = question.split_whitespace()
+    let title = only(std.text.join(words, " "), is_plain)
+    let is_cut = title.len() > LONGEST_LINE
+    if is_cut { title = "${title[..title.floor_char_boundary(LONGEST_LINE - 3)]}…" }
+    let whole = question.trim()
+    let body: Option<str> = if is_cut || whole.contains("\n") { .Some(only(whole, { c => is_plain(c) || c == '\n' || c == '\t' })) } else { .None }
+    (title, body)
+}
+
+priv fn new_ask(id: str, asks: Asks, revision: u64, now: wire.Stamp) -> wire.Ask fails { Bad } {
+    let id = wire.AskId.new(id) catch { why => fail Bad { why: why.text() } }
+    let (title, body) = in_words(asks.question)
+    let options: Vec<wire.AskOption> = []
+    for label in asks.suggestions {
+        if is_one_line(label) && options.len() < MOST_PROPOSED { options.push(wire.AskOption { id: "${options.len()}", label: label.clone() }) }
+    }
+    let form: wire.AskForm = if asks.link is .Some(_) { .OpenLink } else if options.is_empty() { .Text(wire.AskFormText { multiline: false }) } else { .Choice(wire.AskFormChoice { options, many: false, custom: true }) }
+    let until: Option<wire.Stamp> = if asks.link is .Some(_) { .Some(wire.Stamp { n: now.n + LINK_MS }) } else { .None }
+    let ask = wire.Ask { id, revision, title, body, form: .Known(form), open_in: asks.link.clone(), answerable: true, until, exact: true }
+    check(ask) catch { no => fail Bad { why: "the question is ${no.why}" } }
+    ask
+}
+
+priv fn same_words(a: wire.Ask, b: wire.Ask) -> bool { a.title == b.title && a.body == b.body && a.form == b.form && a.open_in == b.open_in }
+
+/// A second line would be a second answer.
+pub fn is_one_line(text: str) -> bool {
+    if text.trim().is_empty() || text.len() > MOST_TYPED { return false }
+    for c in std.text.chars(text) { if is_control(c) { return false } }
+    true
+}
+
+priv fn text_of(reply: wire.Open<wire.Reply>, ask: wire.Ask) -> Option<str> {
+    let .Known(reply) = reply else { return .None }
+    let text = match reply {
+        .Text(text) => text.clone(),
+        .Choice(c) => if c.custom is .Some(words) { words.clone() } else if c.chosen.is_empty() { return .None } else { label_of(ask, c.chosen[0])? },
+        .Confirm(yes) => if yes { "yes" } else { "no" },
+        _ => return .None,
+    }
+    if is_one_line(text) { .Some(text) } else { .None }
+}
+
+priv fn label_of(ask: wire.Ask, id: str) -> Option<str> {
+    let .Known(.Choice(c)) = ask.form else { return .None }
+    .Some(c.options.find({ o => o.id == id })?.label.clone())
+}

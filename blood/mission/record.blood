@@ -1,0 +1,168 @@
+/// A mission and its tasks as they are kept: values of the session, so they are there after a restart, and who may see the
+/// session sees them. The form is that of phux 2.1, which had missions in it.
+namespace mission
+
+/// The key of the goal. A task's is this, a slash and its number.
+pub const KEY: str = "mission"
+/// What phux says of it before the session ends.
+priv const LINE: str = "mission.line"
+priv const UNREAD_GOAL: str = "a goal that this phux can't read"
+/// Of what was said of a task, this many of the newest are kept.
+pub const SAID: u64 = 50
+/// The most bytes that phux keeps of one value.
+pub const MOST: u64 = 65_536
+
+/// What its block does is not here: that is read from the block.
+pub struct Task { pub v: std.json.Value }
+
+pub fn Task.new(title: str, brief: str) -> Task {
+    let v = record([("title", word(title))])
+    Task { v: if brief.is_empty() { v } else { with(v, "brief", word(brief)) } }
+}
+
+/// None for what is not as this plugin writes it.
+pub fn Task.read(value: str) -> Option<Task> {
+    let v = std.json.Value.parse(value) ?? { return .None }
+    if text(v, "title") is .None || has(v, "brief") && text(v, "brief") is .None { return .None }
+    for key in ["block", "opened", "taken", "starting", "done"] { if has(v, key) && !(at(v, key) is .Object { .. }) { return .None } }
+    if has(v, "dropped") && count(v, "dropped") is .None || has(v, "said") && !(at(v, "said") is .List { .. }) { return .None }
+    for one in items(at(v, "said")) { if text(one, "text") is .None || count(one, "at") is .None { return .None } }
+    .Some(Task { v })
+}
+
+pub fn Task.title(t: Task) -> str { text(t.v, "title") ?? "" }
+pub fn Task.brief(t: Task) -> str { text(t.v, "brief") ?? "" }
+pub fn Task.is_open(t: Task) -> bool { !has(t.v, "done") && !has(t.v, "dropped") }
+pub fn Task.said(t: Task) -> Vec<std.json.Value> { items(at(t.v, "said")) }
+/// The key of the block that does it.
+pub fn Task.block(t: Task) -> Option<str> { text(at(t.v, "block"), "block") }
+pub fn Task.set(mut t: Task, key: str, value: std.json.Value) { t.v = with(t.v, key, value) }
+
+pub fn Task.say(mut t: Task, by: Option<str>, said: str) needs { std.sys.Clock } {
+    let one = record([("at", number(now()))])
+    if by is .Some(who) { one = with(one, "by", word(who)) }
+    let all = t.said()
+    all.push(with(one, "text", word(said)))
+    t.set("said", list(all.slice(all.len() - std.num.min(all.len(), SAID), all.len())))
+}
+
+/// As it is kept. The oldest lines go when it is too large for one value, so that a task of many words can still be done.
+pub fn Task.fitting(mut t: Task) -> str {
+    loop {
+        let value = std.json.encode(t.v)
+        let all = t.said()
+        if value.len() <= MOST || all.is_empty() { break value }
+        t.set("said", list(all.slice(1, all.len())))
+    }
+}
+
+/// Names the words that its agent is told to follow.
+pub fn Task.print(t: Task) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(std.json.encode(list([word(t.title()), word(t.brief())])))).to_vec()) }
+
+/// The mission of one session.
+pub struct Mission {
+    /// The key and the name of the session.
+    pub at: str,
+    pub session: str,
+    pub goal: str,
+    pub tasks: Vec<(u64, Task)>,
+    /// Tasks that a later version wrote otherwise.
+    pub unread: Vec<u64>,
+    priv line: Option<Row> = .None,
+}
+
+pub fn Mission.task(m: Mission, n: u64) -> Task fails { No } {
+    for (one, t) in m.tasks { if one == n { return t.clone() } }
+    fail no_task(n)
+}
+
+pub fn Mission.open(m: Mission) -> u64 { [1u8 for (_, t) in m.tasks if t.is_open()].len() }
+
+/// All count on from the last one, so who gets the number has seen every task there is.
+pub fn Mission.next(m: Mission) -> u64 {
+    let last: u64 = 0
+    for (n, _) in m.tasks { last = std.num.max(last, n) }
+    for n in m.unread { last = std.num.max(last, n) }
+    last + 1
+}
+
+pub fn no_task(n: u64) -> No { no("mission_not_found", "this mission has no task $n", "`phux mission` lists them") }
+
+priv fn unfit(what: str) -> No { no("mission_store", "$what is not as this phux writes it", "`phux update` gets the newest phux") }
+
+priv fn key_of(n: u64) -> str { "$KEY/$n" }
+
+pub fn number_of(key: str) -> Option<u64> {
+    let digits = key.strip_prefix("$KEY/") ?? { return .None }
+    (try std.text.parse_u64(digits)).ok()
+}
+
+/// Only to be shown: what is kept has the numbers that its own computer gave.
+priv fn Task.as_here(t: Task, p: Phux) -> Task {
+    let v = with(t.v, "said", list([p.as_here(s, "by") for s in t.said()]))
+    if has(v, "done") { v = with(v, "done", p.as_here(at(v, "done"), "by")) }
+    Task { v }
+}
+
+/// The mission of a session, if it has one.
+pub fn Phux.mission_at(p: Phux, session: str, name: str) -> Option<Mission> needs { Io } fails { No } {
+    let goal: Option<str> = .None
+    let m = Mission { at: session.clone(), session: name.clone(), goal: "", tasks: [], unread: [] }
+    for row in p.values(session)? {
+        if row.key == LINE { m.line = .Some(row.clone()); continue }
+        if row.key == KEY { goal = .Some(text(std.json.Value.parse(row.value ?? "") ?? .Null, "goal") ?? UNREAD_GOAL.clone()); continue }
+        let .Some(n) = number_of(row.key) else { continue }
+        if Task.read(row.value ?? "") is .Some(t) { m.tasks.push((n, t.as_here(p))) } else { m.unread.push(n) }
+    }
+    m.goal = goal?
+    std.sort.sort_by_key(mut m.tasks, { one => one.0 })
+    m.unread.sort()
+    .Some(m)
+}
+
+pub fn Phux.set_goal(p: Phux, session: str, goal: str) needs { Io } fails { No } {
+    loop {
+        let (had, revision): (Option<str>, u64) = (.None, 0)
+        for row in p.values(session)? { if row.key == KEY { had = row.value.clone(); revision = row.revision } }
+        let v = if had is .Some(h) { std.json.Value.parse(h) ?? { fail unfit("the goal") } } else { record([]) }
+        if p.put(session, KEY, .Some(std.json.encode(with(v, "goal", word(goal)))), revision)? { return }
+    }
+}
+
+/// Keeps a new task under the first number that is free. Somebody may add one at the same time.
+pub fn Phux.add_task(p: Phux, m: Mission, mut t: Task) -> u64 needs { Io } fails { No } {
+    let n = m.next()
+    while !p.put(m.at, key_of(n), .Some(t.fitting()), 0)? { n += 1 }
+    p.say_line(m.at)?
+    n
+}
+
+/// Changes a task. The step is taken again on what somebody else wrote meanwhile, and may refuse that.
+pub fn Phux.change(p: Phux, m: Mission, n: u64, step: Step) -> Task needs { Io } fails { No } {
+    let key = key_of(n)
+    let done = loop {
+        let rows = p.values(m.at)?
+        let i = rows.find_index({ r => r.key == key }) ?? { fail no_task(n) }
+        let t = Task.read(rows[i].value ?? "") ?? { fail unfit("task $n") }
+        t.takes(n, step)?
+        if p.put(m.at, key, .Some(t.fitting()), rows[i].revision)? { break t }
+    }
+    p.say_line(m.at)?
+    done
+}
+
+/// What phux says of the mission when somebody ends its session.
+pub fn line_of(m: Mission) -> Option<str> {
+    let open = [quoted(t.title()) for (_, t) in m.tasks if t.is_open()]
+    if open.is_empty() { return .None }
+    .Some("${open.len()} open ${if open.len() == 1 { "task" } else { "tasks" }}: ${std.text.join(open, ", ")}")
+}
+
+pub fn Phux.say_line(p: Phux, session: str) needs { Io } fails { No } {
+    loop {
+        let .Some(m) = p.mission_at(session, "")? else { return }
+        let (had, revision): (Option<str>, u64) = if m.line is .Some(row) { (row.value.clone(), row.revision) } else { (.None, 0) }
+        let now = line_of(m)
+        if now == had || p.put(session, LINE, now, revision)? { return }
+    }
+}

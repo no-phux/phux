@@ -22,6 +22,8 @@ use crate::life::state;
 use crate::line::Computer;
 use crate::server::{built, until};
 
+mod compared;
+
 type Tested = Result<(), Box<dyn Error>>;
 
 const STABLE: [&str; 2] = [
@@ -70,7 +72,11 @@ fn all_of_1x(here: &Computer) -> Result<BTreeMap<PathBuf, Vec<u8>>, Box<dyn Erro
 }
 
 fn came(here: &Computer) -> Result<Value, Box<dyn Error>> {
-    Ok(here.phux(&["status", "--json"])?.json()["came_along"].clone())
+    let mut asks = here.command(&["status", "--json"]);
+    // On a slow disk a server that starts many shells answers late.
+    let said = asks.env("PHUX_TIMEOUT", "90").output()?;
+    assert!(said.status.success(), "{said:?}");
+    Ok(serde_json::from_slice::<Value>(&said.stdout)?["came_along"].clone())
 }
 
 fn names(here: &Computer) -> Vec<String> {
@@ -188,6 +194,22 @@ fn what_the_stable_1x_had_comes_along() -> Tested {
 #[test]
 fn what_the_1x_of_blood_had_comes_along() -> Tested {
     comes_along(BLOOD)
+}
+
+/// A session that is asked for at the start is for a person who has none.
+#[test]
+fn a_first_start_with_a_session_begins_with_those_of_1x() -> Tested {
+    let here = left_by(STABLE)?;
+    let mut server = here.command(&["server", "--session", "work"]).spawn()?;
+    until("the server", || {
+        (here.phux(&["ls"]).ok()?.code == Some(0)).then_some(())
+    });
+    let there = names(&here);
+    here.does(&["server", "stop", "--yes"])?;
+    server.wait()?;
+    assert!(there.contains(&"arbeit".to_owned()), "{there:?}");
+    assert!(!there.contains(&"work".to_owned()), "{there:?}");
+    Ok(())
 }
 
 #[test]

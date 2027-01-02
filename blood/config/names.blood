@@ -1,0 +1,38 @@
+/// The names that a config may say: actions, and what the server tells a hook.
+namespace config
+
+/// Older names, each with the one it stands for.
+pub const OLDER_ACTIONS: [(str, str); 13] = [
+    ("new-window", "new-tab"), ("kill-window", "close-tab"), ("next-window", "next-tab"),
+    ("previous-window", "previous-tab"), ("last-window", "last-tab"), ("select-window", "select-tab"),
+    ("move-window", "move-tab"), ("rename-window", "rename-tab"), ("lock-window", "lock-tab"),
+    ("unlock-window", "unlock-tab"), ("window-picker", "tab-picker"), ("next-slot-tab", "next-split-tab"),
+    ("previous-slot-tab", "previous-split-tab"),
+]
+
+/// The name that `name` stands for, when it is an older one.
+pub fn canonical_action(name: str) -> str {
+    for (old, now) in OLDER_ACTIONS { if old == name { return now.clone() } }
+    name.clone()
+}
+
+/// The action that was meant, when one is close.
+pub fn suggested_action(name: str) -> Option<str> {
+    let names: Vec<str> = [a.0.clone() for a in ACTIONS]
+    for (old, _) in OLDER_ACTIONS { names.push(old.clone()) }
+    .Some(canonical_action(did_you_mean(name, names)?))
+}
+
+/// What a hook may wait for, and the facts it is told then.
+pub const HOOK_EVENTS: [(str, str); 7] = [
+    ("after-new-pane", "session terminal-id"),
+    ("pane-exit", "exit-code terminal-id"),
+    ("focus-changed", "client-id terminal-id"),
+    ("client-attached", "client-id session"),
+    ("client-detached", "client-id session"),
+    ("agent-state-changed", "agent-kind agent-name from terminal-id to"),
+    ("worktree-created", "branch repo session worktree"),
+]
+
+/// The plugins that come with phux, as `[builtin-plugins]` names them.
+pub const OWN_PLUGINS: [str; 9] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "mission", "omarchy", "teleport", "usage"]

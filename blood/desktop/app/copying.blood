@@ -10,7 +10,7 @@ pub fn App.copy_mode(mut a: App, n: u64, k: u64, on: desk.base.PaneRef) {
         copy.anchor = .Some(bphux.state.Pos { row: s.anchor.abs_row, col: s.anchor.col })
         copy.cursor = bphux.state.Pos { row: s.focus.abs_row, col: s.focus.col }
     }
-    a.lines[n].copy_keys = bphux.input.CopyKeys.new()
+    a.lines[n].copy_keys = a.copy_keys.clone()
     a.lines[n].core.act(.SetCopy { copy })
 }
 
@@ -35,9 +35,9 @@ pub fn App.copy_key(mut a: App, n: u64, key: bphux.state.Key) -> bool {
     let rows = eye.moved(a.lines[n].core.client.panes[k])
     match move did {
         .Leave => a.lines[n].core.act(.LeaveCopy),
-        .Take { text, .. } => {
+        .Take { text, stay } => {
             if !text.is_empty() { a.copy_later = .None; a.effects.push(.Copy { text }) }
-            a.lines[n].core.act(.LeaveCopy)
+            a.lines[n].core.act(if stay { .SetCopy { copy } } else { .LeaveCopy })
         },
         .Stay => {
             if rows != 0 { a.lines[n].core.act(.Scroll { pane: copy.pane.clone(), rows }) }

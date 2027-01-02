@@ -1,0 +1,41 @@
+namespace plugin
+
+test "the word of a plugin is one plain word" {
+    for word in ["board", "b2", "my-board"] { assert command_word(" $word ")? == word }
+    for word in ["", "Board", "2b", "-b", "a b", "a/b", "a.b", "é", "abcdefghijklmnopqrstuvwxyz0123456"] { assert (try command_word(word)) is .Err(_) }
+}
+
+test "one that is on answers to its word, and of phux's own Omarchy also while it is off" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, Carried } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let base = std.sys.Fs.resolve(dir.path())?
+        std.sys.Env.Test.set("HOME", base)
+        let all: Vec<Configured> = []
+        for (id, word, on) in [("a", "board", true), ("b", "board", false), ("com.phux.omarchy", "desk", true)] {
+            let m = read("id = \"$id\"\nname = \"N\"\nversion = \"1\"\nmin_phux_version = \"0.1\"\ncommand = \"$word\"\n", Place { shown: "$base/$id/$FILE", real: "$base/$id/$FILE" }, "2.0.1")?
+            all.push(Configured { at: m.path.clone(), enabled: on, manifest: .Ok(m) })
+        }
+        let own: Vec<str> = if std.os.target() is .Linux { ["omarchy"] } else { [] }
+        let alone: Vec<str> = [s.word.clone() for s in speakers([], "2.0.1")]
+        assert alone == own
+        // What a person wrote with the same id goes before ours.
+        let words: Vec<str> = [s.word.clone() for s in speakers(all, "2.0.1")]
+        assert words == ["board", "desk"]
+    }
+}
+
+test "the word alone runs an action that the plugin has, and one that is off is known by its word" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, Carried } {
+        let text = "id = \"a\"\nname = \"N\"\nversion = \"1\"\nmin_phux_version = \"0.1\"\n"
+        let action = "[[actions]]\nid = \"show\"\ntitle = \"T\"\ncommand = [\"true\"]\n"
+        let at = Place { shown: "/a/$FILE", real: "/a/$FILE" }
+        let m = read("${text}command = \"board\"\ncommand_default = \" show \"\n$action", at, "2.0.1")?
+        assert m.command_default == .Some("show")
+        for wrong in ["command_default = \"show\"\n$action", "command = \"board\"\ncommand_default = \"hide\"\n$action"] { assert (try read("$text$wrong", at, "2.0.1")) is .Err(_) }
+        let all: Vec<Configured> = [Configured { at: "/a/$FILE", enabled: false, manifest: .Ok(m) }]
+        assert silent(all, "board", "2.0.1").len() == 1 && silent(all, "desk", "2.0.1").is_empty()
+        all[0].enabled = true
+        assert silent(all, "board", "2.0.1").is_empty()
+    }
+}

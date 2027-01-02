@@ -375,6 +375,7 @@ impl Room {
             link,
             json: true,
             socket: self.socket.clone(),
+            waits: false,
         })
     }
 

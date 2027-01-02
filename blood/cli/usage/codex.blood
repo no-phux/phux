@@ -1,0 +1,161 @@
+/// Codex: each `token_count` in the record of a session has what the account has left, so one that ran just now answers
+/// without the network. Otherwise ChatGPT is asked, with the token in `auth.json`, which is only read.
+namespace phux.usage.codex
+
+priv const URL: str = "https://chatgpt.com/backend-api/wham/usage"
+/// A reading of a session is good for so long.
+priv const FRESH: i64 = 600000
+/// How many days and files are looked at, the newest first, and how much of the end of each.
+priv const DAYS: u64 = 7
+priv const FILES: u64 = 8
+priv const TAIL: u64 = 1048576
+
+pub struct Reading { pub at_ms: i64, pub plan: Option<str>, pub windows: Vec<phux.usage.Window> }
+
+pub struct SignIn { pub plan: Option<str> = .None, pub account: Option<str> = .None, pub token: Option<str> = .None, pub expires_at_ms: Option<i64> = .None }
+
+/// What is known without the network, and with a question also what a session said before.
+pub fn looks(home: str, mut s: phux.usage.Source, now: i64, eager: bool) -> (phux.usage.Look, Option<phux.usage.Plan>) needs { std.sys.Fs } {
+    let has = sign_in_of(phux.usage.file("${home}/auth.json") ?? .Null)
+    let last = newest(home)
+    if has is .None && last is .None { return (.Nothing, .None) }
+    let a = has ?? SignIn {}
+    let plan = a.plan.clone()
+    if last is .Some(r) && r.plan is .Some(p) { plan = .Some(p.clone()) }
+    let who = phux.usage.Plan { provider: "codex", harness: "codex", label: if plan is .Some(p) { .Some(phux.usage.capital(p)) } else { .None }, plan, account: phux.usage.mark_of(a.account), source: "rollout" }
+    if last is .Some(r) && now - r.at_ms <= FRESH { return (.Known(read_as(who, r, now, .None)), .None) }
+    let is_over = if a.expires_at_ms is .Some(at) { at <= now } else { false }
+    let token = a.token ?? ""
+    if token.is_empty() || is_over {
+        let why = if is_over && !token.is_empty() { "sign-in expired; run codex to refresh it" } else { "no recent Codex session" }
+        return (.Known(if last is .Some(r) { read_as(who, r, now, .Some(why)) } else { who.now("unavailable", .Some(why), .None, []) }), .None)
+    }
+    let headers: Vec<(str, str)> = [("Authorization", "Bearer ${token}"), phux.usage.agent(), phux.usage.JSON]
+    if a.account is .Some(id) { headers.push(("ChatGPT-Account-Id", id.clone())) }
+    let before: Option<phux.usage.Plan> = .None
+    if last is .Some(r) { before = .Some(read_as(who, r, now, .None)) }
+    who.source = "wham"
+    (s.asks(who, phux.usage.Ask { url: URL.clone(), headers }, now, eager), before)
+}
+
+/// The better of what ChatGPT says and what a session said before.
+pub fn better(live: phux.usage.Plan, before: Option<phux.usage.Plan>) -> phux.usage.Plan {
+    let .Some(old) = before else { return live.clone() }
+    let is_older = if live.fetched_at_ms is .Some(at) { at < (old.fetched_at_ms ?? 0) } else { true }
+    if live.status == "ok" || !is_older { return live.clone() }
+    let out = old.clone()
+    out.error = if old.status == "ok" { .None } else { live.error.clone() }
+    out
+}
+
+priv fn read_as(who: phux.usage.Plan, r: Reading, now: i64, why: Option<str>) -> phux.usage.Plan {
+    let is_old = now - r.at_ms > phux.usage.STALE_AFTER
+    who.now(if is_old { "stale" } else { "ok" }, if is_old { why.clone() } else { .None }, .Some(r.at_ms), r.windows)
+}
+
+pub fn sign_in_of(v: std.json.Value) -> Option<SignIn> {
+    let t = phux.values.at(v, "tokens")
+    if t is .Null { return .None }
+    let about = phux.values.at(phux.usage.claims(phux.usage.text(t, "id_token") ?? ""), "https://api.openai.com/auth")
+    let token = phux.usage.text(t, "access_token")
+    let account = phux.usage.text(t, "account_id")
+    if account is .None { account = phux.usage.text(about, "chatgpt_account_id") }
+    .Some(SignIn {
+        plan: phux.usage.text(about, "chatgpt_plan_type"), account,
+        expires_at_ms: phux.usage.seconds(phux.usage.claims(token ?? ""), "exp"), token,
+    })
+}
+
+/// `{used_percent, window_minutes, resets_at}`; older ones have `resets_in_seconds`.
+priv fn window(v: std.json.Value, at: i64) -> Option<phux.usage.Window> {
+    let minutes = phux.usage.whole(v, "window_minutes")?
+    if minutes <= 0 || minutes > 4294967295 { return .None }
+    let resets = phux.usage.seconds(v, "resets_at")
+    if resets is .None && phux.usage.seconds(v, "resets_in_seconds") is .Some(more) { resets = .Some(at + more) }
+    .Some(phux.usage.Window.long(minutes.to_u32(), phux.usage.number(v, "used_percent")?, resets))
+}
+
+pub fn reading(line: str) -> Option<Reading> {
+    if !line.contains("token_count") { return .None }
+    let v = phux.values.of(line)
+    let p = phux.values.at(v, "payload")
+    if phux.usage.text(v, "type") != .Some("event_msg") || phux.usage.text(p, "type") != .Some("token_count") { return .None }
+    let limits = phux.values.at(p, "rate_limits")
+    let at_ms = phux.usage.moment(v, "timestamp")?
+    let windows: Vec<phux.usage.Window> = []
+    for key in ["primary", "secondary"] { if window(phux.values.at(limits, key), at_ms) is .Some(w) { windows.push(w) } }
+    if windows.is_empty() { return .None }
+    windows.sort_by_key({ w => w.minutes })
+    .Some(Reading { at_ms, plan: phux.usage.text(limits, "plan_type"), windows })
+}
+
+priv fn newest(home: str) -> Option<Reading> needs { std.sys.Fs } {
+    let best: Option<Reading> = .None
+    for (path, written) in records(home) {
+        // The last written comes first: what was written before the best reading has no newer one.
+        if best is .Some(b) && written < b.at_ms { break }
+        if last_of(path) is .Some(r) { if best is .Some(b) && r.at_ms <= b.at_ms { continue }; best = .Some(r) }
+    }
+    best
+}
+
+priv fn last_of(path: str) -> Option<Reading> needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlock) ?? { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    let long = std.sys.Fs.size(fd) ?? { return .None }
+    let at = long.saturating_sub(TAIL)
+    let tail = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, at, TAIL, mut tail) ?? { return .None }
+    let best: Option<Reading> = .None
+    // The first line has its begin elsewhere.
+    let lines = std.text.from_utf8_lossy(tail).split("\n")
+    let first: u64 = if at > 0 { 1 } else { 0 }
+    for i in first..lines.len() {
+        let .Some(r) = reading(lines[i]) else { continue }
+        if best is .Some(b) && r.at_ms < b.at_ms { continue }
+        best = .Some(r)
+    }
+    best
+}
+
+/// `sessions/YYYY/MM/DD/rollout-*.jsonl` of the last days and when each was written, the last one first.
+priv fn records(home: str) -> Vec<(str, i64)> needs { std.sys.Fs } {
+    let days: Vec<str> = []
+    for year in folders("${home}/sessions") { for month in folders(year) { for day in folders(month) { if days.len() < DAYS { days.push(day.clone()) } } } }
+    let out: Vec<(str, i64)> = []
+    for day in days {
+        for e in std.sys.Fs.list(day) ?? [] {
+            if !e.name.starts_with("rollout-") || !std.text.ascii_lower_str(e.name).ends_with(".jsonl") { continue }
+            let path = "${day}/${e.name}"
+            out.push((path, match try place.at_end(path) { .Ok(s) => s.modified.ns / 1000000, .Err(_) => 0 }))
+        }
+    }
+    out.sort_by_key({ one => 0 - one.1 })
+    out.truncate(FILES)
+    out
+}
+
+/// The folders in `dir`, the last by name first.
+priv fn folders(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] { if (try place.at_end("${dir}/${e.name}")) is .Ok(s) && s.kind is .Dir { out.push("${dir}/${e.name}") } }
+    out.sort()
+    out.reverse()
+    out
+}
+
+/// `{plan_type, rate_limit: {primary_window: {used_percent, limit_window_seconds, reset_at}, secondary_window}}`.
+pub fn windows(v: std.json.Value) -> Result<Vec<phux.usage.Window>, phux.usage.Trouble> {
+    if v is .Null { return .Err(.Failed("ChatGPT usage reply was not JSON")) }
+    let limits = phux.values.at(v, "rate_limit")
+    let out: Vec<phux.usage.Window> = []
+    for key in ["primary_window", "secondary_window"] {
+        let one = phux.values.at(limits, key)
+        let minutes = (phux.usage.whole(one, "limit_window_seconds") ?? 0) / 60
+        let .Some(used) = phux.usage.number(one, "used_percent") else { continue }
+        if minutes > 0 && minutes <= 4294967295 { out.push(phux.usage.Window.long(minutes.to_u32(), used, phux.usage.seconds(one, "reset_at"))) }
+    }
+    if out.is_empty() { return .Err(.Failed("ChatGPT usage reply had no windows")) }
+    out.sort_by_key({ w => w.minutes })
+    .Ok(out)
+}

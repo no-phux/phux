@@ -3,7 +3,7 @@
 
 use phux_protocol::v2::talk::{Change, State};
 use phux_resource::creator::{AnswerVerdict, AskForm, AskId};
-use phux_talk::{Far, News, Question, Work};
+use phux_talk::{Far, News, NoService, Question, Work};
 
 use super::live;
 use super::scene::{One, Scene, a_moment, played, seconds};
@@ -145,6 +145,67 @@ fn an_answer_is_refused_while_another_has_the_keyboard() -> Tested {
         // Who types into a pane is not yet the person that it asks.
         assert_eq!(holds.answers("a", revision).await?, "Refused");
         assert!(far.works.try_recv().is_err());
+        Ok(())
+    })
+}
+
+/// The records say only that it waits, so the agent is asked for what.
+#[test]
+fn a_question_is_read_though_nobody_looks() -> Tested {
+    played(async {
+        let scene = Scene::new().await?;
+        let session = scene.session("ses_1").await?;
+        scene.records(session, "prompt").await?;
+        assert_eq!(scene.agent.started().len(), 0, "it only works");
+        scene.records(session, "ask").await?;
+        let mut far = scene.far()?;
+        far.news.send(News::Cut(live(Vec::new()))).await?;
+        asks(&far, &[("a", "Which colour?")]).await?;
+        let mut one = scene.person(session)?;
+        one.guest = scene.owner();
+        // However long the person takes.
+        seconds(300).await;
+        let (_, revision) = one.asks()[0].clone();
+        let judged = judges(&mut far, AnswerVerdict::Taken);
+        let (judged, answered) = tokio::join!(judged, one.answers("a", revision));
+        assert_eq!((judged.as_deref(), &*answered?), (Some("a"), "Taken"));
+        assert_eq!(one.asks(), []);
+        // It goes on, and nobody wants the line any more.
+        scene.records(session, "prompt").await?;
+        seconds(29).await;
+        assert!(!far.works.is_closed());
+        seconds(2).await;
+        assert!(far.works.is_closed(), "it hung up");
+        assert_eq!(scene.agent.started().len(), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn an_agent_that_waits_is_looked_for_until_it_goes_on() -> Tested {
+    played(async {
+        let scene = Scene::new().await?;
+        let session = scene.session("ses_1").await?;
+        scene.agent.is_found(Err(NoService::NotInFront));
+        scene.records(session, "ask").await?;
+        assert_eq!(scene.agent.started().len(), 0);
+        scene.agent.is_found(Ok(1));
+        seconds(3).await;
+        let far = scene.far()?;
+        far.news.send(News::Cut(live(Vec::new()))).await?;
+        asks(&far, &[("a", "May it?")]).await?;
+        let one = scene.person(session)?;
+        assert_eq!(one.asks().len(), 1);
+        // The line breaks, and what it asked can't be answered meanwhile.
+        scene.agent.is_found(Err(NoService::NotInFront));
+        drop(far);
+        a_moment().await;
+        assert_eq!(one.asks(), []);
+        scene.records(session, "stop").await?;
+        seconds(3).await;
+        let looked = scene.agent.looked();
+        seconds(60).await;
+        assert_eq!(scene.agent.looked(), looked);
         Ok(())
     })
 }

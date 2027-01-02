@@ -47,6 +47,22 @@ test "copy mode takes what the keys selected, and the program gets none of them"
     std.test.assert_eq("typed", left(mut a, 0), "1:a ")
 }
 
+test "copy mode has the person's own keys, and stays after a copy when the config says so" {
+    let a = reading("one two\r\nfour")
+    let out = desk.base.Out {}
+    let config = "[keybindings]\ncopy-mode-stay = true\n[keybindings.modes.copy-mode]\n\"x\" = { action = \"copy-mode-key\", key = \"y\" }\n"
+    a.windows[0].heard("settings", .Loaded { what: "file", text: .Some(config), fault: "" }, mut out)
+    a.carry_out(0, mut out)
+    does(mut a, .CopyMode)
+    taps(mut a, "k0wvex")
+    std.test.assert_eq("copied", copied(a), "two")
+    assert says(a).starts_with("Copy mode") && a.windows[0].facts.selection is .None
+    taps(mut a, "0y")
+    std.test.assert_eq("again", copied(a), "one")
+    taps(mut a, "q")
+    assert says(a) == "" && left(mut a, 0) == ""
+}
+
 test "copy mode keeps to its text and its view while the program writes on" {
     let a = reading("a1\r\na2\r\na3\r\nword")
     does(mut a, .CopyMode)

@@ -1,0 +1,134 @@
+/// Keys and the pointer, in the browser's words.
+namespace page
+
+priv const KEY: str = "Input.dispatchKeyEvent"
+priv const MOUSE: str = "Input.dispatchMouseEvent"
+/// How far a page goes with one notch of a wheel, in points.
+priv const NOTCH: f64 = 100.0
+/// Presses closer together than this count up: two are a double click.
+priv const AGAIN_NS: u64 = 500 * tile.MS
+priv const AGAIN_NEAR: f64 = 4.0
+
+/// The modifiers, as the browser counts them.
+priv fn modifiers(mods: u16) -> u32 {
+    let all: u32 = 0
+    for (bit, is) in [(tile.ALT, 1u32), (tile.CTRL, 2), (tile.SUPER, 4), (tile.SHIFT, 8)] { if mods & bit != 0 { all += is } }
+    all
+}
+
+/// What a key means to a text, held with the key that this computer uses for such things.
+priv fn command(key: i32, shift: bool) -> Option<str> {
+    match tile.code(key) {
+        "KeyA" => .Some("selectAll"),
+        "KeyC" => .Some("copy"),
+        "KeyX" => .Some("cut"),
+        "KeyZ" => .Some(if shift { "redo" } else { "undo" }),
+        "KeyY" => .Some("redo"),
+        _ => .None,
+    }
+}
+
+/// A person at another kind of computer holds Ctrl for Command, or Command for Ctrl. Both mean the one that the browser's
+/// computer uses.
+priv fn as_here(e: engine.KeyEvent, on_mac: bool) -> (u16, Option<str>) {
+    let does = command(e.key, e.mods & tile.SHIFT != 0)
+    let held = e.mods & (tile.CTRL | tile.SUPER)
+    if does is .None || (held != tile.CTRL && held != tile.SUPER) { return (e.mods, .None) }
+    let others = e.mods - held
+    // On a Mac the menu bar does it, and there is none.
+    if on_mac { (others | tile.SUPER, does) } else { (others | tile.CTRL, .None) }
+}
+
+/// A key that went down, stayed there or came up.
+pub fn key(e: engine.KeyEvent, on_mac: bool) -> (str, str) {
+    let (mods, does) = as_here(e, on_mac)
+    let fields: Vec<(str, str)> = [("modifiers", "${modifiers(mods)}"), ("code", q(tile.code(e.key))), ("key", q(key_name(e))), ("windowsVirtualKeyCode", "${number(e.key)}")]
+    if e.action == engine.RELEASE { fields.push(("type", q("keyUp"))); return (KEY, o(fields)) }
+    let holds = mods & (e.consumed ^ 0xffff) & (tile.CTRL | tile.ALT | tile.SUPER) != 0
+    let typed = if tile.code(e.key) == "Enter" || tile.code(e.key) == "NumpadEnter" { "\r" } else { std.text.from_utf8_lossy(e.text.view_of()) }
+    // One without text is no less a key.
+    let has_text = !typed.is_empty() && !holds
+    fields.push(("type", q(if has_text { "keyDown" } else { "rawKeyDown" })))
+    if has_text { fields.push(("text", q(typed))) }
+    fields.push(("autoRepeat", if e.action == engine.REPEAT { "true" } else { "false" }))
+    if does is .Some(c) { fields.push(("commands", "[${q(c)}]")) }
+    (KEY, o(fields))
+}
+
+/// What a page calls the key.
+priv fn key_name(e: engine.KeyEvent) -> str {
+    let code = tile.code(e.key)
+    if code == "NumpadEnter" { return "Enter" }
+    if !e.text.is_empty() { return std.text.from_utf8_lossy(e.text.view_of()) }
+    if e.unshifted != 0 && e.unshifted <= 0x10ffff && !(e.unshifted >= 0xd800 && e.unshifted < 0xe000) { let c = std.bytes.Bytes.new(); c.push_scalar(e.unshifted); return std.text.from_utf8_lossy(c.view_of()) }
+    if tile.typed(e.key) is .Some(plain) { return plain }
+    // Of two alike a page is told which only by the code.
+    for one in ["Shift", "Control", "Alt", "Meta"] { if code.starts_with(one) { return one.clone() } }
+    code
+}
+
+priv const NUMBERS: [(str, u32); 45] = [
+    ("Backspace", 8), ("Tab", 9), ("Enter", 13), ("NumpadEnter", 13), ("ShiftLeft", 16), ("ShiftRight", 16), ("ControlLeft", 17),
+    ("ControlRight", 17), ("AltLeft", 18), ("AltRight", 18), ("CapsLock", 20), ("Escape", 27), ("Space", 32), ("PageUp", 33),
+    ("NumpadPageUp", 33), ("PageDown", 34), ("NumpadPageDown", 34), ("End", 35), ("NumpadEnd", 35), ("Home", 36), ("NumpadHome", 36),
+    ("ArrowLeft", 37), ("NumpadLeft", 37), ("ArrowUp", 38), ("NumpadUp", 38), ("ArrowRight", 39), ("NumpadRight", 39),
+    ("ArrowDown", 40), ("NumpadDown", 40), ("Insert", 45), ("NumpadInsert", 45), ("Delete", 46), ("NumpadDelete", 46),
+    ("MetaLeft", 91), ("MetaRight", 92), ("ContextMenu", 93), ("Semicolon", 186), ("Equal", 187), ("Comma", 188), ("Minus", 189),
+    ("Period", 190), ("Slash", 191), ("Backquote", 192), ("BracketLeft", 219), ("Backslash", 220),
+]
+
+/// The old number that a page may still ask for. The browser's own editing goes by it too.
+priv fn number(key: i32) -> u32 {
+    let code = tile.code(key)
+    if tile.typed(key) is .Some(plain) { let b = std.bytes.of_str(std.text.ascii_upper_str(plain))[0]; if (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') { return b.to_u32() } }
+    if code.starts_with("F") { let n: Option<u32> = try std.num.parse_u32(code[1..]); if n is .Some(n) { return 111 + n } }
+    for (name, n) in NUMBERS { if name == code { return n } }
+    if code == "BracketRight" { 221 } else if code == "Quote" { 222 } else { 0 }
+}
+
+/// The pointer over a page, and how often it was pressed in one place.
+@derive(Copy)
+pub struct Pointer { priv held: u32 = 0, priv button: i32 = 0, priv x: f64 = 0.0, priv y: f64 = 0.0, priv at: Option<u64> = .None, priv times: u32 = 0 }
+
+/// Its names and its bits for the buttons that a page knows.
+priv fn button(n: i32) -> (str, u32) {
+    match n { 1 => ("left", 1), 2 => ("right", 2), 3 => ("middle", 4), 8 => ("back", 8), 9 => ("forward", 16), _ => ("none", 0) }
+}
+
+/// What the pointer did at a place of the picture, which has `dense` pixels for each point of the page.
+pub fn Pointer.did(mut p: Pointer, e: engine.MouseEvent, dense: f64, now: u64) -> Vec<(str, str)> {
+    let (x, y) = (e.at.x.to_f64(), e.at.y.to_f64())
+    let mods = modifiers(e.mods)
+    // A terminal's wheel is four buttons.
+    if e.button >= 4 && e.button <= 7 {
+        if e.action != DOWN { return [] }
+        let (dx, dy): (f64, f64) = match e.button { 4 => (0.0, 0.0 - NOTCH), 5 => (0.0, NOTCH), 6 => (0.0 - NOTCH, 0.0), _ => (NOTCH, 0.0) }
+        return [wheel(x, y, dx, dy, mods)]
+    }
+    let (name, bit) = button(e.button)
+    let kind = match e.action {
+        DOWN => { p.pressed(e.button, x / dense, y / dense, now); p.held = p.held | bit; "mousePressed" },
+        UP => { p.held = p.held & (bit ^ 0xffff_ffff); "mouseReleased" },
+        _ => "mouseMoved",
+    }
+    let times = if e.action == DOWN || e.action == UP { p.times } else { 0 }
+    [(MOUSE, o([("type", q(kind)), ("x", "$x"), ("y", "$y"), ("button", q(name)), ("buttons", "${p.held}"), ("modifiers", "$mods"), ("clickCount", "$times")]))]
+}
+
+/// What a pointer does (`terminal.event/1`).
+priv const DOWN: i32 = 0
+priv const UP: i32 = 1
+
+priv fn Pointer.pressed(mut p: Pointer, button: i32, x: f64, y: f64, now: u64) {
+    let is_again = if p.at is .Some(at) { p.button == button && now.saturating_sub(at) < AGAIN_NS && std.f64.abs(x - p.x) < AGAIN_NEAR && std.f64.abs(y - p.y) < AGAIN_NEAR } else { false }
+    p.times = if is_again { p.times.saturating_add(1) } else { 1 }
+    p.button = button
+    p.x = x
+    p.y = y
+    p.at = .Some(now)
+}
+
+/// Goes on by so many points, with the pointer at that place of the picture.
+pub fn wheel(x: f64, y: f64, dx: f64, dy: f64, mods: u32) -> (str, str) {
+    (MOUSE, o([("type", q("mouseWheel")), ("x", "$x"), ("y", "$y"), ("deltaX", "$dx"), ("deltaY", "$dy"), ("modifiers", "$mods")]))
+}

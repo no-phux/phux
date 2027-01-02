@@ -1,0 +1,106 @@
+namespace inside
+
+/// A program that has a small edge in it, and `1` for who may write in a folder.
+priv layer Small(text: str, fails: i32): Program needs { std.os.Libc } {
+    fn size(_what: What) -> u64 { text.len() }
+    fn hash(_what: What) -> u64 { 0x0123456789abcdef }
+    fn is_own(_folder: i32) -> bool { text != "theirs" }
+    fn same(_what: What, file: i32) -> bool {
+        let got = Vec.zeroed_u8(100)
+        let n = std.os.Libc.pread(file, mut got, 0) ?? { return false }
+        n.to_u64() == text.len() && std.text.from_utf8_lossy(got[..text.len()]) == text
+    }
+    fn write(_what: What, file: i32) -> i32 {
+        if fails != 0 { return fails }
+        let _ = std.os.Libc.write(file, std.bytes.of_str(text)) ?? { return 5 }
+        0
+    }
+}
+
+test "the edge is written once, and again when another file is in its place" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = "${dir.path()}/state/edge/one/phux-edge"
+        provide { Small("first", 0) } {
+            assert edge_at(path)? && !edge_at(path)?
+            std.sys.Fs.write(path, std.bytes.of_str("other"))?
+            assert edge_at(path)? && std.sys.Fs.read_text(path)? == "first"
+            // A link leads to a file of somebody else.
+            std.sys.Fs.remove(path)?
+            std.sys.Fs.write("${dir.path()}/far", std.bytes.of_str("first"))?
+            std.sys.Fs.symlink("${dir.path()}/far", path)?
+            assert edge_at(path)? && std.sys.Fs.lstat(path)?.kind is .File
+            assert std.sys.Fs.list("${dir.path()}/state/edge/one")?.len() == 1
+            assert std.sys.Fs.lstat("${dir.path()}/state/edge/one")?.mode & 0o777 == 0o700
+        }
+    }
+}
+
+test "why there is none is said with its path, and nothing is left behind" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = "${dir.path()}/one/phux-edge"
+        let full = provide { Small("first", 28) } { try edge_at(path) }
+        assert full == Result.Err(No { why: "phux-edge can not be unpacked at $path: ${config.errno_reason(28)}" })
+        assert std.sys.Fs.list("${dir.path()}/one")?.is_empty()
+        let theirs = provide { Small("theirs", 0) } { try edge_at(path) }
+        assert theirs is .Err(no) && no.why.contains("${dir.path()}/one: others may write")
+        std.sys.Fs.write("${dir.path()}/file", [])?
+        let nowhere = provide { Small("first", 0) } { try edge_at("${dir.path()}/file/one/phux-edge") }
+        assert nowhere is .Err(no) && no.why.contains("${dir.path()}/file/one")
+    }
+}
+
+test "only old folders of other builds are taken away" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let (own, old, new) = ("0123456789abcdef", "0123456789abcde0", "0123456789abcde1")
+        let long_ago = std.sys.FileTime.At { value: std.time.Timestamp { ns: 1_600_000_000_000_000_000 } }
+        for name in [own.clone(), old.clone(), new, "builds"] { std.sys.Fs.create_dir_mode("${dir.path()}/$name", 0o700)? }
+        for name in [own.clone(), old.clone(), "builds"] { std.sys.Fs.set_times("${dir.path()}/$name", long_ago, long_ago)? }
+        for name in [".new-1", ".new-2", "phux-edge"] { std.sys.Fs.write("${dir.path()}/$own/$name", [])? }
+        for name in [".new-1", "phux-edge"] { std.sys.Fs.set_times("${dir.path()}/$own/$name", long_ago, long_ago)? }
+        clears(dir.path(), own)
+        assert std.sys.Fs.list("${dir.path()}/$own")?.len() == 2 && !std.sys.Fs.exists("${dir.path()}/$own/.new-1")?
+        let left = [one.name.clone() for one in std.sys.Fs.list(dir.path())?]
+        assert left.len() == 3 && !left.contains(old)
+    }
+}
+
+test "a program that was only built has no edge in it" {
+    provide { Place, Own } { assert edge_hash() is .None }
+    provide { std.os.Libc, Small("a", 0) } { assert edge_hash() == .Some("0123456789abcdef") }
+}
+
+test "a command compares the edge once, and again after any change" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        provide { Small("first", 0) } {
+            let all = "${dir.path()}/phux/edge"
+            let path = edge_in(all)?
+            assert path == "$all/0123456789abcdef/phux-edge" && std.sys.Fs.read_text(path)? == "first"
+            let note = "${place.folder(path)}/seen"
+            let was = std.sys.Fs.read_text(note)?
+            assert edge_in(all)? == path && std.sys.Fs.read_text(note)? == was
+            std.sys.Fs.write(path, std.bytes.of_str("other"))?
+            assert edge_in(all)? == path && std.sys.Fs.read_text(path)? == "first" && std.sys.Fs.read_text(note)? != was
+        }
+    }
+}
+
+test "the page is a file for this user alone, and nothing runs it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        provide { Small("first", 0) } {
+            let path = kept_in(.Page, "${dir.path()}/page")?
+            assert path == "${dir.path()}/page/0123456789abcdef/phux.page" && std.sys.Fs.read_text(path)? == "first"
+            assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
+        }
+        provide { Place, Own } { assert (try kept_in(.Page, "${dir.path()}/none")) is .Err(no) && no.why == "this program has no phux.page in it" }
+    }
+}

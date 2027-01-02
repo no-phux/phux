@@ -1,0 +1,101 @@
+namespace mission
+
+priv fn a_task() -> Task { Task.new("a", "") }
+
+test "what a later version wrote stays, and what it wrote otherwise is not read" {
+    provide { std.sys.Host } {
+        let t = Task.read("{\"title\":\"a\",\"due\":\"friday\"}") ?? a_task()
+        t.say(.Some("@7"), "half of it")
+        assert text(t.v, "due") == .Some("friday") && text(t.said()[0], "by") == .Some("@7")
+        for wrong in ["7", "{}", "{\"title\":1}", "{\"title\":\"a\",\"said\":[1]}", "{\"title\":\"a\",\"block\":\"@7\"}", "{\"title\":\"a\",\"dropped\":\"x\"}"] { assert Task.read(wrong) is .None }
+    }
+}
+
+test "the newest lines are kept, and the oldest go when it is too large" {
+    provide { std.sys.Host } {
+        let t = a_task()
+        for n in 0..SAID + 1 { t.say(.None, "$n ${"a".repeat(1990)}") }
+        assert t.said().len() == SAID && (text(t.said()[0], "text") ?? "").starts_with("1 ")
+        assert t.fitting().len() <= MOST && t.said().len() < SAID
+        assert (text(t.said()[t.said().len() - 1], "text") ?? "").starts_with("50 ")
+    }
+}
+
+test "a key is that of a task or of nothing" {
+    assert number_of("mission/12") == .Some(12) && number_of("mission") is .None && number_of("missions/1") is .None && number_of("mission.line") is .None
+}
+
+test "a proof says what it was made on" {
+    let proof = record([("command", list([word("just"), word("lint")])), ("ms", number(40_000)), ("folder", word("/a")), ("commit", word("0c5c850a812345")), ("clean", flag(true))])
+    let done = record([("at", number(0)), ("proof", proof.clone())])
+    assert done_words(done, .Some("@7")) == "just lint: ok in 40s at 0c5c850a8, by @7"
+    assert done_words(with(done, "proof", with(proof, "clean", flag(false))), .None) == "just lint: ok in 40s at 0c5c850a8 with changes"
+    assert done_words(record([("note", word("fine"))]), .Some("ann")) == "not checked, says ann; fine"
+}
+
+test "nobody begins a task that is done, taken by another or just being started" {
+    provide { std.sys.Host } {
+        let t = a_task()
+        let begins = Step.Begin { operation: "b", at: now(), seen: .None, doer: .None, lost: .None }
+        t.takes(1, begins)?
+        let again = try t.takes(1, begins)
+        assert again is .Err(why) && why.code == "mission_already_started"
+        t.takes(1, .Began { operation: "other", block: record([("block", word("x"))]) })?
+        assert t.block() is .None && t.starts_as() == .Some("b")
+        t.takes(1, .Began { operation: "b", block: record([("block", word("x"))]) })?
+        assert t.block() == .Some("x") && t.starts_as() is .None
+        t.takes(1, .Finish { done: record([("at", number(1))]) })?
+        let late = try t.takes(1, .Drop)
+        assert late is .Err(why) && why.code == "mission_not_startable" && why.remedy.contains("reopen 1")
+        t.takes(1, .Reopen { by: .None })?
+        assert t.is_open() && t.said().len() == 1
+        let other = try t.takes(1, .Begin { operation: "c", at: 0, seen: .Some("00"), doer: .None, lost: .None })
+        assert other is .Err(why) && why.code == "mission_task_changed"
+    }
+}
+
+/// phux 2.1 made it so: the SHA-256 of `["a","b"]`.
+test "the words of a task have the same print as before" {
+    assert Task.new("a", "b").print() == "0473ef2dc0d324ab659d3580c1134e9d812035905c4781fdd6d529b0c6860e13"
+}
+
+test "a start has one name in two forms" {
+    let bytes: Vec<u8> = [(i * 17).to_u8() for i in 0..16u64]
+    assert key_text(bytes).len() == 26 && key_bytes(key_text(bytes)) == bytes
+    assert key_bytes("no key!").is_empty()
+}
+
+test "the options stand anywhere before the check, and the check is as it was typed" {
+    let t = typed("done", ["-t", "1", "--note=x", "just", "-t", "2"], takes("done"))?
+    assert t.of("--task") == .Some("1") && t.of("--note") == .Some("x") && t.rest == ["just", "-t", "2"]
+    assert typed("done", ["-t1", "--", "-x"], takes("done"))?.rest == ["-x"]
+    let (command, rest) = behind(["-s", "work", "add", "TITLE"])
+    assert command == "add" && typed(command, rest, takes(command))?.of("--session") == .Some("work")
+    for (command, words) in [("add", ""), ("drop", "1 2"), ("say", "x --nope"), ("take", "1 --block")] {
+        let no = try typed(command, [w.clone() for w in words.split(" ") if !w.is_empty()], takes(command))
+        assert no is .Err(why) && why.code == "usage_error" && why.exit == 2
+    }
+}
+
+test "a title is one line of words" {
+    assert one_line("the title", "  a  ")? == "a"
+    for wrong in ["", " ", "a\nb", "\x1b[31m", "a".repeat(2001)] { assert (try one_line("the title", wrong)) is .Err(_) }
+}
+
+test "the board says who does what, and a row without words takes no room" {
+    let row = record([("id", word("x")), ("at", word("@7")), ("state", word("running")), ("activity", word("working")), ("note", word("reading"))])
+    let t = Task { v: with(a_task().v, "block", record([("block", word("x"))])) }
+    let gone = Task { v: with(a_task().v, "dropped", number(1)) }
+    let b = Board { mission: Mission { at: "s", session: "work", goal: "Ship it", tasks: [(1, t.clone()), (2, Task.new("bb", "")), (3, gone)], unread: [] } }
+    b.doers.insert("x", row.clone())
+    assert b.lines(false, 0) == ["Ship it (work, 0 of 2 done)", "1  a   working  @7  reading", "2  bb  open", "dropped: 3 a"]
+    b.doers.insert("x", with(with(row, "state", word("ended")), "outcome", record([("ok", flag(false)), ("code", number(3))])))
+    assert b.line(t) == "ended with code 3; press Enter in @7 to start it again"
+    assert line_of(b.mission) == .Some("2 open tasks: 'a', 'bb'")
+}
+
+/// A mission is an opinion, so it is made of what every plugin has.
+test "it asks for nothing of phux but its command line, and SQLite for the old tasks" {
+    let package = provide { std.sys.Host } { std.sys.Fs.read_text("../mission/package.blood") ?? "" }
+    assert package.split("Dep {").len() == 2 && package.contains("Dep { name: \"store\"")
+}

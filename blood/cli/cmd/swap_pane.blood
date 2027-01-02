@@ -1,0 +1,44 @@
+/// `phux swap-pane`.
+namespace phux.swap_pane
+
+/// Swap two panes in a layout
+///
+/// Both selectors must each resolve to exactly one local pane. Split geometry is preserved and attached clients retain
+/// their local focus.
+@derive(phux.Verb)
+@phux.Verb(name: "swap-pane", heading: "Tabs and panes", order: 43, tool: "writes",
+    says: "Swap two exact local pane leaves in the same session without changing focus.",
+    examples: "phux swap-pane @7 @9")
+pub struct SwapPane {
+    /// First pane selector.
+    @phux.Verb(tool: "first")
+    pub first: str,
+    /// Second pane selector.
+    @phux.Verb(tool: "second")
+    pub second: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Swapped>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Swapped {
+    pub schema_version: u32 = 1,
+    pub operation: str,
+    pub first_terminal_id: u32,
+    pub first_at: str,
+    pub first_block: str,
+    pub second_terminal_id: u32,
+    pub second_at: str,
+    pub second_block: str,
+}
+
+pub fn run(c: SwapPane, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, a, b) = phux.link.of_both(mut out, c.first, c.second)?
+    let first = l.block(a)?
+    let second = l.block(b)?
+    let (first_terminal_id, first_at, first_block) = phux.layout.named(first)
+    let (second_terminal_id, second_at, second_block) = phux.layout.named(second)
+    let said = Swapped { operation: "swap-pane", first_terminal_id, first_at, first_block, second_terminal_id, second_at, second_block }
+    let op = wire.Op.Swap(wire.OpSwap { a: first.block.block, b: second.block.block })
+    phux.layout.done(mut l, op, second, said, "swapped ${first.at.text()} and ${second.at.text()}", mut out)?
+}

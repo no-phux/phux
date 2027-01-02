@@ -1,0 +1,67 @@
+/// The log of the server: a line on its stderr, which is `server.log` unless a person looks at it, and in the file that
+/// PHUX_LOG names. phux-edge writes to both as well, in the same form.
+namespace phuxd
+
+/// Where its lines come from, as the server in Rust says it.
+priv const FROM: str = "phux_server::server"
+priv const ASKS: str = "--log-level"
+
+/// What `--log-level` says, in a server that began with these arguments.
+pub fn level_asked(args: [str]) -> Option<str> {
+    for i in 0..args.len() {
+        if args[i] == ASKS && i + 1 < args.len() { return .Some(args[i + 1].clone()) }
+        if (try args[i].strip_prefix("$ASKS=")) is .Ok(level) { return .Some(level) }
+    }
+    .None
+}
+
+/// How much is told: as `--log-level` says, then as RUST_LOG does. What that says of the edge is for phux-edge.
+pub fn told_by(asked: Option<str>, filter: Option<str>) -> words.Told {
+    if asked is .Some(level) { if words.told_of(level) is .Some(told) { return told } }
+    if filter is .Some(all) { if words.level_in(all, FROM) is .Some(told) { return told } }
+    .Info
+}
+
+/// The program is phux-edge, which takes its level from the environment.
+pub fn with_level(program: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    let level = level_asked(std.os.args()) ?? { return program.clone() }
+    let out: Vec<str> = ["/usr/bin/env", "RUST_LOG=$level"]
+    out.append_cloned(program)
+    out
+}
+
+priv fn named_log() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("PHUX_LOG") }
+
+/// Makes that file ready before there is a socket. If it is a pipe, this waits for its reader, and nobody is told that the
+/// server is there while it does.
+pub fn opens_log() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    let path = named_log() ?? { return }
+    for i in 1..path.len() { if path.byte(i) == '/' { std.sys.Fs.create_dir_mode(path[..i].clone(), 0o700) ?? {} } }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 0o600) catch { no => return tells(.Warning, "PHUX_LOG can't be written: $path: ${config.io_reason(no)}") }
+    // A device has the mode that all of this computer need.
+    if is_a_file(fd) { std.sys.set_file_mode(fd, 0o600) ?? {} }
+    std.sys.Fs.close_quiet(move fd)
+}
+
+pub fn is_a_file(fd: std.os.Fd) -> bool needs { std.os.Libc } { std.sys.stat_meta(fd.fstat() ?? { return false }).kind is .File }
+
+pub fn tells(level: words.Told, text: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, std.sys.Clock } { tells_more(level, FROM, text, []) }
+
+/// A pipe that nobody reads any longer loses it, and the server goes on.
+pub fn tells_more(level: words.Told, from: str, text: str, more: [words.Said]) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    if level > told_by(level_asked(std.os.args()), std.sys.Env.var_non_empty("RUST_LOG")) { return }
+    let is_json = std.text.ascii_lower_str(std.sys.Env.var("PHUX_LOG_FORMAT") ?? "") == "json"
+    let line = words.log_line(level, from, text, more, std.sys.Clock.wall(), is_json)
+    std.sys.Stdio.write_err_bytes(line) ?? {}
+    let path = named_log() ?? { return }
+    let fd = std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) ?? { return }
+    std.os.write_all(fd, std.bytes.of_str(line)) ?? {}
+    std.os.close_quiet(move fd)
+}
+
+/// Why it can't go on. Whoever started it reads that in the last words, however little the log is to have. A phux that
+/// upgrades a server looks for them there too.
+pub fn complains(why: str, hint: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    tells(.Fault, why)
+    std.sys.Stdio.eprintln("phux: error: $why${if hint.is_empty() { "" } else { "\n  hint: $hint" }}")
+}

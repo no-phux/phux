@@ -5,6 +5,7 @@
 //! what happened, and where their files are: in the directory of this server.
 //! A 1.x server that runs too would else end what this one started.
 
+use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EventSent;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,9 +13,10 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::hooks::Heard;
-use super::host::Host;
+use super::hooks::{Did, Heard};
+use super::host::{Host, Server};
 use super::makers::come_back;
+use super::same;
 use crate::edge::{Mismatch, Viewer};
 use crate::hooks::{HookCatalog, HookDispatcher, spawn_hook_dispatcher};
 use crate::plugin_startup::{Offer, PluginStartupConfig, StartupHandle, install};
@@ -50,6 +52,43 @@ impl Plugins {
         Viewer::program()
     }
 }
+
+impl Server {
+    /// What hooks heard that agents do, for the next server process.
+    pub(super) fn hooks_heard(&self) -> Option<Vec<Did>> {
+        let plugins = self.plugins.as_ref();
+        plugins.map(|plugins| plugins.heard.did())
+    }
+
+    /// Hooks hear nothing of agents while the server is replaced: what they
+    /// would hear at the very end could be lost with this process.
+    pub(super) const fn hold_hooks(&mut self) {
+        if let Some(plugins) = &mut self.plugins {
+            plugins.heard.hold();
+        }
+    }
+
+    /// Hooks hear of agents again, and what they missed.
+    pub(super) fn let_hooks_go(&mut self) {
+        let blocks = self.known.blocks();
+        // One whose creator is not back yet is as it was.
+        let blocks = blocks.filter(|block| self.can_be_used(block));
+        let now = blocks.map(|block| {
+            let status = same::status(&self.registry.status(block.key));
+            (wire::BlockKey::from_bytes(*block.key.as_bytes()), status)
+        });
+        let now: Vec<_> = now.collect();
+        if let Some(plugins) = &mut self.plugins {
+            for hook in plugins.heard.let_go(now) {
+                plugins.hooks.fire(hook);
+            }
+        }
+    }
+}
+
+/// How long after an upgrade agents are as they were. What they do is said
+/// again bit by bit, such as a question only after what its agent did before.
+const SETTLES_WITHIN: Duration = Duration::from_secs(2);
 
 /// How long scripts get to end by themselves when the server is replaced.
 /// Everybody who is connected waits for it.
@@ -91,13 +130,28 @@ impl Beside {
             }
         });
         let (scripts, over) = install(config, socket, id, given, offer, stop.clone());
-        host.with(|server, _| {
+        let goes_on = host.with(|server, _| {
+            let mut heard = Heard::new(&server.known);
+            let before = server.heard_before.take();
+            let goes_on = before.is_some();
+            if let Some(before) = before {
+                heard.remember(before);
+                heard.hold();
+            }
             server.plugins = Some(Plugins {
                 hooks,
-                heard: Heard::new(&server.known),
+                heard,
                 scripts: scripts.clone(),
             });
+            goes_on
         });
+        if goes_on {
+            let host = host.clone();
+            tokio::task::spawn_local(async move {
+                tokio::time::sleep(SETTLES_WITHIN).await;
+                host.with(|server, _| server.let_hooks_go());
+            });
+        }
         Self {
             scripts,
             over,

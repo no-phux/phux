@@ -1,0 +1,46 @@
+/// What counts as a change of the list, for a finger.
+namespace desk.waiting
+
+/// The list of a phone with an approval for a pane of that name.
+priv fn about(name: str) -> desk.base.Facts {
+    let f = open_facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let pane = desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: 4 } }, name: name.clone() }
+    f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "work", panes: [pane] }] }] }]
+    f.hand = .Some(desk.base.Hand {})
+    f
+}
+
+test "a card keeps the name of its pane while the list is open, so that it can be answered" {
+    let s = State {}
+    let one = "{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\",\"says\":\"Close pane @4\"}"
+    let unknown = open_facts()
+    unknown.hand = .Some(desk.base.Hand {})
+    holds(mut s, unknown, approvals("[${one}]"), mut desk.base.Out {})
+    watch(mut s, unknown, mut desk.base.Out {})
+    assert cards(s, unknown)[0].text == "Close pane @4" && !unsettled(s)
+    // The first name can take a line more.
+    watch(mut s, about("sh"), mut desk.base.Out {})
+    assert unsettled(s)
+    heard(mut s, about("sh"), .Due { what: shift_named(s.shifts.n) }, mut desk.base.Out {})
+    read_it(mut s, about("sh"))
+    for name in ["cat", "\u{280b} cat", "long ".repeat(80)] {
+        watch(mut s, about(name), mut desk.base.Out {})
+        assert cards(s, about(name))[0].text == "Close pane sh (@4)" && !unsettled(s)
+    }
+    // Nor does it lose the name when the pane is gone.
+    watch(mut s, unknown, mut desk.base.Out {})
+    assert cards(s, unknown)[0].text == "Close pane sh (@4)" && !unsettled(s)
+    let out = desk.base.Out {}
+    update(mut s, about("cat"), .Decide { id: "aa", yes: false, shown: ["aa"] }, mut out)
+    assert out.asks.any({ a => a is .Input { act: .Approve { .. }, .. } })
+    holds(mut s, about("cat"), approvals("[${one},{\"id\":\"bb\",\"method\":\"SHUTDOWN\"}]"), mut desk.base.Out {})
+    watch(mut s, about("cat"), mut desk.base.Out {})
+    assert unsettled(s)
+    // An open list that was closed in between says what is so now.
+    let closed = about("cat")
+    closed.over = []
+    watch(mut s, closed, mut desk.base.Out {})
+    watch(mut s, about("cat"), mut desk.base.Out {})
+    assert cards(s, about("cat"))[0].text == "Close pane cat (@4)"
+}

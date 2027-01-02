@@ -1,0 +1,143 @@
+/// `phux slot`.
+namespace phux.slot
+
+/// Stack several panes in one slot, one shown at a time
+///
+/// A slot shows one of its panes and keeps the others running at its size, so switching never reflows. Attached clients
+/// switch what they show with their own keys; `next` and `prev` here move the slot's default, what a fresh attach and
+/// older clients show.
+@derive(phux.Family)
+@phux.Family(name: "slot", heading: "Tabs and panes", order: 45,
+    examples: "phux slot add --to @7 @9\nphux slot next\nphux slot out --split horizontal @9")
+pub enum Slot { Add(Add), Out(Leave), Next(Next), Prev(Prev) }
+
+/// Stack PANE last in the slot showing TO
+///
+/// PANE leaves wherever it was: its own split collapses, or it leaves another slot.
+@derive(phux.Verb)
+@phux.Verb(name: "add")
+pub struct Add {
+    /// The pane to stack.
+    @phux.Verb(names: true)
+    pub pane: str,
+    /// Any pane of the slot it joins.
+    @phux.Verb(flag: "--to", names: true, value: "PANE")
+    pub to: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Stacked>,
+}
+
+/// Give PANE a slot of its own, split beside the one it left
+@derive(phux.Verb)
+@phux.Verb(name: "out")
+pub struct Leave {
+    /// The pane to take out.
+    @phux.Verb(names: true)
+    pub pane: str,
+    /// Split axis: `horizontal` stacks the panes, `vertical` places them side by side.
+    @phux.Verb(flag: "--split", default: "vertical")
+    pub split: phux.layout.Split,
+    /// Fraction left to the slot; strictly between 0 and 1.
+    @phux.Verb(flag: "--ratio", default: "0.5")
+    pub ratio: phux.layout.Ratio,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Stacked>,
+}
+
+/// Make the slot's next pane its default
+@derive(phux.Verb)
+@phux.Verb(name: "next")
+pub struct Next {
+    /// Any pane of the slot; `.` for the focused pane.
+    @phux.Verb(names: true, default: ".")
+    pub pane: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Stacked>,
+}
+
+/// Make the slot's previous pane its default
+@derive(phux.Verb)
+@phux.Verb(name: "prev")
+pub struct Prev {
+    /// Any pane of the slot; `.` for the focused pane.
+    @phux.Verb(names: true, default: ".")
+    pub pane: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Stacked>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Stacked {
+    pub schema_version: u32 = 1,
+    pub operation: str,
+    pub terminal_id: u32,
+    pub at: str,
+    pub block: str,
+    /// The one that it was stacked with.
+    @std.Json(omit_empty: true)
+    pub slot_terminal_id: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    pub slot_at: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub slot_block: Option<str> = .None,
+}
+
+pub fn run(c: Slot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Add(one) => add(one, mut out)?,
+        .Out(one) => leave(one, mut out)?,
+        .Next(one) => step(one.pane, false, mut out)?,
+        .Prev(one) => step(one.pane, true, mut out)?,
+    }
+}
+
+priv fn add(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, a, b) = phux.link.of_both(mut out, c.pane, c.to)?
+    let pane = l.block(a)?
+    let to = l.block(b)?
+    let said = about("slot-add", pane)
+    let (number, name, key) = phux.layout.named(to)
+    said.slot_terminal_id = .Some(number)
+    said.slot_at = .Some(name)
+    said.slot_block = .Some(key)
+    let op = wire.Op.Place(wire.OpPlace { block: pane.block.block, at: .Stack(wire.PlaceAtStack { with: to.block.block }) })
+    phux.layout.done(mut l, op, pane, said, "${pane.at.text()} is stacked with ${to.at.text()}", mut out)?
+}
+
+priv fn about(operation: str, pane: phux.link.Found) -> Stacked {
+    let (terminal_id, at, block) = phux.layout.named(pane)
+    Stacked { operation: operation.clone(), terminal_id, at, block }
+}
+
+priv fn leave(c: Leave, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, typed) = phux.link.of(mut out, c.pane)?
+    let pane = l.block(typed)?
+    let others = [k for k in stack_of(mut l, pane)?.blocks if k != pane.block.block]
+    if others.is_empty() { fail alone(pane) }
+    let at = phux.layout.beside(others[0], c.split, c.ratio)?
+    phux.layout.done(mut l, .Place(wire.OpPlace { block: pane.block.block, at }), pane, about("slot-out", pane), "${pane.at.text()} has a spot of its own", mut out)?
+}
+
+/// Puts the one after or before what is in front there now in front of it.
+priv fn step(typed: str, back: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of(mut out, typed)?
+    let pane = l.block(target)?
+    let stack = stack_of(mut l, pane)?
+    let n = stack.blocks.len()
+    if n < 2 { fail alone(pane) }
+    let next = stack.blocks[(stack.front.to_u64() + if back { n - 1 } else { 1 }) % n]
+    let said = about(if back { "slot-prev" } else { "slot-next" }, pane)
+    phux.layout.done(mut l, .SetFront(wire.OpSetFront { block: next }), pane, said, "another one is in front in the stack of ${pane.at.text()}", mut out)?
+}
+
+/// The stack that a block is in.
+priv fn stack_of(mut l: phux.link.Link, one: phux.link.Found) -> wire.Stack needs { phux.Io } fails { phux.Refusal } {
+    for t in l.session(one.session)?.tabs {
+        for s in phux.link.stacks(t.layout) { if s.blocks.contains(one.block.block) { return s.clone() } }
+    }
+    fail phux.refused("cli_error", "${one.at.text()} is on no screen", "`phux mv --help` says how to put it somewhere", 2)
+}
+
+priv fn alone(one: phux.link.Found) -> phux.Refusal {
+    phux.refused("cli_error", "${one.at.text()} is in no stack with others", "`phux slot add --help` says how to stack one behind another", 2)
+}

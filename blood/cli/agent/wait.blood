@@ -1,0 +1,137 @@
+/// `phux agent wait`.
+namespace phux.agents
+
+/// Block until a pane's agent TRANSITIONS into a lifecycle state
+///
+/// Satisfied only by an observed transition, never by a level read of the current state, because `idle` is also
+/// what a pane with no agent reads as. A pane already resting in a target state when the wait begins therefore
+/// times out (124); `phux agent show` is the level read. A record that goes away mid-wait ends it as a departure
+/// (exit 1).
+@derive(phux.Verb)
+@phux.Verb(name: "wait", order: 260, tool: "reads", tool_name: "phux_agent_wait",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Block until a pane's agent TRANSITIONS into one of `until` (default: idle, blocked, done — the three ways a turn ends), then return the result document. Set `any` to wait for the first matching transition from any local agent in the fleet; `target` and `any` are mutually exclusive. EDGE-TRIGGERED, and that is the whole point of the verb: a pane ALREADY RESTING in a target state does not satisfy it and the call ends at the deadline with `satisfied: false`. Read that as \"no transition was observed\", never as \"still working\" — `idle` is the detector's fail-safe fallthrough, equally true of a finished agent and a crashed one, so a gate satisfied by that level would pass on a corpse. `phux_agent_show` is the level read. SOUND USE: waiting on an agent someone else is driving. UNSOUND USE: \"did the prompt I just sent finish?\" — a send and a wait are two tool calls on two connections with no shared ordering point, so a fast agent can start and finish before this call subscribes (ADR-0076 point 6). Use phux_agent_prompt for that question: it fuses delivery and the transition wait in one process. Result: the canonical document — `satisfied`, `baseline`, `state`, `edge` {from, to, via}, `agent`, `observations` {edges, pushes, polls}, and `detection` with the detector's confidence and sources.")
+pub struct Wait {
+    /// Target selector (resolves to one pane). Omit for the focused pane.
+    @phux.Verb(conflicts: "--any", complete: "targets", tool: "target")
+    pub target: Option<str>,
+    /// Wait for the first matching transition from any local agent in the fleet instead of resolving one pane.
+    @phux.Verb(flag: "--any", tool: "any")
+    pub any: bool,
+    /// Lifecycle state to wait for; repeat to OR several. Defaults to `idle`, `blocked`, `done` — the three ways a turn
+    /// ends. `unknown` is not spellable: it is departure, not a state.
+    @phux.Verb(flag: "--until", value: "STATE", tool: "until", schema: r#"{"maxItems":4}"#,
+        says: "States to wait for, OR-ed. Omit for idle/blocked/done. `unknown` is not spellable: a withdrawn record is a departure, reported as an error.")
+    pub until: Vec<Until>,
+    /// Give up after this long and exit 124. A bare number is seconds. Unbounded when omitted, matching `phux wait` —
+    /// always pass one in a script.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":1,"maximum":3600}"#, adds: "600",
+        says: "Give up after this many seconds and report `satisfied: false`. Default 600; bounded to 1..=3600. Unlike the CLI there is no unbounded mode — a tool call that never returns wedges the host.")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Waited>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Waited {
+    pub schema_version: u8 = 1,
+    /// The one that it waited for. With `--any` the one that did it.
+    pub terminal: Option<str>,
+    pub satisfied: bool,
+    pub edge: Option<Transition>,
+    pub baseline: Option<str>,
+    pub state: Option<str>,
+    pub agent: Option<Who>,
+    pub observations: Observed,
+    pub detection: Option<Report>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Who { pub name: str, pub kind: Option<str>, pub session: Option<str> }
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Observed {
+    /// How many there were, with `--any`.
+    @std.Json(omit_empty: true)
+    pub agents: Option<u64> = .None,
+    pub edges: u32,
+    pub pushes: u32,
+    pub polls: u32,
+}
+
+priv fn who(r: Record) -> Who { Who { name: r.name.clone(), kind: r.kind.clone(), session: r.session.clone() } }
+
+priv fn deadline_of(t: Option<phux.Seconds>) -> Option<u64> needs { std.sys.Clock } { if t is .Some(s) { .Some(std.sys.Clock.now() + s.ns) } else { .None } }
+
+priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let until = words_of(c.until)
+    let deadline = deadline_of(c.timeout)
+    if c.any { return wait_any(until, deadline, mut out)? }
+    let (l, rest) = phux.link.of_read(mut out, c.target ?? "")?
+    let of = looked_at(mut l, if c.target is .Some(_) { .Some(rest) } else { .None }, mut out)?
+    l.watch(of.session)?
+    let at = of.at.text()
+    let before = agent_in(mut l, of.block.block, said_of(mut l, of.block.block)?)? ?? {
+        fail phux.refused("no_agent_record", "${of.at.text()} declares no phux.agent/v1 record, so it has no agent lifecycle to wait on",
+            "declare one with `phux agent set <TARGET> --name ...`, or run `phux agent install-claude` so the agent publishes its own; `phux wait` waits on screen content instead", 2)
+    }
+    let got = turned(mut l, before, until, deadline)?
+    let proof: Option<Report> = .None
+    for o in all(mut l)? { if o.key == before.key { proof = .Some(o.report.clone()) } }
+    if out.json {
+        out.answer(Waited {
+            terminal: .Some(at.clone()), satisfied: got.edge is .Some(_), edge: got.edge.clone(), baseline: .Some(got.baseline.clone()), state: .Some(got.last.clone()),
+            agent: .Some(who(got.record)), observations: Observed { edges: got.edges, pushes: got.pushes, polls: 0 }, detection: proof.clone(),
+        })
+    }
+    if got.edge is .Some(e) {
+        let sure = if proof is .Some(p) { if p.confidence > 0.5 { "\t1.00" } else { "\t0.00" } } else { "" }
+        if !out.json { out.line("${at}\t${got.record.name}\t${e.from} -> ${e.to}\tvia ${e.via}${sure}") }
+        return 0
+    }
+    if got.baseline == got.last {
+        return late(mut out, "agent wait timed out; ${at} held '${got.last}' for the whole wait and never transitioned (${got.pushes} pushes, 0 polls)",
+            "a level read is `phux agent show`: this verb reports transitions, so that a crashed agent resting at 'idle' cannot pass for a finished one")?
+    }
+    late(mut out, "agent wait timed out; ${at} last observed '${got.last}' after ${got.edges} transition(s)", "raise `--timeout`, or read the agent's level with `phux agent show`")?
+}
+
+/// The time was over. As JSON what was seen until then is the answer, and this goes to stderr.
+priv fn late(mut out: phux.Out, message: str, remedy: str) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.refused("timed_out", message, remedy, 124) }
+
+/// The first of all agents here that gets to one of these states. A session is told of only to those that watch it, and
+/// an agent may come in any, so they are read again and again.
+priv fn wait_any(until: Vec<str>, deadline: Option<u64>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let keys: Vec<wire.BlockKey> = []
+    let known: Vec<Watched> = []
+    let (edges, polls): (u32, u32) = (0, 0)
+    loop {
+        let here = [o.clone() for o in all(mut l)? if o.is_agent]
+        for o in here {
+            if !keys.contains(o.key) { keys.push(o.key); known.push(Watched.of(o)) }
+            let i: u64 = keys.find_index({ k => k == o.key }) ?? 0
+            let had = known[i].edges
+            let verdict = known[i].sees(.Some(o.clone()), until)
+            edges += known[i].edges - had
+            // One that goes away is none to wait for any more.
+            let .There { from, to } = verdict else { continue }
+            let at = o.at.text()
+            if out.json {
+                out.answer(Waited {
+                    terminal: .Some(at), satisfied: true, edge: .Some(Transition { from, to, via: "poll" }), baseline: .Some(known[i].baseline.clone()),
+                    state: .Some(o.record.state.clone()), agent: .Some(who(o.record)), observations: Observed { agents: .Some(here.len()), edges, pushes: 0, polls }, detection: .Some(o.report.clone()),
+                })
+            } else { out.line("${at}\t${o.record.name}\t${from} -> ${to}\tvia poll") }
+            return 0
+        }
+        if phux.poll.past(deadline) {
+            if out.json {
+                out.answer(Waited { terminal: .None, satisfied: false, edge: .None, baseline: .None, state: .None, agent: .None, observations: Observed { agents: .Some(here.len()), edges, pushes: 0, polls }, detection: .None })
+            }
+            return late(mut out, "agent wait --any timed out; ${here.len()} agent(s) were tracked and no matching transition was observed", "raise `--timeout`, or read each agent's level with `phux agent list`")?
+        }
+        std.sys.Clock.sleep(std.time.nanos(phux.poll.EVERY))
+        polls += 1
+    }
+}

@@ -46,7 +46,7 @@ same GitHub releases; the file name names your OS and CPU.
 | Plugin and theme installs | The Git URL you give; `owner/repo` means `github.com/owner/repo` | `phux plugin install`, `phux plugin update`, `phux theme install` | Git's own requests | Install from a local folder |
 | Tailscale | Nothing from phux; it runs your local `tailscale` command | `phux pair`, `phux doctor`, `phux host discover` | — | Policy `deny-transports = ["overlay"]` |
 
-## Speaking in Phux Blood
+## Speaking in the desktop app
 
 - **Speak** in the desktop app opens the microphone only between the key and
   its end. The sound becomes text on your computer, is written to no file and

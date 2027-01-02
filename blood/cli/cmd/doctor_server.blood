@@ -1,0 +1,167 @@
+/// The checks that ask the running server.
+namespace phux.doctor
+
+/// What a server said of itself, or why it said nothing.
+pub struct Heard {
+    /// No file is at its socket.
+    pub absent: bool = false,
+    pub no: Option<phux.Refusal> = .None,
+    pub version: str = "",
+    pub pid: Option<i32> = .None,
+    pub sessions: u64 = 0,
+    pub blocks: u64 = 0,
+    /// Nothing when it does not say where it listens, and `deaf` is why.
+    pub listeners: Option<Vec<Slot>> = .None,
+    /// Why the server has no edge.
+    pub unavailable: str = "",
+    pub deaf: str = "",
+    /// How often it could not write its audit log.
+    pub unwritten: Option<u64> = .None,
+    pub permissions: Result<str, server.Failed> = .Ok(""),
+}
+
+/// Where a server is reached from other computers.
+@derive(std.Json)
+pub struct Slot {
+    pub transport: str,
+    pub expected: bool = false,
+    pub bound: bool = false,
+    pub addr: Option<str>,
+    pub disabled_reason: Option<str>,
+    /// Why it is not open yet. The server goes on trying.
+    pub waiting: Option<str>,
+    pub reply_failure: Option<str>,
+    /// The address that it stands in for, because a server of 1.x has that one.
+    pub instead_of: Option<str>,
+}
+
+@derive(std.Json)
+priv struct Slots { listeners: Vec<Slot> = [], unavailable: str = "" }
+
+@derive(std.Json, Copy)
+priv struct Unwritten { failures: u64 = 0 }
+
+/// Asks it once, for all the checks.
+priv fn heard(mut out: phux.Out, socket: str) -> Heard needs { phux.Io } {
+    if !there(socket) { return Heard { absent: true } }
+    match try asked(mut out) { .Ok(h) => h, .Err(no) => Heard { no: .Some(no) } }
+}
+
+priv fn asked(mut out: phux.Out) -> Heard needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let host = l.host()?
+    // The one that takes in what comes from elsewhere is there before anyone made a session.
+    let made = [s.blocks for s in host.sessions if s.host == host.host && (s.session.key != host.intake || s.blocks > 0)]
+    let blocks: u64 = 0
+    for n in made { blocks += n.to_u64() }
+    let h = Heard { version: l.version(), pid: l.pid(), sessions: made.len(), blocks }
+    match l.read_host_json("host.listeners")? {
+        .Ok(text) => match try std.json.decode<Option<Slots>>(text) {
+            .Ok(.Some(all)) => { h.unavailable = all.unavailable.clone(); h.listeners = .Some(all.listeners) },
+            .Ok(.None) => {},
+            .Err(_) => { h.deaf = "the server does not make sense: its listeners can't be read" },
+        },
+        .Err(no) => { h.deaf = no.message.clone() },
+    }
+    if l.read_host_json("host.audit")? is .Ok(text) { h.unwritten = .Some((std.json.decode<Unwritten>(text) ?? Unwritten {}).failures) }
+    // It answers once the plugins that phux brings along are in place, which another check looks at.
+    let _ = l.creators()?
+    if std.os.target() is .MacOs { h.permissions = l.read_host_json("host.permissions")? }
+    h
+}
+
+priv const START: str = "start one with `phux server --ensure`"
+
+priv fn server(socket: str, h: Heard) -> Check needs { phux.Io } {
+    if h.absent { return warn("server", "no server at ${socket}", START) }
+    if h.no is .Some(no) {
+        return bad("server", no.message, if place.not_a_socket(socket) is .Some(_) { phux.met.ANOTHER_PATH } else { "`phux server restart` starts it anew" })
+    }
+    let detail = "reachable at ${socket} (${count(h.sessions, "session", "sessions")}, ${count(h.blocks, "block", "blocks")}); ${h.version}"
+    if h.version == phux.update.own_label() { return pass("server", detail) }
+    warn("server", "${detail}; this phux is ${phux.update.own_label()}", phux.upgrade.remedy_at(socket, "; what runs in it goes on"))
+}
+
+/// A server that systemd did not start does not come back after a restart of the computer, and may end at logout.
+priv fn supervised(socket: str, h: Heard) -> Option<Check> needs { phux.Io } {
+    if !(std.os.target() is .Linux) || h.absent || !(phux.probe.look(socket) is .Live) || phux.service.armed_unit(socket) is .Some(_) { return .None }
+    let group: Option<str> = if h.pid is .Some(pid) { try std.sys.Fs.read_text("/proc/${pid}/cgroup") } else { .None }
+    .Some(supervision(h.pid, group, place.unit.systemd_unit(), { => phux.service.lingers() }))
+}
+
+/// `group` is `/proc/PID/cgroup`, and `unit` the one that the server has to run in.
+pub fn supervision(pid: Option<i32>, group: Option<str>, unit: str, lingers: || -> bool from {}) -> Check from {} {
+    let .Some(text) = group else {
+        return warn("supervision", "could not read the server's cgroup to tell whether systemd supervises it", "`phux service status` shows whether the unit is running")
+    }
+    let who = if pid is .Some(n) { " (pid ${n})" } else { "" }
+    if !text.split("\n").any({ line => line.ends_with("/${unit}") }) {
+        return warn("supervision", "the server${who} is not supervised by systemd: it will not come back after a reboot, and may end at logout with its sessions",
+            "run `phux service install --adopt`: the running server keeps its panes, and systemd takes over at the next reboot or when this server exits")
+    }
+    if !lingers() {
+        return warn("supervision", "supervised by ${unit}${who}, but linger is off",
+            "the server stops at logout and starts only at the next login, not at boot; run `loginctl enable-linger` (or `sudo loginctl enable-linger $$USER`)")
+    }
+    pass("supervision", "supervised by ${unit}${who}; linger on")
+}
+
+/// Other servers of this person, which an update may have left behind.
+priv fn others(socket: str) -> Option<Check> needs { phux.Io } {
+    let found = [s.clone() for s in place.kept_sockets() if !place.same(s, socket) && phux.probe.look(s) is .Live]
+    if found.is_empty() { return .None }
+    .Some(unseen("server-version", "whether ${std.text.join(found, ", ")} ${if found.len() == 1 { "runs" } else { "run" }} this phux"))
+}
+
+/// A server goes on when it can not write its audit log, so this number is the only sign.
+priv fn audit(socket: str, h: Heard) -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let log = "${phux.audit.folder(socket)}/${phux.audit.LOG}"
+    if h.unwritten is .Some(n) && n > 0 {
+        return warn("audit", "the server failed to write ${count(n, "audit record", "audit records")} to ${log}",
+            "commands still ran, unrecorded; the reason is in `phux logs --server` (usually a full disk or a changed directory mode)")
+    }
+    pass("audit", if there(log) { log } else { "no audit log yet; the server writes one from its first connection" })
+}
+
+/// macOS only: which program the server runs from, and what macOS lets it do.
+priv fn privacy(mut out: phux.Out, h: Heard) -> Vec<Check> needs { phux.Io } {
+    if !(std.os.target() is .MacOs) || h.absent || h.no is .Some(_) { return [] }
+    let said = match h.permissions {
+        .Ok(said) => said.clone(),
+        .Err(no) => return if no.code is .Unsupported || no.code is .NotFound {
+            [warn("permissions", "the running server is too old to say what macOS lets it do", "`phux upgrade` hands it to the installed binary without losing sessions")]
+        } else { [] },
+    }
+    let held = std.json.decode<phux.grants.Held>(said) ?? { return [warn("permissions", "the server does not make sense: its permissions can't be read", "`phux server restart` starts it anew")] }
+    [bundle(held, phux.grants.app()), allowed(held)]
+}
+
+/// What is allowed to the app `phux Server` reaches a server only when that runs from it.
+pub fn bundle(h: phux.grants.Held, app: Option<str>) -> Check {
+    let exe = (h.executable ?? "an unknown path").clone()
+    let .Some(root) = app else { return pass("server-bundle", "server runs from ${exe}; no phux Server.app is installed") }
+    let own = "${root}/Contents/MacOS/phux"
+    if exe == own { return pass("server-bundle", "server runs from the phux Server bundle (${exe})") }
+    warn("server-bundle", "server runs from ${exe}, not the phux Server bundle at ${own}",
+        "grants given to phux Server do not reach it. When the bundle holds this build, `phux upgrade` moves the server into it; a bundle from another build is ignored until `phux update` (on any channel) installs a matching one")
+}
+
+/// One that was never asked for is no problem until something needs it. One that was denied is, and one that came after
+/// the server had started.
+pub fn allowed(h: phux.grants.Held) -> Check {
+    let detail = std.text.join(["${phux.grants.label(g.service)} ${g.status.replace("_", " ")}" for g in h.permissions], ", ")
+    if h.responsible_path is .Some(path) { detail = "${detail} (charged to ${path})" }
+    let hints: Vec<str> = []
+    let late = [phux.grants.label(g.service) for g in h.permissions if g.is_late()]
+    if !late.is_empty() {
+        detail = "${detail}; ${std.text.join(late, " and ")} granted after the server started"
+        hints.push("programs in panes are charged to the server, and macOS keeps the answer it had when it started (`phux upgrade` keeps the process, so it does not help). Panes opened before the grant keep the old answer until they are reopened: `phux server restart` restarts the server (through its service unit when one is installed) and reopens them")
+    }
+    for g in h.permissions {
+        if g.status != "granted" { hints.push("grant ${phux.grants.label(g.service)} with `phux server permissions --open ${phux.grants.option(g.service) ?? "SERVICE"}`") }
+    }
+    if !late.is_empty() || h.permissions.any({ g => g.status == "denied" }) { return warn("permissions", detail, std.text.join(hints, "\n")) }
+    let one = pass("permissions", detail)
+    if !hints.is_empty() { one.hint = .Some(std.text.join(hints, "\n")) }
+    one
+}

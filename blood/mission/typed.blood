@@ -1,0 +1,82 @@
+/// What stands on the command line.
+namespace mission
+
+/// What a command takes.
+pub struct Takes {
+    /// Its words, as its usage names them.
+    pub words: Vec<str>,
+    /// How many of them have to be there.
+    pub least: u64 = 0,
+    /// Options with a value: the short one or nothing, and the long one.
+    pub options: Vec<(str, str)> = [],
+    pub switches: Vec<(str, str)> = [],
+    /// From the first word on all of it is a command.
+    pub ends: bool = false,
+}
+
+pub struct Typed { pub words: Vec<str> = [], pub named: Map<str, str> = Map.new(), pub on: Vec<str> = [], pub rest: Vec<str> = [] }
+
+priv const EVERYWHERE: [(str, str); 3] = [("-s", "--session"), ("", "--remote"), ("", "--color")]
+
+pub fn misuse(what: str, command: str) -> No { no("usage_error", what, "`phux mission help $command` says what it takes", 2) }
+
+/// The long name of an option, and the value that stands in the same word.
+priv fn option_of(all: [(str, str)], w: str) -> Option<(str, Option<str>)> {
+    for (short, long) in all {
+        if w == long || !short.is_empty() && w == short { return .Some((long.clone(), .None)) }
+        if w.starts_with("$long=") { return .Some((long.clone(), .Some(w[long.len() + 1..].clone()))) }
+        if !short.is_empty() && w.starts_with(short) { return .Some((long.clone(), .Some(w[short.len()..].clone()))) }
+    }
+    .None
+}
+
+pub fn typed(command: str, words: Vec<str>, takes: Takes) -> Typed fails { No } {
+    let t = Typed {}
+    let i: u64 = 0
+    while i < words.len() {
+        let w = words[i].clone()
+        i += 1
+        if w == "--" { t.rest.append_cloned(words.slice(i, words.len())); break }
+        if !w.starts_with("-") || w == "-" {
+            if takes.ends { t.rest.push(w); t.rest.append_cloned(words.slice(i, words.len())); break }
+            t.words.push(w)
+            continue
+        }
+        if w == "--json" { continue }
+        let switched = [long.clone() for (short, long) in takes.switches if w == long || w == short]
+        if !switched.is_empty() { t.on.push(switched[0].clone()); continue }
+        let (name, value) = option_of(takes.options, w) ?? option_of(EVERYWHERE, w) ?? { fail misuse("`phux mission $command` does not take ${quoted(w)}", command) }
+        if value is .None {
+            if i == words.len() { fail misuse("`$name` needs a value", command) }
+            value = .Some(words[i].clone())
+            i += 1
+        }
+        t.named.insert(name, value ?? "")
+    }
+    if t.words.len() < takes.least { fail misuse("`phux mission $command` needs ${takes.words[t.words.len()]}", command) }
+    if t.words.len() > takes.words.len() { fail misuse("`phux mission $command` does not take ${quoted(t.words[takes.words.len()])}", command) }
+    t
+}
+
+pub fn Typed.word(t: Typed, i: u64) -> Option<str> { if i < t.words.len() { .Some(t.words[i].clone()) } else { .None } }
+
+/// The program of what stands behind `--`.
+pub fn Typed.command(t: Typed) -> Option<str> { if t.rest.is_empty() { .None } else { .Some(t.rest[0].clone()) } }
+
+pub fn Typed.of(t: Typed, name: str) -> Option<str> { t.named.get_cloned(name) }
+
+pub fn number_in(said: str, command: str) -> u64 fails { No } { std.text.parse_u64(said) ?? { fail misuse("${quoted(said)} is not the number of a task", command) } }
+
+/// The task of `-t`.
+pub fn Typed.task(t: Typed, command: str) -> Option<u64> fails { No } { if t.of("--task") is .Some(said) { .Some(number_in(said, command)?) } else { .None } }
+
+priv const LONGEST_LINE: u64 = 2000
+
+/// A goal and a title stand in a list.
+pub fn one_line(what: str, said: str) -> str fails { No } {
+    let line = said.trim()
+    let is_plain = true
+    for c in line.chars() { if c < 0x20 || c >= 0x7f && c < 0xa0 { is_plain = false } }
+    if !line.is_empty() && line.len() <= LONGEST_LINE && is_plain { return line }
+    fail no("usage_error", "$what is one line of at most $LONGEST_LINE bytes", "what is longer goes into the brief of a task: `phux mission add TITLE -m BRIEF`", 2)
+}

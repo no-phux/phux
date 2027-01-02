@@ -12,7 +12,7 @@ phux splits its files across the XDG base directories: config (hand-written, fol
 
 ## Profiles
 
-Every runtime and state path carries the active **profile**, so a development build cannot touch the installed build's socket, sessions, or logs. The profile is `$PHUX_PROFILE` when set; otherwise `dev` for a binary that is not an installed release (a debug build, or one under a Cargo `target/` directory); otherwise `default`.
+Every runtime and state path carries the active **profile**, so a development build cannot touch the installed build's socket, sessions, or logs. The profile is `$PHUX_PROFILE` when set; otherwise `dev` for a binary that is not an installed release (a debug build, or one under a Cargo `target/` directory); otherwise `default`. A local build that somebody installed is theirs and behaves like a release: only a development build keeps away from the files of the installed phux.
 
 The `default` profile is unsuffixed — `phux` — so paths created by earlier releases stay valid. Any other profile suffixes the directory name: `phux-dev`, `phux-<name>`. Below, `<profile-dir>` means `phux` or `phux-<profile>` accordingly. `phux doctor` reports the resolved profile.
 
@@ -93,7 +93,7 @@ $XDG_STATE_HOME/<profile-dir>/
 
 ## Server bundle (macOS)
 
-The install script and `phux update` keep the signed server app under `~/Library/Application Support/sh.phux/Server`: `Versions/<release>/phux Server.app` and `Versions/Current`, a symlink to the release in use. `<release>` is `vX.Y.Z`, or `<channel>.<commit>` on the next and blood channels. The previous release is kept for `phux update --rollback`; older ones are removed. Servers start through `Versions/Current` when it holds the same build as the CLI, so macOS privacy grants survive updates ([macOS permissions](../install.md#macos-permissions)). It is not profile-scoped: a development build never runs it.
+The install script and `phux update` keep the signed server app under `~/Library/Application Support/sh.phux/Server`: `Versions/<release>/phux Server.app` and `Versions/Current`, a symlink to the release in use. `<release>` is `vX.Y.Z`, or `<channel>.<commit>` on the next channel (also `blood`). The previous release is kept for `phux update --rollback`; older ones are removed. Servers start through `Versions/Current` when it holds the same build as the CLI, so macOS privacy grants survive updates ([macOS permissions](../install.md#macos-permissions)). It is not profile-scoped: a development build never runs it.
 
 ## Decided: not built
 

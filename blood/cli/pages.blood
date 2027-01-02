@@ -1,0 +1,264 @@
+/// The pages of `phux help` that are not about one command.
+namespace phux.help
+
+pub const START: str = """
+    A terminal multiplexer whose server you can drive from code.
+
+    Usage: phux [OPTIONS] [COMMAND]
+
+    Start here:
+      phux                     Attach to your session (starts phux if needed)
+      phux new NAME            Create and attach to a session
+      phux ls                  List sessions
+      phux spawn -- COMMAND    Create a pane without attaching
+      phux snapshot TARGET     Read a pane
+      phux send-keys TARGET K  Send input to a pane
+      phux host add me@HOST    Reach another machine over ssh
+      phux agent list          See agents and their current state
+      phux --skill             Teach an agent how to drive phux
+
+    Run `phux help all` for every command, `phux --help` for more help,
+    or `phux <command> --help` for details.
+    """
+
+pub const MORE: str = """
+    Learn more:
+      phux help all            Every command by group, and the global options
+      phux <command> --help    Flags and examples for one command
+      phux help targets        How TARGET names sessions, tabs, panes, agents
+      phux help json           What --json prints, for scripts
+      phux help remote         Run a command against another machine
+      phux help environment    Environment variables phux reads
+      phux help exit-codes     Exit statuses, for scripts
+    """
+
+pub const TARGETS: str = """
+    TARGETS
+      A TARGET names what a verb acts on. Every verb that takes one
+      (kill, snapshot, send-keys, paste, run, wait, watch, resize, tag,
+      take, give, signal, ask) reads the same grammar:
+
+      name              A session or a pane by name   phux snapshot work
+      name:TAB          A tab by its name             phux kill work:logs
+      @N                A pane by id (`phux ls`)      phux run @7 "cargo test"
+      host/@N           A pane on another machine     phux snapshot edge/@7
+      #tag              Every pane carrying a tag     phux kill #build
+      %name             A pane or an agent by name    phux wait %reviewer
+      ^key              What has this key             phux kill ^3fga2c
+      self              The pane you type this in     phux tag add self mine
+      starter           The pane that opened it       phux snapshot starter
+      left, right, ...  What is beside it, or above   phux snapshot right
+                        or below
+      phux://...        A link to one of these        phux snapshot phux://pane/@7
+
+      A #tag reaches every pane carrying it in kill, tag, send-keys and
+      paste. A verb that reads or drives one pane (snapshot, run, wait, ...)
+      refuses a tag that matches several, naming them, so pick one by @N.
+      `.` is the same as self, and `=` is refused.
+      A tab has no number. One without a name has its key, as sessions and
+      panes do: `phux ls -l` shows keys, and six characters of one are enough.
+      A link is phux://pane/ before @N, or phux://session/ before a name.
+      HOST/ before @N or a name is that pane or session of a linked machine
+      or of a computer in `phux host ls`; a linked one goes first. To type,
+      close or change on a computer you added, use HOST/@N, not a name.
+      A name set with rename works as name or %name. A session of that name
+      goes first. If several panes have it, address one by @N. A
+      name that is also a registered host (`phux host ls`) dials that host
+      from `phux attach`; pass `--socket` to force the local reading.
+    """
+
+pub const JSON: str = """
+    JSON OUTPUT
+      `--json` prints one versioned JSON document on stdout instead of text.
+      Each document names its schema, so a script can check what it reads.
+
+      On failure stdout stays empty and stderr carries one JSON error object
+      with a stable `error.code` and a `remedy`; the exit status is the same
+      as without `--json` (`phux help exit-codes`). Verbs that follow a
+      stream (`watch`, `--follow`) print one JSON record per line instead of
+      one document.
+
+      Example:
+        phux ls --json
+    """
+
+pub const REMOTE: str = """
+    REMOTE
+      `--remote HOST` runs a command against the phux server on another
+      machine instead of the local socket, ssh-style: `--remote me@mini`.
+      HOST is `[USER@]HOST[:PORT]`; PORT defaults to 8788.
+
+      A host registered with `phux host add` is dialed directly. An
+      unregistered one is paired over ssh first, except by `ls`, `version`,
+      `whoami`, `doctor`, `upload`, `download`, and `--json` calls, which
+      refuse it: register the host first. `--remote` cannot be combined
+      with `--socket`.
+
+      Examples:
+        phux ls --remote me@mini
+        phux kill --remote me@mini work:logs
+        phux host add me@mini
+    """
+
+pub const ENVIRONMENT: str = """
+    ENVIRONMENT
+      PHUX_SOCKET       Server socket. `--socket` wins. The `default` profile
+                        uses $$XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR
+                        is unset, /run/user/<uid>/phux/phux2.sock if that directory
+                        exists, else /tmp/phux-$$USER/phux2.sock.
+      PHUX_PROFILE      Selects the default socket and state directories, keeping
+                        sessions and logs separate. If blank or unset, debug builds
+                        and binaries under Cargo's target/ use `dev`; others use
+                        `default`. Run `phux doctor` to see the active profile.
+      PHUX_TIMEOUT      Seconds to wait for the server to answer the handshake and
+                        each request (default 10; `0` waits forever). On expiry the
+                        verb exits 4; a value that is not a number exits 2. Streams
+                        (attach, watch, forward) are bounded only until their
+                        handshake.
+      PHUX_WS_ADDR      Also accept WebSocket clients on HOST:PORT. Equivalent to
+                        `phux server --listen`, which overrides it.
+      PHUX_WS_SECURE    Force TLS and token auth on a loopback --listen address, to
+                        exercise the remote path locally.
+      PHUX_WS_ALLOWED_ORIGINS
+                        Browser origins a plaintext loopback --listen address admits
+                        beyond loopback pages: comma-separated exact origins, or `*`
+                        behind a proxy that checks origins itself. A machine
+                        policy's websocket-origins replaces it.
+      PHUX_WS_TLS_CERT  Operator-supplied server certificate (PEM), instead of the
+      PHUX_WS_TLS_KEY   auto-provisioned self-signed pair used off-loopback.
+      PHUX_WS_TOKENS    Pairing-token store the server reads and `phux pair` writes.
+      PHUX_QUIC_ADDR    Also accept QUIC clients on HOST:PORT. Equivalent to
+                        `phux server --quic`, which overrides it.
+      PHUX_NO_AUTO_LISTEN
+                        Set (to anything) to keep the server from auto-binding a
+                        remote listener on the private network address.
+      PHUX_WORKLOAD_CA  The server's workload CA certificate. Default:
+                        workload-ca.pem in the state directory. With this,
+                        PHUX_WORKLOAD_CA_KEY, or PHUX_WORKLOAD_KEYS set,
+                        `[policy] mode` must be set too.
+      PHUX_WORKLOAD_CA_KEY
+                        Its private key. Default: workload-ca.key in the state
+                        directory.
+      PHUX_WORKLOAD_KEYS
+                        Registry of the client keys the server admits. Default:
+                        workload-keys in the state directory. enrollment-tickets,
+                        guests and workload-org-roots/ move with it.
+      PHUX_WORKLOAD_CERT
+                        Client certificate (PEM) a remote dial presents when the
+                        host entry names none. Set with PHUX_WORKLOAD_KEY; one
+                        alone is an error.
+      PHUX_WORKLOAD_KEY Private key of PHUX_WORKLOAD_CERT.
+      PHUX_WORKLOAD_REQUIRE_PAIRED
+                        Set (to anything) to refuse a server that does not request
+                        the PHUX_WORKLOAD_CERT identity.
+      PHUX_AGENT_DETECT Set to `0` to turn agent detection off. Panes still publish
+                        their foreground process (`phux.pane-occupant/v1`) and the
+                        TCP ports they listen on.
+      PHUX_AGENT_RULES_DIR
+                        Directory of *.toml agent manifests that override or extend
+                        the built-in ones; empty means none. Default:
+                        $$XDG_CONFIG_HOME/phux/agent-rules, else
+                        ~/.config/phux/agent-rules.
+      PHUX_UPLOAD_DIR   Where the server lands file uploads (PUT_FILE). Default:
+                        $$XDG_DATA_HOME/phux/uploads, else
+                        ~/.local/share/phux/uploads.
+      PHUX_UPLOAD_MAX_BYTES
+                        Total bytes of finished and partial uploads the server
+                        keeps before refusing more (default 8 GiB; 0 = no limit).
+      PHUX_UPLOAD_MAX_FILES
+                        Uploads, finished or partial, the server keeps before
+                        refusing a new one (default 10000; 0 = no limit).
+      PHUX_SSH          OpenSSH-compatible program used to reach ssh:// hosts and
+                        linked machines (default: `ssh` on PATH).
+      PHUX_OVERLAY_ADDRS
+                        Comma-separated concrete unicast IPs for any private network
+                        (e.g. Defguard/WireGuard). Overrides overlay discovery for
+                        pair, doctor, and auto-listen. Empty or invalid disables
+                        discovery without fallback. First IP is the auto-bind IP.
+                        Explicit --listen/--quic still win. Set in the service env
+                        and pairing shell; this does not install or configure a VPN.
+                        Set, it also keeps `phux pair` links off MagicDNS names.
+      PHUX_TAILSCALE    Tailscale-compatible CLI used to detect the overlay address
+                        (default: `tailscale` on PATH) for `phux pair`, `phux
+                        doctor`, and the server's auto-bound remote listener. When
+                        set and PHUX_OVERLAY_ADDRS is unset, it is the only source:
+                        a command reporting nothing disables overlay discovery.
+                        `phux pair` also reads its `status --json` for the host's
+                        MagicDNS name, which its links name instead of the address.
+      PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE
+                        Idle limit in seconds (1..=86400) for an auto-spawned
+                        server, as if started with `phux server --exit-after-idle`.
+                        Unset means no limit. For test harnesses and CI jobs that
+                        cannot guarantee their own cleanup runs.
+      PHUX_ALLOW_NESTED Set (non-empty) to let `phux`, `phux attach`, and `phux new`
+                        attach from inside one of the same server's panes, which
+                        they otherwise refuse (exit 2).
+      PHUX_NO_UPDATE_CHECK
+                        Set (non-empty) to keep the terminal UI and the desktop app
+                        from looking for a newer phux, as `[update] check = false`
+                        does.
+      PHUX_LOG          Write logs to this file (the server tees to it; the client
+                        writes only here).
+      PHUX_DEV          Set to `1`, `true`, `yes`, or `on` to enable dev telemetry:
+                        server heap accounting. Off by default.
+      PHUX_LOG_FORMAT   `text` (default) or `json`: the log line format.
+      RUST_LOG          How much is logged: `off`, `error`, `warn`, `info`, `debug` or
+                        `trace`. `phux-edge`, the part that speaks to the network,
+                        takes a filter by module too: `info,phux_edge::auth=debug`.
+      NO_COLOR          Set (non-empty) to keep human output plain, including help
+                        and diagnostics. Overrides CLICOLOR_FORCE; `--color=always`
+                        overrides it.
+      CLICOLOR_FORCE    Set (non-empty, not `0`) to colour human output even when
+                        piped. NO_COLOR and TERM=dumb still win.
+      CLICOLOR          Set to `0` to disable colour in human output unless forced.
+                        Otherwise colour follows each destination stream's terminal.
+                        `--color=always|never` overrides every colour variable.
+      TERM              Set to `dumb` to keep human output plain, even when forced.
+
+    Run `phux server --listen 127.0.0.1:8787` to expose a port, with
+    `[policy] mode = "paired"` in config.toml; see `phux server --help`
+    for the remote and TLS details.
+
+    phux owns the PHUX_ prefix. A PHUX_* variable it does not know is
+    reported on a terminal and by `phux doctor`; the names it sets for
+    panes, agents and plugins are in docs/reference/environment.md.
+    """
+
+pub const EXIT_CODES: str = """
+    EXIT STATUS
+      0     Success.
+      1     Failure: no server, no such target, or the verb itself failed.
+      2     Usage error, or the server refused the request.
+      3     Somebody else was there first: `phux data` was given a
+            revision, and the value is another by now. Read it again.
+      4     Unreachable: the server did not answer within PHUX_TIMEOUT
+            (default 10s), or a remote host never answered the dial.
+            Unlike 1, this is no answer: retry once the server responds.
+      10    Something to look at: the upgrade preview, which comes
+            with phux 2.0, found things you should look at after the
+            move. 0 is nothing to look at, 1 is that it couldn't tell.
+      124   A waiting verb (`wait`, `watch`, `resource wait`, `agent
+            wait`, `agent start`, `agent prompt --wait`) gave up because
+            `--timeout` expired.
+      125   `phux run` gave up because `--timeout` expired; otherwise
+            `run` mirrors the exit code of the command it ran, so
+            `phux run … && next` composes like a shell.
+    """
+
+/// The names of a topic with what is said of each. A name stands after two spaces; what stands further in belongs to it.
+pub fn rows(topic: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let (_, body) = cut(topic, "\n")
+    for line in body.lines() {
+        if line.trim().is_empty() { break }
+        let said = line.trim().clone()
+        if line.starts_with("   ") { out[out.len() - 1].1.push(" ${said}"); continue }
+        let (name, rest) = cut(said, " ")
+        out.push((name, rest.trim().clone()))
+    }
+    [(o.0.clone(), o.1.trim().clone()) for o in out]
+}
+
+pub fn cut(text: str, at: str) -> (str, str) {
+    match try text.split_once(at) { .Ok(two) => (two.before.clone(), two.after.clone()), .Err(_) => (text.clone(), "") }
+}

@@ -1,0 +1,132 @@
+/// `phux run`.
+namespace phux.run
+
+/// Run a command in a pane and capture its exit code
+///
+/// Reports the command's exit code, output, and duration. It drives sh, bash, zsh, and fish, and refuses (exit 2)
+/// when a shell is not what is reading the pane unless `--force` is given. The process exit code mirrors the
+/// command's, and is 125 when `phux` gives up on `--timeout`. Giving up does not stop the command or retract input
+/// already delivered. The pane is neither attached nor resized.
+///
+/// Flags (`--timeout`, `--force`, `--json`, `--socket`) MUST precede TARGET, or they are swallowed into the
+/// trailing command.
+@derive(phux.Verb)
+@phux.Verb(name: "run", heading: "Tabs and panes", order: 34, tool: "acts", any_exit: true,
+    says: "Run a command in a pane and report its exit code, output, and duration. Assumes a POSIX shell, and refuses when a shell is not in the pane's foreground — against vim, less, or another agent the command line would land as keystrokes, not as a command.",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    examples: "phux run build \"cargo test\"\nphux run --timeout 30 @7 \"cargo test\"")
+pub struct Run {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
+    /// commands.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The command line: all trailing args, joined with spaces.
+    @phux.Verb(greedy: true, required: true, tool: "command", schema: r#"{"type":"string","items":null,"description":null}"#)
+    pub command: Vec<str>,
+    /// Give up after this long (exit 125), counted from the start of the command. A bare number is seconds. Default:
+    /// 10m. Pass 0 to wait indefinitely.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":1,"maximum":3600}"#,
+        says: "Give up after this many seconds. Default 600; bounded to 1..=3600.")
+    pub timeout: Option<phux.Seconds>,
+    /// Skip the available-shell precondition. Types the command line into the pane whatever is running there.
+    @phux.Verb(flag: "--force", tool: "force")
+    pub force: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Ran>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Ran {
+    pub command: str,
+    pub exit_code: i32,
+    pub output: str,
+    pub duration_ms: u64,
+    /// The beginning of it is not in the history of the terminal any more.
+    pub truncated: bool,
+    pub schema_version: u32 = 1,
+}
+
+priv const LONGEST: u64 = 600
+/// Sending takes this much longer than `--timeout`, so that no half line is left behind.
+priv const GRACE: u64 = 2
+priv const STARTS_WITHIN: u64 = 650
+/// Shells that know neither `$?` nor `$status`.
+priv const OTHER_SHELLS: str = "nu xonsh elvish pwsh powershell"
+
+pub fn go(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let started = std.sys.Clock.now()
+    let longest = if c.timeout is .Some(t) { t.up() } else { LONGEST }
+    let until: Option<u64> = if longest == 0 { .None } else { .Some(started + longest * phux.SECOND) }
+    let command = std.text.join(c.command, " ")
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let of = l.block(target)?
+    if !phux.screen.has_one(mut l, of)? { fail phux.screen.no_lines(of.at) }
+    l.watch(of.session)?
+    if phux.shell.ended(mut l, of)? is .Some(_) { fail phux.shell.has_ended(c.target) }
+    let shell = if c.force { "" } else {
+        match phux.shell.found(mut l, of, STARTS_WITHIN * phux.MS)? { .Free(name) => name, state => fail refused(c.target, command, state) }
+    }
+    if phux.poll.past(until) { fail late(command, started, .Nothing) }
+    let id = "${std.sys.Process.pid()}x${std.sys.Clock.now()}x0"
+    let status = if shell == "fish" { "$$status" } else { "$$?" }
+    let line = "printf 'PHUXrun${id}BEGIN\\n'; ${command}; printf '\\nPHUXrun${id}RC=%d=END\\n' ${status}"
+    let events = phux.keys.events([line, "Enter"])
+    let had = l.hurry(if until is .Some(at) { .Some(at + GRACE * phux.SECOND) } else { .None })
+    let typed = try l.type_in(of, events, .None)
+    l.calm(had)
+    if typed is .Err(no) { if no.code == "timeout" && phux.poll.past(until) { fail late(command, started, .Some) } else { fail no } }
+    l.waits()
+    let ran = phux.shell.watched(mut l, of, id, until)?
+    let ms = (std.sys.Clock.now() - started) / phux.MS
+    let done = match ran {
+        .Late => fail late(command, started, .All),
+        .Replaced => fail phux.refused("outcome_unknown", "the shell in '${c.target}' was replaced while '${command}' ran, so its exit code is not known",
+            "a restart of the phux server there ends what runs in it; look at how far it got before you run it again", 1),
+        .Over { code, output, is_cut } => Ran { command, exit_code: code, output, duration_ms: ms, truncated: is_cut },
+        .ShellGone { code, output } => {
+            let .Some(code) = code else { fail shell_gone(c.target, command) }
+            if c.force { fail shell_gone(c.target, command) }
+            Ran { command, exit_code: code, output, duration_ms: ms, truncated: true }
+        },
+    }
+    if out.json { out.answer(done) } else {
+        if !done.output.is_empty() { out.line(done.output) }
+        out.line("exit=${done.exit_code} (${done.duration_ms}ms)${if done.truncated { " (output truncated; the command's start is no longer in the pane's history)" } else { "" }}")
+    }
+    if done.exit_code >= 0 && done.exit_code < 256 { done.exit_code.to_u8() } else { 255 }
+}
+
+priv fn shell_gone(target: str, command: str) -> phux.Refusal {
+    phux.refused("outcome_unknown", "the shell in '${target}' ended while '${command}' ran, so its exit code is not known",
+        "a command that calls `exit` keeps the shell when it is in parentheses, as in `phux run TARGET \"(exit 3)\"`", 1)
+}
+
+priv fn refused(target: str, command: str, state: phux.shell.State) -> phux.Refusal {
+    let other = "wait for the foreground job to finish, pick another pane, or pass `--force` if you know the pane is free"
+    let (message, remedy): (str, str) = match state {
+        .Busy(name) if OTHER_SHELLS.split(" ").contains(name) => (
+            "'${target}' runs the '${name}' shell, which `phux run` cannot drive: it captures the exit code with sh/bash/zsh/fish syntax; '${command}' was not sent",
+            "type the command with `phux send-keys` and observe it with `phux wait`"),
+        .Busy(name) => ("'${target}' is running '${name}' in the foreground, not its pane shell; '${command}' was not sent", other),
+        .Covered => ("'${target}' is not sitting at its shell prompt — the cursor is not on a marked command line, so something else has the screen; '${command}' was not sent", other),
+        .Unknown => ("cannot establish that '${target}' is at an idle shell prompt: the pane reports no OSC-133 shell-integration marks; '${command}' was not sent",
+            "phux refuses to type a command line into a pane it cannot see the state of. Enable your shell's OSC-133 integration, or pass `--force`"),
+        .Free(_) => ("'${command}' was not sent to '${target}'", other),
+    }
+    phux.refused("agent_pane_not_available", message, remedy, 2)
+}
+
+/// How much of the command line the terminal has got.
+@derive(Copy)
+priv enum Typed { Nothing, Some, All }
+
+priv fn late(command: str, started: u64, typed: Typed) -> phux.Refusal needs { std.sys.Clock } {
+    let ms = (std.sys.Clock.now() - started) / phux.MS
+    let (message, remedy, certainty): (str, str, str) = match typed {
+        .Nothing => ("gave up after ${ms}ms before sending '${command}'; nothing was sent", "nothing reached the pane; raise `--timeout` and run it again", "not_applied"),
+        .Some => ("gave up after ${ms}ms while sending '${command}'; input may be partially delivered, so the pane may hold an unsubmitted line (clear it before the next run)",
+            "read the pane with `phux snapshot` and clear any half-typed line before the next run", "unknown"),
+        .All => ("'${command}' did not finish within ${ms}ms", "the command is still running; `phux wait` on the pane or read it with `phux snapshot` instead of running it again", "applied"),
+    }
+    phux.refused("timed_out", message, remedy, 125).of_input(certainty)
+}

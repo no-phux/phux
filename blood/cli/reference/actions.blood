@@ -1,0 +1,23 @@
+/// docs/reference/actions.md.
+namespace phux.reference
+
+pub fn actions() -> Page {
+    let body = ACTIONS_BEFORE.clone()
+    let hidden = ""
+    for (name, takes, does, why) in config.ACTIONS {
+        let older = [code(old) for (old, now) in config.OLDER_ACTIONS if now == name]
+        let also = if older.is_empty() { "" } else { " (also ${std.text.join(older, ", ")})" }
+        body.push("| `${name}` | ${bphux.input.group_in_palette(name) ?? "—"} | ${cell(takes)} | ${cell(does)}${also} |\n")
+        if !why.is_empty() { hidden.push("- `${name}` — ${why}.\n") }
+    }
+    body.push("\nWhy the dash rows have no palette entry:\n\n${hidden}")
+    Page { file: "actions.md", title: "Actions", summary: "Every dispatcher action with its parameters, description, and palette placement.", lede: "Every action a key binding, palette row, context menu, or hook can dispatch, with its parameters.", body }
+}
+
+priv const ACTIONS_BEFORE: str = r#"An action is what a keybinding, palette row, context-menu entry, or hook binds to: a bare name, or a name plus parameters (`{ action = "split-pane", direction = "vertical" }` in config TOML). The table lists every action the TUI dispatcher handles, in the canonical `ACTION_NAMES` order; unit tests pin this inventory to the dispatcher and the command palette, so an action appears here exactly when the binary handles it.
+
+The **Palette** column is the command-palette section the action is offered under; a dash means the palette deliberately has no row for it (reasons follow the table). An empty **Parameters** cell means the action takes none. An older name after a description (tmux's `new-window` for `new-tab`) still works in config key bindings, `phux config keys`, and palette search.
+
+| Action | Palette | Parameters | Description |
+|---|---|---|---|
+"#

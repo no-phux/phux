@@ -1,0 +1,93 @@
+# What holds the switch
+
+`blood/server` and `blood/cli` are to take the place of phux in Rust, first on `next`, then in `stable`. Until then nobody gets
+them: `tools/src/policy/port-apart.test.ts` holds that. Whoever mends one of these takes its line out in the same commit.
+The switch goes out when the list is empty.
+
+It has two steps, each on its own word of the owner: `next` alone first, then `stable`.
+
+## To be built
+
+- Before `stable`: the board of missions and the next task by itself, in the plugin Missions. It is off by default and uses only
+  what any plugin can. The tests of `server::mission` hold its commands; `mission_board` and `mission_auto` are to hold these.
+
+## To be seen
+
+- Every change to the server, the edge or the command line in Rust that came to main after this port was cut has its
+  counterpart here, or a word why it needs none.
+- On a Mac: from the released phux to this one and back, with all that runs in it.
+- On a Mac: a home as umask 002 leaves it, taken from 2.0.4 straight to this phux by 2.0.4's own `phux update`. There is no way
+  back that one time: the log names the folder and the command, and after that command there is one.
+- While this phux takes over, every pane stands still and takes no key, as a rule for a second. Old programs that don't answer
+  have 30 s for that, all of them together, and then the try with the copy of the store has 30 s. Seen only in a test.
+- Over a slow link (150 ms, 1 Mbit): somebody types beside a program that writes without end, with this phux and with 2.0.4. A
+  relay in the test that delays will do. Letters go first so far only in tests without a real connection.
+- On a Mac: a window goes on drawing over the upgrade to this phux.
+- On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
+  it off, so that was only tried with a stand-in that hides them.
+- From a phux in Rust whose saved channel still says `blood` to the build of `next` with this phux, by one `phux update`: phux,
+  its server and the desktop app, with the sessions going on, on Linux and on a Mac. Before `next` switches.
+- From a build of `next` with this phux back to the `stable` that people have, on Linux and on a Mac.
+- On a Mac that a person uses: a dialog that saves, in a tile, gets what is typed there. With another program in front, that one
+  gets none of it, and the tile goes on afterwards.
+- On a Mac: copying from TextEdit in a tile. On GitHub's Macs macOS asks something in front of it, and it takes no keys then. What
+  is typed into it does show there (run 53202566318).
+- On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
+- On a Mac: a managed profile, whose rules bind this phux and its edge as they bind the one in Rust.
+- On a Mac: the time until a typed letter is seen, much output at once, and the signed log, each beside the phux that is out.
+- `nix build` on a Mac, which can't start the clang for the page yet. If that stays, Nix takes the published file with its
+  hash there, and never a build without the sandbox.
+- All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
+- `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
+- Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
+- `port.yml` is green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
+- `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
+- A disk that is really full at an upgrade, from either side.
+- The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
+  rehearsal before `next` switches, and not first with what `next` gives out.
+- The iPhone app at this server, over QUIC and over WSS, left and opened again.
+- Over iroh, when pairing and for hub mail: a client that hears late why it was refused still says so, and not only that the
+  connection was reset. Over QUIC it does.
+- Each kind killed, started again and upgraded: shares, linked computers, the conversation of an agent, tiles of a plugin.
+- One long soak with the release build: its memory, and the time until a typed letter is seen. In the first, of four hours, the
+  server went from 237 to 404 MB, as it never packed the history of its terminals. It does now (`blood/terminal/run/packing.blood`),
+  and the soak is to stay level in its second half.
+
+## Goes in with the switch itself
+
+- `blood.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.
+- `packaging/upgrade-published.sh` fails where it now only says that it tried nothing.
+- `blood.yml`, which gives out `next`, waits for the judge, and a numbered release asks for it at its commit, as for
+  its other checks.
+- The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
+- `port.yml` runs `blood-packed` on the archive of phux in Blood, and with it the check of a device whose access was taken away,
+  which no CI runs on Blood yet.
+- `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
+- Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
+- The docs of the new command `data`, which keeps values for scripts, and of `open` and `call` under `resource`, which make a tile of
+  any kind and use it.
+- Before `stable`: the server tells clients what its plugins keep with a session. The question before one closes names it on a
+  computer, which asks its own `phux plugin list`. A phone has none, and one for another computer names only the plugins of this one.
+- The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
+  the whole plugin for them, unless it says `manifest = 2`.
+- `phux skill` no longer tells every agent to keep a mission.
+- The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
+- The check of a release's list of parts (SBOM) asks for the edge too.
+
+## If `next` has to go back
+
+The switch of `next` lands as one commit, so that one commit takes it back:
+
+1. Revert that commit on main, and nothing else. Mends to `blood/` stay. The push builds `next` in Rust and gives it out as ever,
+   when its checks are green. One of them goes from the `next` that is out, then in Blood, to the new one.
+2. Everybody on `next` gets it by a plain `phux update`, on the same channel: the server in Rust goes on with what the one in Blood
+   left. Seen once on Linux, with a chat, an open question and a linked computer (`next` of b2f67308dd); still to be seen on a Mac.
+3. Who can't wait for it goes back at once: `phux update --channel stable`, or `phux update --rollback` to the phux before the last update.
+
+Never give out an old build again: `phux update` takes no commit that it knows to be older. And until `stable` has switched too, the
+server in Rust stays on main whole, builds, and reads what the one in Blood leaves. The judge tries that only with the release in
+`.config/released-phux.json`, so whoever changes the hand-over in Rust tries the way back from Blood with that build.
+
+## Decided by the owner, not by a commit
+
+Whether an Intel Mac gets no phux any more, and the word to switch, for each of the two steps.

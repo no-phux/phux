@@ -1,0 +1,136 @@
+/// Puts one desktop app in the place of another, keeps the one before, and asks a Mac whether it would open it.
+namespace phux.update
+
+/// Beside the app, the one that was used with the phux before this one: `app`, and in `phux` the build of phux that it was
+/// replaced under. No name there ends in `.app`, so that a Mac never opens it.
+pub const PREVIOUS: str = ".phux-blood-previous"
+/// Where the present app waits while it is replaced.
+priv const ASIDE: str = "kept"
+/// Beside `app`: the present app is still in the folder that it was in before.
+priv const STAYED: str = "stayed"
+
+/// Whether `kept` has an app that was replaced under the phux `build`.
+priv fn kept_under(kept: str, build: Build) -> bool needs { std.sys.Fs } {
+    is_dir("${kept}/app") && (std.sys.Fs.read_text("${kept}/phux") ?? "").trim_end() == build.tag()
+}
+
+/// Puts `fresh` in the place of `app`, and keeps `app` as the one replaced under `cli`. One that was kept under the same
+/// phux stays instead: it is the one from before that.
+pub fn swap(app: str, fresh: str, dir: str, cli: Build) needs { std.sys.Fs } fails { phux.Refusal } {
+    try { swapped(app, fresh, dir, cli)? } catch { e => fail refusal(.Install, "could not replace the app: ${said(e)}") }
+}
+
+priv fn swapped(app: str, fresh: str, dir: str, cli: Build) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (bundle, kept) = ("${dir}/${ASIDE}", "${place.folder(app)}/${PREVIOUS}")
+    std.sys.Fs.create_dir(bundle)?
+    write_new("${bundle}/phux", cli.tag(), .None)?
+    // All that is in a Mac's app is in one folder.
+    if layout().has_id && exchanged("${fresh}/Contents", "${app}/Contents") {
+        write_new("${bundle}/${STAYED}", "", .None)?
+        std.sys.Fs.rename(fresh, "${bundle}/app")?
+    } else {
+        std.sys.Fs.rename(app, "${bundle}/app")?
+        try { std.sys.Fs.rename(fresh, app)? } catch { e => { std.sys.Fs.rename("${bundle}/app", app)?; fail e } }
+    }
+    if kept_under(kept, cli) { return }
+    std.sys.Fs.remove_tree(kept)?
+    std.sys.Fs.rename(bundle, kept)?
+}
+
+/// The Dock and the login items know a Mac's app by its path, and when nothing is there by its folder. Up to 2.1.0 an update
+/// put a new folder in its place, and kept the one they know beside it with the app of before in it. Before `app` gets
+/// another name it goes back into that one. There is a whole app at every moment.
+pub fn back_in_its_folder(l: Layout, app: str) needs { std.sys.Fs } {
+    let kept = "${place.folder(app)}/${PREVIOUS}"
+    let before = "${kept}/app"
+    if !l.is_app(before) || there("${kept}/${STAYED}") { return }
+    // First, for after a cut between the two that follow the app is in the right one.
+    write_new("${kept}/${STAYED}", "", .None) ?? { return }
+    if !exchanged(app, before) { return }
+    // A Mac may let nobody change what is in an app. Then the new one keeps its own folder.
+    if !exchanged("${app}/Contents", "${before}/Contents") { let _ = exchanged(app, before) }
+}
+
+/// Each gets the place of the other, in one step. False when that can't be done here.
+priv fn exchanged(one: str, other: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exchange(one, other)) is .Ok(_) }
+
+/// After the program went back: the app that was used with it, without a network. Nothing when it did not change since.
+pub fn app_back(here: Here, p: Plan) -> Option<Desktop> needs { std.sys.Fs } {
+    let .Some(app) = here.desktop.clone() else { return .None }
+    let place = place.folder(app)
+    if !kept_under("${place}/${PREVIOUS}", p.installed) { return .None }
+    .Some(try { back(app, place, p.target)?; Desktop.WentBack } catch { no => Desktop.Failed(no.message) })
+}
+
+priv fn back(app: str, place: str, cli: Build) needs { std.sys.Fs } fails { phux.Refusal } {
+    let dir = staging(place)?
+    defer swept(dir)
+    swap(app, "${place}/${PREVIOUS}/app", dir, cli)?
+}
+
+/// Puts back an app that waited aside when the power went, wherever one is looked for. Then it gets its name, and what was
+/// done for that is said. Not on the way back to a phux that may know another one.
+pub fn mend_app(bin: str, w: Wish) -> Vec<str> needs { phux.Io } {
+    if !w.changes() { return [] }
+    for place in places(bin) { let _ = app_put_back(place) }
+    if w.rollback { [] } else { named(bin) }
+}
+
+/// Two names change in a swap, and what ended it between them left no app in `place`. The newest of several comes back.
+pub fn app_put_back(place: str) -> Option<str> needs { std.sys.Fs } {
+    // Every phux finds it by this name.
+    let app = "${place}/${layout().packed}"
+    // Not where one is, nor where nobody can tell.
+    if find(place) is .Some(_) || !is_free(app) { return .None }
+    let (from, newest): (str, i64) = ("", -1)
+    for entry in std.sys.Fs.list(place) ?? [] {
+        let dir = "${place}/${entry.name}"
+        let aside = "${dir}/${ASIDE}/app"
+        if !entry.name.starts_with(STAGING) || !is_own_dir(dir) || !is_own_dir("${dir}/${ASIDE}") || !layout().is_app(aside) { continue }
+        let at = built_at(aside) ?? 0
+        if from.is_empty() || at >= newest { from = dir; newest = at }
+    }
+    if from.is_empty() { return .None }
+    std.sys.Fs.rename("${from}/${ASIDE}/app", app) ?? { return .None }
+    swept(from)
+    .Some(app)
+}
+
+/// Who must have signed the app. The last part is our team at Apple, as in the certificate of every program for a Mac that
+/// we publish. If it ever changes, it changes here and in `install/src/blood-app.sh`. Who has an older phux then needs the
+/// installer once.
+pub const REQUIREMENT: str = "identifier \"sh.phux.blood\" and anchor apple generic and certificate leaf[subject.OU] = \"AE44G4MFLU\""
+
+/// Whether this Mac is new enough for the app and would open it: whole, ours, and known to Apple.
+pub fn vouched_by_apple(app: str) needs { std.sys.Process } fails { phux.Refusal } {
+    if !is_mac() { return }
+    let needs_os = told(["/usr/bin/plutil", "-extract", "LSMinimumSystemVersion", "raw", "-o", "-", "${app}/Contents/Info.plist"])?
+    new_enough(told(["/usr/bin/sw_vers", "-productVersion"])?, needs_os)?
+    let words: Vec<str> = ["/usr/bin/codesign", "--verify", "--deep", "--strict", "-R=${REQUIREMENT}", "--check-notarization", app.clone()]
+    let out = try { std.sys.Process.run_status(reading(words))? } catch { e => fail refusal(.Unsigned, "could not run codesign: ${said(e)}") }
+    if out.status is .Code { code: 0 } { return }
+    fail refusal(.Unsigned, "macOS does not accept the app: ${out.stderr.trim()}")
+}
+
+priv fn told(words: Vec<str>) -> str needs { std.sys.Process } fails { phux.Refusal } {
+    let ran = try std.sys.Process.run_status(reading(words))
+    if ran is .Ok(out) && out.status is .Code { code: 0 } { return out.stdout.trim().clone() }
+    fail refusal(.Install, "could not read which macOS the app needs")
+}
+
+pub fn new_enough(has: str, wants: str) fails { phux.Refusal } {
+    if numbers(has) is .Some(have) && numbers(wants) is .Some(need) && have >= need { return }
+    fail refusal(.Install, "it needs macOS ${wants} or newer; this Mac has ${has}")
+}
+
+/// What is left out is 0, and what is no number makes it none.
+priv fn numbers(version: str) -> Option<Version> {
+    let parts = version.split(".")
+    let all: [u64; 3] = [0; 3]
+    for i in 0..3 {
+        if i >= parts.len() { continue }
+        if !phux.is_digits(parts[i]) { return .None }
+        all[i] = std.text.parse_u64(parts[i]) ?? { return .None }
+    }
+    .Some(Version { major: all[0], minor: all[1], patch: all[2] })
+}

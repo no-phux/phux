@@ -1,0 +1,191 @@
+/// What is published, and what it is called. Names and addresses are made here and never read from the network, so a
+/// manifest vouches for a file only through its digest. crates/phux-client-runtime/src/release.rs is the same in Rust.
+namespace phux.update
+
+/// Where every file of a release and every manifest is.
+pub const RELEASES: str = "https://github.com/no-phux/phux/releases/download"
+
+/// `Blood` is what next was called while phux 2.0 was made. It names builds that are out; whoever has one follows next.
+@derive(Copy, Eq, Show)
+pub enum Channel { Stable, Next, Blood, Lts }
+
+priv const CHANNELS: [(str, Channel); 4] = [("stable", .Stable), ("next", .Next), ("blood", .Blood), ("lts", .Lts)]
+
+pub fn Channel.name(c: Channel) -> str {
+    match c { .Stable => "stable", .Next => "next", .Blood => "blood", .Lts => "lts" }
+}
+
+/// The channel that has the updates for this one.
+pub fn Channel.follows(c: Channel) -> Channel { if c is .Blood { .Next } else { c } }
+
+/// The one of exactly that name, as a build or a saved file has it. `latest` is another word for stable.
+pub fn channel_named(text: str) -> Option<Channel> {
+    if text == "latest" { return .Some(.Stable) }
+    for (name, c) in CHANNELS { if name == text { return .Some(c) } }
+    .None
+}
+
+/// It has commits of a branch, and no numbered releases.
+pub fn Channel.has_commits(c: Channel) -> bool { c is .Next | .Blood }
+
+pub fn Channel.build(c: Channel, version: Version, sha: str) -> Build {
+    if c.has_commits() { .Commit { of: c, sha: sha.clone() } } else { .Numbered(version) }
+}
+
+/// `MAJOR.MINOR.PATCH` in decimal with nothing before or after, so that two releases are never equal.
+@derive(Copy, Eq, Show, Ord)
+pub struct Version { pub major: u64, pub minor: u64, pub patch: u64 }
+
+pub fn version_of(text: str) -> Option<Version> {
+    let parts = text.split(".")
+    if parts.len() != 3 { return .None }
+    let .Some(major) = number(parts[0]) else { return .None }
+    let .Some(minor) = number(parts[1]) else { return .None }
+    let .Some(patch) = number(parts[2]) else { return .None }
+    .Some(Version { major, minor, patch })
+}
+
+pub fn Version.text(v: Version) -> str { "${v.major}.${v.minor}.${v.patch}" }
+
+/// Without a sign and without zeros before it.
+priv fn number(text: str) -> Option<u64> {
+    if !phux.is_digits(text) { return .None }
+    let read: Option<u64> = try std.text.parse_u64(text)
+    let .Some(n) = read else { return .None }
+    if "${n}" == text { .Some(n) } else { .None }
+}
+
+@derive(Eq, Show)
+pub enum Build {
+    Numbered(Version),
+    /// A commit, on a channel that has them.
+    Commit { of: Channel, sha: str },
+}
+
+/// A build of lts is a numbered release, and is published as one.
+pub fn Build.channel(b: Build) -> Channel { match b { .Numbered(_) => .Stable, .Commit { of, .. } => of } }
+
+pub fn Build.commit(b: Build) -> Option<str> { match b { .Numbered(_) => .None, .Commit { sha, .. } => .Some(sha.clone()) } }
+
+/// `vX.Y.Z`, or `blood.SHA`.
+pub fn Build.tag(b: Build) -> str { match b { .Numbered(v) => "v${v.text()}", .Commit { of, sha } => "${of.name()}.${sha}" } }
+
+/// How people read this build of `version`: `1.2.3`, or `1.2.3+next.0123456`.
+pub fn Build.label(b: Build, version: Version) -> str {
+    match b { .Numbered(v) => v.text(), .Commit { of, sha } => "${version.text()}+${of.name()}.${cut(sha, 7)}" }
+}
+
+/// The first `n` bytes, where that is no part of a character.
+pub fn cut(text: str, n: u64) -> str { if text.len() > n { text[..text.floor_char_boundary(n)].clone() } else { text.clone() } }
+
+/// Another channel, another commit of the same one, or a higher number.
+pub fn is_newer(installed: Build, target: Build) -> bool {
+    match (installed, target) { (.Numbered(has), .Numbered(to)) => to > has, _ => target != installed }
+}
+
+/// A file of a release. All that is in an archive is under a folder `stem`.
+@derive(Eq, Show)
+pub struct Asset { pub stem: str, pub name: str, pub url: str }
+
+/// Its digest, as `sha256sum` writes it.
+pub fn Asset.sidecar(a: Asset) -> str { "${a.url}.sha256" }
+/// What a release key signed the digest with.
+pub fn Asset.signature(a: Asset) -> str { "${a.url}.sha256.minisig" }
+
+/// The archive with `phux` and `phux-mcp`.
+pub fn asset(build: Build, target: str) -> Asset {
+    let stem = "phux-${build.tag()}-${target}"
+    let release = match build { .Numbered(_) => build.tag(), .Commit { of, .. } => of.name() }
+    Asset { stem: stem.clone(), name: "${stem}.tar.gz", url: "${RELEASES}/${release}/${stem}.tar.gz" }
+}
+
+/// What is published beside `cli` under a name that starts with `prefix` instead of `phux-`.
+pub fn beside(cli: Asset, prefix: str) -> Asset {
+    let name = renamed(cli.name, prefix)
+    Asset { stem: renamed(cli.stem, prefix), name: name.clone(), url: "${place.folder(cli.url)}/${name}" }
+}
+
+priv fn renamed(name: str, prefix: str) -> str { "${prefix}${name.strip_prefix("phux-") ?? name}" }
+
+pub fn manifest_url(c: Channel) -> str { "${RELEASES}/channels/${c.name()}.json" }
+pub fn manifest_signature_url(c: Channel) -> str { "${manifest_url(c)}.minisig" }
+
+/// What a manifest says of phux for one kind of computer.
+@derive(Eq, Show)
+pub struct Entry { pub build: Build, pub version: Version, pub sha: str, pub protocol: str, pub sha256: str }
+
+/// The release that the manifest of `channel` names. What it has beside that is left unread.
+pub fn published(body: str, channel: Channel, target: str) -> Entry fails { phux.Refusal } {
+    let found = try { entry(body, channel, target)? } catch { Invalid { why } => fail refusal(.Fetch, "the ${channel.name()} release manifest is invalid: ${why}") }
+    found ?? { fail refusal(.Fetch, "no phux release is published on the ${channel.name()} channel yet") }
+}
+
+priv struct Invalid { why: str }
+
+priv fn missing(key: str) -> Invalid { Invalid { why: "phux `${key}` is missing" } }
+priv fn malformed(key: str) -> Invalid { Invalid { why: "phux `${key}` is malformed" } }
+
+priv fn entry(body: str, channel: Channel, target: str) -> Option<Entry> fails { Invalid } {
+    let whole = std.json.decode<std.json.Value>(body) ?? { fail Invalid { why: "not JSON" } }
+    if whole.get_view("schema_version") is .Some(v) && v.as_u64() == .Some(1) {} else { fail Invalid { why: "unsupported `schema_version`" } }
+    if text_at(whole, ["channel"]) != .Some(channel.name()) { fail Invalid { why: "`channel` is not `${channel.name()}`" } }
+    if is_absent(whole, ["products", "phux"]) { return .None }
+    let said = text_at(whole, ["products", "phux", "version"]) ?? { fail missing("version") }
+    let version = version_of(said) ?? { fail malformed("version") }
+    let sha = text_at(whole, ["products", "phux", "sha"]) ?? { fail missing("sha") }
+    if !is_lower_hex(sha, 40) { fail malformed("sha") }
+    let protocol = text_at(whole, ["products", "phux", "protocol"]) ?? { fail missing("protocol") }
+    if !is_protocol(protocol) { fail malformed("protocol") }
+    let sha256 = text_at(whole, ["products", "phux", "artifacts", target.clone(), "sha256"]) ?? ""
+    if !is_lower_hex(sha256, 64) { fail Invalid { why: "phux has no valid digest for ${target}" } }
+    .Some(Entry { build: channel.build(version, sha), version, sha, protocol, sha256 })
+}
+
+/// The newest desktop app that the manifest names. On a channel of commits it has a commit of its own.
+pub fn published_app(body: str, channel: Channel) -> Option<Build> {
+    let whole = std.json.decode<std.json.Value>(body) ?? { return .None }
+    let .Some(version) = version_of(text_at(whole, ["products", "phux-blood", "version"]) ?? "") else { return .None }
+    let sha = text_at(whole, ["products", "phux-blood", "sha"]) ?? ""
+    if is_lower_hex(sha, 40) { .Some(channel.build(version, sha)) } else { .None }
+}
+
+/// The text that the keys lead to.
+pub fn text_at(whole: std.json.Value, keys: [str]) -> Option<str> {
+    if keys.len == 0 { return whole.as_str() }
+    let .Some(next) = whole.get_view(keys[0]) else { return .None }
+    text_at(next, keys[1..keys.len])
+}
+
+priv fn is_absent(whole: std.json.Value, keys: [str]) -> bool {
+    if keys.len == 0 { return whole.is_null() }
+    let .Some(next) = whole.get_view(keys[0]) else { return true }
+    is_absent(next, keys[1..keys.len])
+}
+
+pub fn is_lower_hex(text: str, len: u64) -> bool {
+    text.len() == len && text.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) == len
+}
+
+priv fn is_protocol(text: str) -> bool {
+    let parts = text.split(".")
+    parts.len() == 2 && number(parts[0]) is .Some(_) && number(parts[1]) is .Some(_)
+}
+
+/// What is published for this computer is called so.
+pub fn host_target() -> str fails { phux.Refusal } {
+    match (std.os.target(), std.os.host_cpu()) {
+        (.MacOs, .Aarch64) => "aarch64-apple-darwin",
+        (.Linux, .X86_64) => "x86_64-unknown-linux-gnu",
+        (.Linux, .Aarch64) => "aarch64-unknown-linux-gnu",
+        (.MacOs, .X86_64) => fail refusal(.Platform, "macos/x86_64 has no published release artifact; build from source"),
+        _ => fail refusal(.Platform, "this system has no published release artifact; build from source"),
+    }
+}
+
+pub fn is_mac() -> bool { std.os.target() is .MacOs }
+
+/// A tag names a download, so it is exactly `vX.Y.Z`.
+pub fn tag_of(tag: str) -> Version fails { phux.Refusal } {
+    if tag.starts_with("v") && version_of(tag[1..]) is .Some(v) { return v }
+    fail refusal(.Tag, "`${tag}` is not a release tag; releases are tagged vMAJOR.MINOR.PATCH")
+}

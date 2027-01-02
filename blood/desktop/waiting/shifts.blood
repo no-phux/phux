@@ -1,0 +1,67 @@
+/// What a finger does in the list while that changes by itself, on a phone. Nobody has read a button that has just come
+/// under the finger, and what somebody still types is for the question that went.
+namespace desk.waiting
+
+/// Where the field of the chosen question stands on a phone.
+priv const FOOT: str = "keys/box/answer"
+
+/// How long a finger does nothing after cards came or went without the person. It is also true of one that moved.
+pub struct Shifts {
+    /// The cards of the open list: the id, and what it asks and offers.
+    priv cards: Option<Vec<(str, str)>> = .None,
+    /// What the cards of the open list call the panes: the id of the card, the word for the pane, and its name.
+    priv names: Vec<(str, str, str)> = [],
+    priv n: u64 = 0,
+    priv over: u64 = 0,
+}
+
+/// The cards lie elsewhere than just before.
+pub fn unsettled(s: State) -> bool { s.shifts.n != s.shifts.over }
+
+/// Looks at the list after each change of what there is.
+pub fn watch(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if f.hand is .None || !open(f) { s.shifts.cards = .None; s.shifts.names = []; s.shifts.over = s.shifts.n; return }
+    keep_names(mut s, f)
+    let now = [(c.id.clone(), "${card_key(c)}\n${c.text}\n${std.text.join(c.choices, "\n")}") for c in cards(s, f)]
+    let before = std.mem.replace(mut s.shifts.cards, .Some(now.clone())) ?? { return }
+    // One that the person finished goes by what they did.
+    if !now.any({ c => !before.contains(c) && !s.done.contains(c.0) }) && !before.any({ c => !now.contains(c) && !s.done.contains(c.0) }) { return }
+    s.shifts.n += 1
+    out.asks.push(.After { area: "waiting", what: shift_named(s.shifts.n), ms: QUIET_MS })
+}
+
+/// A card calls a pane what it was called at first, for as long as the card is there. A program may change its name
+/// several times a second, and a longer one takes more lines: the buttons below would move under the finger.
+priv fn keep_names(mut s: State, f: desk.base.Facts) {
+    let now: Vec<(str, str, str)> = [(card_id(w), "", w.name.clone()) for w in f.waiting]
+    for h in s.held { for text in [h.title.clone(), std.text.join(h.about, " ")] { for w in text.split(" ") {
+        if name_shown(s, f, h, w) is .Some(name) { now.push((h.id.clone(), w.clone(), name)) }
+    } } }
+    for x in mut now { x.2 = kept_name(s, x.0, x.1) ?? x.2.clone() }
+    s.shifts.names = now
+}
+
+priv fn kept_name(s: State, card: str, word: str) -> Option<str> {
+    for x in s.shifts.names { if x.0 == card && x.1 == word { return .Some(x.2.clone()) } }
+    .None
+}
+
+priv fn shift_named(n: u64) -> str { "shift ${n}" }
+
+/// Whether a finger did this, and on a button that it may not have been meant for.
+priv fn too_soon(s: State, f: desk.base.Facts, msg: Msg) -> bool {
+    f.hand is .Some(_) && unsettled(s) && msg is .Choice { .. } | .Visit { .. } | .Pick { .. } | .Dismiss { .. } | .Decide { .. }
+}
+
+/// Whether this was typed for a question that is gone. It is for no other, and no pane either.
+priv fn typed_late(s: State, f: desk.base.Facts, msg: Msg) -> bool {
+    let id = match msg { .Typed { id, .. } => id.clone(), .Edited { id, .. } => id.clone(), _ => return false }
+    f.hand is .Some(_) && !cards(s, f).any({ c => c.id == id && takes_words(c) })
+}
+
+/// The chosen question went without the person, who may be typing. Its field stays, and with it the keyboard: else
+/// buttons would come to lie where the keys were. It takes the letters, which go nowhere, until the person chooses.
+priv fn keeps_field(s: State, f: desk.base.Facts, all: [Card]) -> bool {
+    if f.hand is .None || !open(f) || f.over[f.over.len() - 1].keys != FOOT { return false }
+    !s.chosen.is_empty() && !s.done.contains(s.chosen) && !all.any({ c => c.id == s.chosen && !(c.about is .Moved) })
+}

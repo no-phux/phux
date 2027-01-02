@@ -108,7 +108,7 @@ pub struct Pane {
     pub password: bool = false,
     /// What a program in it is asking the person.
     pub ask: Option<Question> = .None,
-    /// Its own shell is at its prompt, so whatever asked is gone.
+    /// Its own shell is at its prompt, so whatever program asked there is gone.
     pub asker_gone: bool = false,
     /// Nothing but its own shell is in front, at a prompt or reading a line.
     pub own_shell: bool = false,
@@ -148,6 +148,10 @@ pub struct Pane {
 /// `choices` are rows for a question that is not answered by typing. They say all that `answers` say. `more` is to be read
 /// before it is answered: the rest of the question, and what an answer does beyond this once.
 pub struct Question { pub id: str, pub text: str, pub more: More = More {}, pub at: AnswerAt = .Here, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
+
+/// Whether it still waits for the person when the shell of its pane is at its prompt (`idle`). One that the server takes
+/// the answer to does: whoever ran `phux ask` reads it, and need not be in that pane. Else the program that asked is gone.
+pub fn Question.waits(q: Question, idle: bool) -> bool { !idle || !(q.at is .Program) }
 
 /// What there is to read and to know beside a question and its answers.
 @derive(Eq)
@@ -262,6 +266,8 @@ pub struct Client {
     pub unseen: Vec<Unseen> = [],
     /// The plugins that are on, in the config's order.
     pub plugins: Vec<Plugin> = [],
+    /// What all plugins may keep with a session.
+    pub keepers: Vec<Keeper> = [],
     pub sections: Vec<SideSection> = [],
     /// What each of the bar's commands last printed, in the order the bar names them.
     pub outputs: Vec<str> = [],

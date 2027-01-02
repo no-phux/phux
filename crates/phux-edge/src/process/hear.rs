@@ -41,6 +41,7 @@ pub(super) enum Heard {
 pub(super) struct Lines {
     from: OwnedReadHalf,
     bytes: Vec<u8>,
+    took: Option<u64>,
 }
 
 impl Lines {
@@ -48,6 +49,7 @@ impl Lines {
         Self {
             from,
             bytes: Vec::new(),
+            took: None,
         }
     }
 
@@ -59,7 +61,11 @@ impl Lines {
         // the next line would get it.
         let named = serde_json::from_slice::<Named>(&line).map_err(Deaf::Unread)?;
         let hand = match named.fd {
-            Some(number) => Some(hands::take(hands, number)?),
+            Some(number) => {
+                let fd = hands::take(hands, number)?;
+                self.took = Some(number);
+                Some(fd)
+            }
             None => None,
         };
         match serde_json::from_slice(&line) {
@@ -67,6 +73,11 @@ impl Lines {
             Err(why) if hand.is_some() && named.carry.is_some() => Ok(Heard::Refused(why)),
             Err(why) => Err(Deaf::Unread(why)),
         }
+    }
+
+    /// The number of the descriptor that came with the last line, once.
+    pub(super) const fn took(&mut self) -> Option<u64> {
+        self.took.take()
     }
 
     async fn line(&mut self) -> Result<Vec<u8>, Deaf> {

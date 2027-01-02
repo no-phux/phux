@@ -1,0 +1,156 @@
+/// The folder where a server keeps what has to outlive it, and the host as it was there.
+namespace phuxd
+
+priv const STORE: str = "v2.sqlite3"
+priv fn home_of() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") ?? "/" }
+
+/// Makes the folder, if nobody else can write in it, and nothing else is there.
+priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc } fails { Refused } {
+    // Before a folder is made there.
+    if place.guard.kept_from(dir) is .Some(root) { fail refused("refusing to put a 2.0 store at $dir: a phux that is in use has $root") }
+    for i in 1..dir.len() + 1 { if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir_mode(dir[..i].clone(), 0o700) ?? {} } }
+    let at = std.sys.Fs.resolve(dir) ?? { fail refused("$dir can not be made") }
+    let is = std.os.lstat(at) ?? { fail refused("$dir can not be read") }
+    if std.os.current_euid() != Option.Some(std.sys.stat_uid(is)) || std.sys.stat_meta(is).mode & 0o022 != 0 { fail refused("others can write in $at") }
+    let file = "$at/$STORE"
+    if !(std.sys.Fs.exists(file) ?? false) {
+        let others = std.sys.Fs.list(at) ?? { fail refused("$at can not be read") }
+        // A first start that was cut short leaves that, or what it was to become, and the builds come before the store.
+        others.retain { one => if one.name.starts_with(".$CAME.blood-tmp-") { std.sys.Fs.remove("$at/${one.name}") ?? {}; false } else { one.name != CAME && one.name != BUILDS } }
+        if !others.is_empty() { fail refused("$at holds other files; the server needs a directory of its own") }
+    }
+    file
+}
+
+/// Nobody else has to see what is in there, also if an older phux made it.
+pub fn is_for_us_alone(dir: str) needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.sys.Fs.open(dir, .Read) ?? { return }
+    std.os.fchmod(fd.borrow().raw_fd(), 0o700) ?? {}
+    std.sys.Fs.close_quiet(move fd)
+}
+
+priv fn random() -> u64 needs { std.sys.Random } fails { std.os.Errno } { std.bytes.load_u64_be(std.sys.Random.bytes(8)?, 0) }
+
+pub fn wall() -> wire.Stamp needs { std.sys.Clock } { wire.Stamp { n: (std.sys.Clock.wall().ns / 1_000_000).to_u64() } }
+
+/// A host that nobody knows yet, as the store has it.
+pub fn new_rows(at: wire.Stamp) -> store.Rows needs { std.sys.Random } fails { std.os.Errno } {
+    state.Model.new(wire.HostKey { hi: random()?, lo: random()? }, wire.SessionKey { hi: random()?, lo: random()? }, at).rows()
+}
+
+/// The store of this socket's server.
+pub fn store_at(socket: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process } fails { Refused } { prepare(place.store(socket))? }
+
+/// Whether who takes the place of this server could open its store at `path`.
+pub fn has_room(path: str) needs { store.Io, std.sys.Fs, std.sys.Process } fails { Refused } {
+    // For tests, which can't fill a disk.
+    let is_full = !(place.build_kind() is .Release) && (std.sys.Fs.exists("${place.folder(path)}/v2.full") ?? false)
+    if is_full { fail refused(store.Error.Full(path.clone()).text()) }
+    store.could_open(path) catch { why => fail refused(why.text()) }
+}
+
+/// The store at `path` and the host in it. `held` is its lock, if that is open already. If it is a copy, `of` is the store
+/// that an error is about.
+pub fn open_at(path: str, held: Option<i32>, own: Vec<Offer>, of: str = "", seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
+    let at = wall()
+    let (kept, read) = open_or_make(path, held, at, of, seed)?
+    let named = try names_of_today(mut kept, mut read, own, held is .Some(_), at)
+    if named is .Err(why) { kept.close(); fail refused(why.text()) }
+    let host = try {
+        let server = wire.InstanceId { hi: random()?, lo: random()? }
+        let seed: [u8; 32] = [0; 32]
+        let bytes = std.sys.Random.bytes(32)?
+        for i in 0..32 { seed[i] = bytes[i] }
+        Host.new(state.Model.of(read.rows.clone()), server, place.host(), home_of(), seed, read.journal_seq)
+    }
+    match move host {
+        .Ok(h) => {
+            h.at = at
+            h.knows_own(own)
+            for one in read.claimed { let _ = h.kept.claimed.insert(one.operation) }
+            h.remember(kept)
+            (kept, h)
+        },
+        .Err(_) => { kept.close(); fail refused("the system gives no random bytes") },
+    }
+}
+
+priv fn open_or_make(path: str, held: Option<i32>, at: wire.Stamp, of: str, seed: Option<store.Seed>) -> (store.Store, store.Read) needs { std.sys.Env, store.Io, std.sys.Random, std.sys.Fs, std.sys.Stdio } fails { Refused } {
+    let found = match held { .Some(fd) => try store.Store.go_on(path, std.os.from_raw(fd), at), .None => try store.Store.open(path, at) }
+    match move found {
+        .Ok(opened) => return (move opened).apart(),
+        .Err(.Missing(_)) | .Err(.Unfinished(_)) => {},
+        .Err(why) => fail refused(if of.is_empty() { why } else { why.at(of) }.text()),
+    }
+    if seed is .Some(old) {
+        match try store.Store.create(path, old, at) {
+            .Ok(made) => { made.close(); return (store.Store.open(path, at) catch { why => fail refused(why.text()) }).apart() },
+            .Err(why) => nothing_came(path, why.text()),
+        }
+    }
+    let rows = new_rows(at) ?? { fail refused("the system gives no random bytes") }
+    let made = store.Store.create(path, store.Seed { rows }, at) catch { why => fail refused(why.text()) }
+    made.close()
+    let opened = store.Store.open(path, at) catch { why => fail refused(why.text()) }
+    (move opened).apart()
+}
+
+/// How much slower the disk is than it is, for `just server-judge --late`. Tests start a server with nothing of their own
+/// environment, so it is in a file beside this program (crates/phux/tests/common/runner.rs). Only a build that is in no
+/// release looks for it.
+pub fn waits_of_tests() -> u64 needs { std.sys.Process, std.sys.Fs, Bsd } {
+    if !place.is_dev() { return 0 }
+    let program = own_program()
+    let said = std.sys.Fs.read("${program[..program.rfind("/") ?? 0]}/phux-test-store-wait-ms") ?? { return 0 }
+    (std.num.parse_u64(std.text.from_utf8_lossy(said).trim()) ?? 0) * 1_000_000
+}
+
+/// Where people were, as the store has it.
+pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
+    for one in kept.creators() ?? [] {
+        let text = one.1.declaration ?? { continue }
+        h.declared.insert(one.0.clone(), read_declaration(text) ?? { continue })
+    }
+    for one in kept.homes() ?? [] { h.homes.insert((one.block, one.run), one.clone()) }
+    for one in kept.saved_bytes() ?? [] { h.saved.insert(one.0, one.1) }
+    h.had_word(kept.absent() ?? [])
+    for one in kept.all_shown() ?? [] { h.places.was(one.person, one.session, .Some(one.at), one.place) }
+}
+
+/// Registers this server, and notes that the store is its own now.
+pub fn Host.registers(mut h: Host, mut kept: store.Store, policy: Policy = Policy {}) needs { store.Sqlite } fails { Refused } {
+    let odd = refused("what it can make has a name that none can have")
+    h.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd })?
+    h.register_own(mut kept, LOGS, sessions_declared() catch { _ => fail odd })?
+    // Without it there is nothing that could be shared, whatever the settings say when they are read again.
+    if policy.no_share is .None { h.register_own(mut kept, FOLDERS, shares_declared() catch { _ => fail odd })? }
+    h.no_forward = policy.no_forward.clone()
+    let name = own_name()?
+    kept.is_ours_now(name, h.at) catch { why => fail refused(why.text()) }
+}
+
+/// Registers what makes blocks in this process. The secret is only for who comes back from elsewhere.
+pub fn Host.register_own(mut h: Host, mut kept: store.Store, id: u64, made: wire.Declaration) needs { store.Sqlite } fails { Refused } {
+    let line = h.fresh()
+    let declared = std.text.from_utf8_lossy(wire.to_json(made) ?? { fail refused("what it can make can not be written down") })
+    let asked = store.Registration { creator: made.name.clone(), declaration: declared, proof_hash: line }
+    let generation = kept.register(asked, h.at) catch { why => fail refused(why.text()) }
+    h.is_up(Maker { id, name: made.name.clone(), declaration: made.clone(), generation: .Some(generation), line })
+}
+
+/// What ran when an earlier server ended can't be reached by this one, except for what goes on here.
+pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs, std.sys.Clock, Bsd } {
+    h.begins_copies()
+    h.timer(OPENS_NS, .Opens)
+    h.who.starts = true
+    h.kept.young = state.Young.of(h.m, h.at)
+    h.prunes()
+    h.came_along = goes_on.to_vec()
+    h.begins_what_ended()
+    h.settle_runs(goes_on)
+    let all = h.m.blocks_where { _ => true }
+    h.says_who_is_away(all)
+    h.waits_for_old_programs()
+    h.begins_what_came()
+    h.names_what_is_over()
+}

@@ -1,0 +1,98 @@
+/// The words that plugins bring to `phux`. With `command = "board"` in its manifest, `phux board show` runs the action
+/// `show` of a plugin.
+namespace plugin
+
+priv const MOST_WORD: u64 = 32
+
+/// Lower-case letters, digits and `-`, and a letter first.
+pub fn command_word(text: str) -> str fails { config.Trouble } {
+    let word = text.trim()
+    let is_plain = word.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' }) == word.len()
+    if word.is_empty() || word.len() > MOST_WORD || !is_plain || word.byte(0) < 'a' {
+        fail trouble("plugin command must be one word of at most ${MOST_WORD} lower-case letters, digits and `-` that starts with a letter")
+    }
+    word
+}
+
+pub fn Manifest.check_word(m: Manifest) fails { config.Trouble } {
+    let .Some(id) = m.command_default else { return }
+    if m.command is .None { fail trouble("plugin command_default needs a command") }
+    if !m.actions.any({ a => a.id == id }) { fail trouble("plugin command_default names no action: ${config.quoted(id)}") }
+}
+
+/// One that brings a word.
+pub struct Speaker {
+    pub word: str,
+    pub manifest: Manifest,
+    /// It came with this phux, and is read from phux's own files.
+    pub own: Option<str> = .None,
+}
+
+/// Of phux's own, who answers to its word also while it is off. `phux omarchy setup` is what sets a desktop up, before there
+/// is anything to turn on.
+priv const WHILE_OFF: str = "omarchy"
+
+/// Whether phux's own plugin called `name` is on.
+priv fn is_on(all: Vec<Configured>, name: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } { all.any({ p => p.enabled && own_name(p.at) == .Some(name.clone()) }) }
+
+/// Those that are on.
+pub fn speakers(all: Vec<Configured>, version: str) -> Vec<Speaker> needs { std.sys.Fs, std.sys.Env, std.sys.Process, Carried } {
+    let out: Vec<Speaker> = []
+    for p in all {
+        let .Ok(m) = p.manifest else { continue }
+        let .Some(word) = m.command else { continue }
+        if p.enabled && allowed_here(m.platforms) && own_name(p.at) is .None { out.push(Speaker { word: word.clone(), manifest: m.clone() }) }
+    }
+    for (name, m) in own_manifests(version) {
+        let .Some(word) = m.command else { continue }
+        if name != WHILE_OFF && !is_on(all, name) { continue }
+        // What the person wrote goes before ours, as everywhere.
+        if allowed_here(m.platforms) && !out.any({ s => s.manifest.id == m.id }) { out.push(Speaker { word: word.clone(), manifest: m.clone(), own: .Some(name.clone()) }) }
+    }
+    out
+}
+
+/// The plugins that would answer to `word` and are off.
+pub fn silent(all: Vec<Configured>, word: str, version: str) -> Vec<Manifest> needs { std.sys.Fs, std.sys.Env, std.sys.Process, Carried } {
+    let out: Vec<Manifest> = []
+    for (name, m) in own_manifests(version) { if m.command == .Some(word.clone()) && allowed_here(m.platforms) && !is_on(all, name) { out.push(m.clone()) } }
+    for p in all {
+        let .Ok(m) = p.manifest else { continue }
+        if !p.enabled && m.command == .Some(word.clone()) && allowed_here(m.platforms) { out.push(m.clone()) }
+    }
+    out
+}
+
+/// Puts what phux brings along in place, if the config turns on the one that brings `word`. The server does it too, a
+/// moment after its first start. Says whether it is there now.
+pub fn bring_word(c: config.Config, word: str, version: str, state: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Carried } fails { config.Trouble } {
+    let on = own_on(c)
+    if !own_manifests(version).any({ one => one.1.command == .Some(word.clone()) && on.contains(one.0) }) { return false }
+    let _ = bring_to(own_root() ?? { return false }, version, state)?
+    true
+}
+
+/// What this program itself has of its plugins, by their names.
+pub fn own_manifests(version: str) -> Vec<(str, Manifest)> needs { std.sys.Fs, Carried } {
+    let files = carried()
+    let out: Vec<(str, Manifest)> = []
+    for name in config.OWN_PLUGINS {
+        let path = own_file("", name)
+        let f = files.find({ f => "/${f.name}" == path }) ?? { continue }
+        let m = read(f.text, Place { shown: path.clone(), real: path }, version) ?? { continue }
+        out.push((name.clone(), m))
+    }
+    out
+}
+
+/// The speaker with what is run for it: one of phux's own from the store, where this program puts its files first.
+pub fn Speaker.configured(s: Speaker, version: str, state: str) -> Configured needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Carried } fails { config.Trouble } {
+    let .Some(name) = s.own else { return Configured { at: s.manifest.path.clone(), enabled: true, manifest: .Ok(s.manifest.clone()) } }
+    let root = own_root() ?? { fail trouble("no data directory: set XDG_DATA_HOME or HOME") }
+    let now: Option<str> = if snapshot(root)? is .Some(dir) && is_of(dir, version) { .Some(dir) } else { .None }
+    if now is .None { let _ = bring_to(root, version, state)? }
+    let dir = now ?? snapshot(root)? ?? { fail trouble("phux's own plugins are not in ${root}") }
+    verify(dir, std.path.file_name(dir) ?? "")?
+    let at = own_file(dir, name)
+    Configured { manifest: .Ok(load(at, version)?), at, enabled: true }
+}

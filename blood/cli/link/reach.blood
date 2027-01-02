@@ -1,0 +1,163 @@
+/// Gets to the server that a command is for: here, through the one here, or by `phux-edge`.
+namespace phux.link
+
+/// The server on this computer. `starts` says whether the command starts one when none runs.
+pub fn here(mut out: phux.Out, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } { to(mut out, .Here, starts)? }
+
+/// The one that a TARGET means, and the target as that one reads it: `box/@7` is `@7` on `box`. It is for a change, which
+/// goes to another computer by a number or key alone.
+pub fn of(mut out: phux.Out, target: str) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
+    let (way, rest) = phux.far.split(mut out, target, .Changes)?
+    (about(mut out, way, false)?, rest)
+}
+
+/// The same for what only shows something, or waits for it.
+pub fn of_read(mut out: phux.Out, target: str) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
+    let (way, rest) = phux.far.split(mut out, target, .Reads)?
+    (about(mut out, way, false)?, rest)
+}
+
+/// The same for what works on this computer alone. `why` ends the sentence.
+pub fn of_here(mut out: phux.Out, target: str, why: str) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
+    phux.far.stays(mut out, target, why)?
+    (here(mut out, false)?, target.clone())
+}
+
+/// The one that two TARGETs are on, and both as it reads them. A program goes on where it runs, so they have to be on
+/// one computer.
+pub fn of_both(mut out: phux.Out, a: str, b: str) -> (Link, str, str) needs { phux.Io } fails { phux.Refusal } {
+    let (way, first) = phux.far.split(mut out, a, .Changes)?
+    let (other, second) = phux.far.split(mut out, b, .Changes)?
+    if way != other {
+        fail phux.refused("usage_error", "${a} and ${b} do not name one computer, and a pane cannot leave its own",
+            "a program goes on where it runs; name both by number, as ${if way is .Here { other.computer() } else { way.computer() }}/@N", 2)
+    }
+    (about(mut out, way, false)?, first, second)
+}
+
+/// The server that `--remote` names, or the one on this computer.
+pub fn at(mut out: phux.Out, remote: phux.Remote, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
+    let .Some(typed) = remote.remote else { return here(mut out, starts)? }
+    let _ = phux.there.read(typed, "--remote")?
+    about(mut out, way_to(typed.trim().clone()), starts)?
+}
+
+/// The server of a command that takes a TARGET and `--remote`.
+pub fn to_change(mut out: phux.Out, target: str, remote: phux.Remote) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
+    if remote.remote is .None { return of(mut out, target)? }
+    (at(mut out, remote, false)?, target.clone())
+}
+
+/// The one that the whole command is about.
+pub fn about(mut out: phux.Out, way: phux.far.Way, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
+    out.there = way.computer()
+    to(mut out, way, starts)?
+}
+
+/// The one at the end of `way`.
+pub fn to(mut out: phux.Out, way: phux.far.Way, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } { met(mut out, way, starts, patience()?)? }
+
+/// The same for who can wait only until `until`, and starts no server.
+pub fn by(mut out: phux.Out, way: phux.far.Way, until: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
+    let now = std.sys.Clock.now()
+    let left = if until > now { until - now } else { phux.MS }
+    let wait = patience()?
+    let l = met(mut out, way, false, if wait == 0 { left } else { std.num.min(wait, left) })?
+    l.line.patience = wait
+    l
+}
+
+priv fn met(mut out: phux.Out, way: phux.far.Way, starts: bool, wait: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
+    if way is .Added(name) { return there(mut out, name, starts, wait)? }
+    let computer = way.computer()
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+    let line = if starts && computer.is_empty() && !is_way(socket) { phux.start.started(mut out, socket, wait)? } else { phux.met.greeted(socket, computer, wait)? }
+    Link { line, socket, home: if computer.is_empty() { .Here } else { .On(computer.clone()) }, through: computer.clone() }
+}
+
+priv fn there(mut out: phux.Out, name: str, starts: bool, wait: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
+    phux.there.warn_of_end(name, mut out)
+    let (line, started) = if starts { phux.there.entered(name, wait)? } else { (phux.there.greeted(name, false, wait)?, false) }
+    if started { out.say(.Info, "started phux on ${name}") }
+    Link { line, socket: "", home: .On(name.clone()), through: "", far: name.clone(), started }
+}
+
+/// The one at `socket` itself, for who wants to know why it is not met.
+pub fn at_socket(socket: str, wait: u64) -> Link needs { phux.Io } fails { phux.line.Trouble } {
+    Link { line: phux.met.tried(socket, "", wait)?, socket: socket.clone(), home: .Here, through: "" }
+}
+
+/// The one at the end of a way that is opening, which has to answer before `until`.
+pub fn by_way(name: str, fd: i32, until: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
+    let now = std.sys.Clock.now()
+    let left = if until > now { until - now } else { phux.MS }
+    let line = try { phux.there.by_way(name, fd, left)? } catch { why => fail phux.there.judged(name, why) }
+    Link { line, socket: "", home: .On(name.clone()), through: "", far: name.clone() }
+}
+
+/// One whose way is no computer that was added. It is not asked for again.
+pub fn at_route(to: phux.there.Route, wait: u64) -> Link needs { phux.Io } fails { phux.line.Trouble } {
+    Link { line: phux.there.by_way(to.name, to.opened()?, wait)?, socket: "", home: .On(to.name.clone()), through: "" }
+}
+
+/// A new connection to the same server, or to the one in its place.
+pub fn Link.dialed(l: Link) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    if l.far.is_empty() { return phux.met.greeted(l.socket, l.through, l.line.patience)? }
+    if l.through.is_empty() { phux.there.greeted(l.far, false, l.line.patience)? } else { phux.there.beyond(l.far, l.through, l.line.patience)? }
+}
+
+/// The server of a computer that the one at `socket` has linked, in the words of that one.
+priv fn passed(socket: str, computer: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    try { phux.met.tried(socket, computer, wait)? } catch {
+        phux.line.Trouble.Old => fail old(computer),
+        phux.line.Trouble.Silent(_) => fail phux.refused("timeout", "the server on '${computer}' does not answer", "run `phux doctor` there", 4),
+        why => fail refusal(why),
+    }
+}
+
+/// Another connection to the server of `l`, or to `computer`, which that one has linked.
+pub fn Link.beside(l: Link, computer: str = "") -> Link needs { phux.Io } fails { phux.Refusal } {
+    let on = !computer.is_empty()
+    if on && !l.through.is_empty() { fail phux.refused("usage_error", "'${computer}' is not reached through '${l.through}'", "name a computer that this one reaches", 2) }
+    let other = Link { line: l.line.clone(), socket: l.socket.clone(), home: if on { .On(computer.clone()) } else { l.home.clone() }, through: if on { computer.clone() } else { l.through.clone() }, far: l.far.clone() }
+    other.line = if on && l.far.is_empty() { passed(l.socket, computer, l.line.patience)? } else { other.dialed()? }
+    other
+}
+
+/// Whether it is the server of this computer that a command finds by itself.
+pub fn Link.is_own(l: Link) -> bool needs { phux.Io } { l.far.is_empty() && l.through.is_empty() && !is_way(l.socket) && whole(l.socket) == whole(place.socket()) }
+
+priv fn whole(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? path.clone() }
+
+/// Whether it can be asked again after the connection broke.
+pub fn Link.comes_back(l: Link) -> bool { !l.socket.is_empty() || !l.far.is_empty() }
+
+/// The client of an attach says so of a socket that leads to another computer. Nobody starts a server there.
+pub fn is_way(socket: str) -> bool needs { std.sys.Env } { std.sys.Env.var("PHUX_WAY") == .Some(socket.clone()) }
+
+/// The one at `socket`, or that of a `computer`, if it answers at once. What broke stays broken: it never connects again,
+/// so who asks decides what may be asked twice. Others see that `name` is connected.
+pub fn quick(socket: str, within: u64, name: str = "phux", computer: str = "") -> Link needs { phux.Io } fails { phux.Refusal } {
+    if computer.is_empty() { return once(move phux.met.greeted(socket, "", within, name)?, .Here) }
+    let line = if way_to(computer) is .Added(_) { phux.there.greeted(computer, false, within, name)? } else { phux.met.greeted(socket, computer, within, name)? }
+    once(move line, .On(computer.clone()))
+}
+
+/// Neither `socket` nor `far` says how it would connect again.
+priv fn once(move line: phux.line.Line, home: phux.address.Home) -> Link { Link { line, socket: "", home: home.clone(), through: "" } }
+
+/// How the computer is reached that `--remote` or `--host` names.
+priv fn way_to(name: str) -> phux.far.Way needs { phux.Io } { if phux.far.known(name) is .Linked(_) { .Linked(name.clone()) } else { .Added(name.clone()) } }
+
+/// From `PHUX_TIMEOUT`: nanoseconds, 0 for without end.
+pub fn patience() -> u64 needs { std.sys.Env } fails { phux.Refusal } {
+    let raw = (std.sys.Env.var("PHUX_TIMEOUT") ?? "").trim().clone()
+    if raw.is_empty() { return 10 * phux.SECOND }
+    let digits = raw.clone()
+    while digits.ends_with("s") { digits = digits[..digits.len() - 1].clone() }
+    let n = std.num.parse_f64(digits) ?? -1.0
+    if !(n >= 0.0 && n < 1000000000.0) {
+        fail phux.refused("usage_error", "PHUX_TIMEOUT=${phux.quoted(raw)} is not a number of seconds", "set it to seconds, such as 10, or 0 to wait forever", 2)
+    }
+    (n * phux.SECOND.to_f64()).to_u64()
+}

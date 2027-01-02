@@ -16,18 +16,15 @@ const SOCKET = "phux2.sock";
 /** No commit is called so. */
 const SECOND = "2".repeat(40);
 
-/** The channel and commit of an archive. A numbered release has no commit in it, and its second build is of next. */
-export function buildOf(archive: string): { channel: string; commit: string } {
-  const [, channel = "next", commit = ""] =
-    /phux-(next|blood)\.([0-9a-f]{40})-/.exec(archive) ?? [];
-  return { channel, commit };
-}
+/** The commit in an archive's name. A numbered release has none there. */
+export const commitOf = (archive: string): string =>
+  /phux-next\.([0-9a-f]{40})-/.exec(archive)?.[1] ?? "";
 
 /** Puts another build in the place of the installed one, as `phux update` does: this one by another name. */
-function second(home: Home, channel: string, commit: string): void {
+function second(home: Home, commit: string): void {
   const program = readFileSync(home.phux);
   if (!program.includes(commit)) throw new Failure(`phux does not know that it is ${commit}`);
-  name(program, channel, SECOND, []);
+  name(program, "next", SECOND, []);
   replace(home.phux, program);
 }
 
@@ -74,7 +71,7 @@ export async function packedServerCheck(
   archive: string,
   say: (line: string) => void,
 ): Promise<void> {
-  const { channel, commit } = buildOf(archive);
+  const commit = commitOf(archive);
   const home = new Home(mkdtempSync(join(tmpdir(), "b2.")), SOCKET);
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const shows = (target: string, text: string) =>
@@ -105,10 +102,10 @@ export async function packedServerCheck(
     await shows("work", "pid ");
     const before = await phux("snapshot", "work");
     say("ok  2.0: phux new");
-    second(home, channel, commit);
+    second(home, commit);
     await phux("upgrade", "--json");
     const serves = String(table(JSON.parse(await phux("status", "--json")))["server_version"]);
-    if (!serves.includes(`+${channel}.${SECOND.slice(0, 7)}`))
+    if (!serves.includes(`+next.${SECOND.slice(0, 7)}`))
       throw new Failure(`${serves} serves, not the second build`);
     await phux("send-keys", "work", "after", "Enter");
     await shows("work", "after\nafter");

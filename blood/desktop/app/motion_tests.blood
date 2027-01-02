@@ -137,11 +137,20 @@ test "the sidebar changes pace, reverses and keeps its measured layout until it 
     assert d.app.windows[0].facts.list == measured && !d.scene.wants_frame_now()
 }
 
+/// The shadow of a mark with a gradient is a rectangle of its own, which is there only once the mark can be seen.
+priv fn only_shadow(q: ui.engine.QuadInst) -> bool {
+    let fill = std.simd.f16x4.to_array(q.fill)
+    let border = std.simd.f16x4.to_array(q.border)
+    let shadow = std.simd.f16x4.to_array(q.shadow)
+    q.kind == ui.engine.QUAD_RECT && !(fill[3].to_f32() > 0.0) && !(border[0].to_f32() > 0.0) && shadow[3].to_f32() > 0.0
+}
+
 /// The pane beside a wide list animates independently of the list rows.
 priv fn Desk.tops(d: Desk) -> Vec<f32> {
     let list = d.app.windows[0].facts.list ?? { return [] }
     let tops: Vec<f32> = []
     for q in d.shell.core.fb.quads {
+        if only_shadow(q) { continue }
         let r = std.simd.f32x4.to_array(q.rect)
         if d.app.windows[0].facts.compact() || list.contains(r[0], r[1]) && r[0] + r[2] <= list.right() { tops.push(r[1]) }
     }

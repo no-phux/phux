@@ -1,0 +1,66 @@
+/// `phux mv`.
+namespace phux.mv
+
+/// Move a pane into another session, or beside another pane
+///
+/// When DEST names a session, SOURCE joins it as a pane and keeps its process, scrollback, and id; it is not placed in
+/// the destination's layout. Otherwise DEST is a pane and SOURCE is inserted beside it, crossing sessions when needed.
+@derive(phux.Verb)
+@phux.Verb(name: "mv", heading: "Tabs and panes", order: 38, tool: "writes", tool_name: "phux_move_pane",
+    says: "Move one exact local pane beside another, including across sessions.",
+    examples: "phux mv @7 review\nphux mv --split vertical @7 @9")
+pub struct Mv {
+    /// Pane to move.
+    @phux.Verb(names: true, tool: "source")
+    pub source: str,
+    /// Destination session, or the pane to place SOURCE beside.
+    @phux.Verb(tool: "target")
+    pub dest: str,
+    /// Split axis beside a destination pane: `horizontal` stacks the panes, `vertical` places them side-by-side.
+    @phux.Verb(flag: "--split", default: "horizontal", tool: "direction", schema: r#"{"enum":["horizontal","vertical"]}"#,
+        says: "The divider: `horizontal` stacks the panes, `vertical` places them side by side, as `phux_spawn`'s `split`.")
+    pub split: phux.layout.Split,
+    /// Fraction assigned to a destination pane; must be strictly between 0 and 1.
+    @phux.Verb(flag: "--ratio", default: "0.5", tool: "ratio", schema: r#"{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}"#,
+        says: "Fraction of the split `target` keeps, strictly between 0 and 1. Default 0.5.")
+    pub ratio: phux.layout.Ratio,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Moved>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Moved {
+    pub schema_version: u32 = 1,
+    pub operation: str,
+    pub source_terminal_id: u32,
+    pub source_at: str,
+    pub source_block: str,
+    /// Without these, it went to a session.
+    @std.Json(omit_empty: true)
+    pub target_terminal_id: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    pub target_at: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub target_block: Option<str> = .None,
+}
+
+pub fn run(c: Mv, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, from, to) = phux.link.of_both(mut out, c.source, c.dest)?
+    let source = l.block(from)?
+    let (source_terminal_id, source_at, source_block) = phux.layout.named(source)
+    let said = Moved { operation: "move-pane", source_terminal_id, source_at, source_block }
+    if phux.link.read(to)? is .Named(name) {
+        if l.session_called(name)? is .Some(line) {
+            let at: wire.PlaceAt = .NewTab(wire.PlaceAtNewTab { session: line.session.key })
+            let sentence = "moved ${source.at.text()} to ${line.session.name}"
+            return phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, sentence, mut out)?
+        }
+    }
+    let target = l.block(to)?
+    let (number, name, key) = phux.layout.named(target)
+    said.target_terminal_id = .Some(number)
+    said.target_at = .Some(name)
+    said.target_block = .Some(key)
+    let at = phux.layout.beside(target.block.block, c.split, c.ratio)?
+    phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, "moved ${source.at.text()} beside ${target.at.text()}", mut out)?
+}

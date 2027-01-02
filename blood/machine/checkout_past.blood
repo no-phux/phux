@@ -1,0 +1,63 @@
+/// A checkout as it came to be: commits and branches.
+namespace machine
+
+priv const LONGEST_LOG: u32 = 100
+/// A merge shows what it brought in.
+priv const FIRST_PARENT: str = "--diff-merges=first-parent"
+
+@derive(std.Json, Eq, Show)
+pub struct Log { pub commits: Vec<Commit> = [], pub has_more: bool = false }
+
+pub fn Checkout.log(c: Checkout, skip: u32, limit: u32, asked: Option<str>) -> Log needs { Runs } fails { Trouble } {
+    let path = if asked is .Some(one) { within(one)? } else { "" }
+    if !c.git(["rev-parse", "-q", "--verify", "HEAD^{commit}"])?.ok { return Log {} }
+    let n = if limit == 0 { 1 } else if limit > LONGEST_LOG { LONGEST_LOG } else { limit }
+    let args: Vec<str> = ["-c", "log.showSignature=false", "log", "--no-color", "-z", "--format=$COMMIT", "--skip=$skip", "--max-count=${n + 1}", "HEAD", "--"]
+    if !path.is_empty() { args.push(path) }
+    let commits = [one for record in records(c.says(args, MOST_LISTED)?) if read_commit(record) is .Some(one)]
+    let has_more = commits.len() > n.to_u64()
+    commits.truncate(n.to_u64())
+    Log { commits, has_more }
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Branches { pub current: Option<str>, pub branches: Vec<Branch>, pub truncated: bool, pub total: Option<u32> }
+
+/// Those of this computer first.
+pub fn Checkout.branches(c: Checkout) -> Branches needs { Runs } fails { Trouble } {
+    let head = c.git(["symbolic-ref", "-q", "--short", "HEAD"])?
+    let current = if head.ok { lossy(head.out).trim().clone() } else { "" }
+    let ran = c.says(["for-each-ref", "--sort=-committerdate", BRANCH, "refs/heads", "refs/remotes"], MOST_LISTED)?
+    let all = [one for line in lossy(ran.out).split("\n") if read_branch(line, current) is .Some(one)]
+    let branches = [one.clone() for one in all if !one.remote]
+    branches.append_move([one.clone() for one in all if one.remote])
+    let total: Option<u32> = if ran.is_cut { .None } else { .Some(branches.len().to_u32()) }
+    let is_long = branches.len() > MOST_ENTRIES
+    branches.truncate(MOST_ENTRIES)
+    Branches { current: if current.is_empty() { .None } else { .Some(current) }, branches, truncated: ran.is_cut || is_long, total }
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Detail { pub commit: Commit, pub message: str, pub files: Vec<Counted>, pub diff: str, pub truncated: bool }
+
+/// A commit by its name or the begin of it: what it says, and what it changed against the one before.
+pub fn Checkout.show(c: Checkout, sha: str) -> Detail needs { Runs } fails { Trouble } {
+    if sha.len() < 4 || sha.len() > 64 || !std.bytes.of_str(sha).all({ b => std.enc.hex_nibble(b) is .Some(_) }) { fail trouble("invalid_request", "${std.json.encode(sha)} is not a commit id") }
+    let found = c.git(["rev-parse", "-q", "--verify", "--end-of-options", "$sha^{commit}"])?
+    if !found.ok { fail trouble("not_found", "no commit $sha") }
+    let full = lossy(found.out).trim().clone()
+    let head = lossy(c.says(["-c", "log.showSignature=false", "show", "-s", "--no-color", "--format=$COMMIT%x1e%B", full.clone(), "--"], MOST_TEXT)?.out)
+    let parts = split_n(head, "\u{1e}", 2)
+    let commit = read_commit(parts[0]) ?? { fail trouble("git_failed", "git did not describe $sha") }
+    let message = if parts.len() > 1 { parts[1].clone() } else { "" }
+    while message.ends_with("\n") { message = message[..message.len() - 1].clone() }
+    let counts = c.says(["show", "--format=", "--numstat", "-z", "--no-ext-diff", "--no-textconv", FIRST_PARENT.clone(), full.clone(), "--"], MOST_LISTED)?
+    let files = read_counts(counts)
+    let is_cut = counts.is_cut || files.len() > MOST_ENTRIES
+    files.truncate(MOST_ENTRIES)
+    let args: Vec<str> = ["show", "--format=", FIRST_PARENT.clone()]
+    args.append_move(DIFF.to_vec())
+    args.append_move([full, "--"])
+    let patch = c.says(args, MOST_TEXT)?
+    Detail { commit, message, files, diff: to_line(patch.out, patch.is_cut), truncated: is_cut || patch.is_cut }
+}

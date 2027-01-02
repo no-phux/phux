@@ -1,0 +1,70 @@
+/// What the rows of the finder are called, and which of them is chosen. A place in the list would be another row once the
+/// list moves.
+namespace desk.finder
+
+/// The first page of a menu under a finger again.
+pub const BACK: str = "options Back"
+
+/// What it does, in full. Two that are the same here may be taken for each other. None for one that cannot be taken.
+priv fn name_of(f: desk.base.Facts, o: desk.base.Over, r: Row) -> str {
+    if !r.why.is_empty() { return "" }
+    match r.go {
+        .Options => "options ${r.title}",
+        .Switch { .. } => "switch",
+        .None => "none ${r.title}",
+        // It says in its title which of two things it does now. What ends something ends it in one pane.
+        .Run { name } => if destructive(r) { "run ${name} ${if o.on is .Some(_) { o.on.clone() } else { f.focus.clone() }}" } else { "run ${name} ${r.title}" },
+        .End { computer, session } => "end ${session} ${computer}",
+        .Show { place } => "show ${named_place(place)}",
+        .Read { place, text } => "read ${named_place(place)} ${text}",
+        .Visit { computer, session } => "visit ${session} ${computer}",
+    }
+}
+
+/// A pane stays the same one when its session gets another name, and after a new connection.
+priv fn named_place(p: desk.base.Place) -> str { if p.pane is .Some(pane) { "${p.line.n} ${pane}" } else { "${p.line.n} ${p.session}" } }
+
+priv fn named(f: desk.base.Facts, o: desk.base.Over, move all: Vec<Row>) -> Vec<Row> {
+    let names = desk.base.told_apart([name_of(f, o, r) for r in all])
+    for i in 0..all.len() { all[i].name = names[i].clone() }
+    all
+}
+
+priv fn row_key(r: Row, i: u64) -> str { if r.name.is_empty() { "row${i}" } else { "row ${r.name}" } }
+
+/// Where the row of that name is now, or the end of the list.
+priv fn place_of(all: [Row], name: str) -> u64 { if name.is_empty() { all.len() } else { all.find_index({ r => r.name == name }) ?? all.len() } }
+
+priv fn name_at(all: [Row], i: u64) -> str { if i < all.len() { all[i].name.clone() } else { "" } }
+
+/// `at`, or the first after it that can be taken.
+pub fn picked(all: [Row], at: u64) -> u64 {
+    for i in at..all.len() { if all[i].why.is_empty() { return i } }
+    at
+}
+
+/// The row that Return takes, which is the one that is marked. The end of the list when it went away.
+pub fn State.chosen(s: State, all: [Row]) -> u64 { if s.on.is_empty() { picked(all, s.at) } else { place_of(all, s.on) } }
+
+/// The same, or the row that stands where it was.
+pub fn State.near(s: State, all: [Row]) -> u64 {
+    let i = s.chosen(all)
+    if i < all.len() || all.is_empty() { return i }
+    let at = picked(all, std.num.min(s.at, all.len() - 1))
+    if all[at].why.is_empty() { at } else { step(all, at, -1) }
+}
+
+/// The wheel turns the list, and the chosen row goes along at its edge.
+pub fn State.turn(mut s: State, f: desk.base.Facts, all: [Row], dy: f32) {
+    let had = s.chosen(all)
+    s.at = s.scroll.turn(dy, height(f), all.len(), room(f), s.near(all))
+    if s.at != had && had < all.len() { s.on = name_at(all, picked(all, s.at)) }
+}
+
+/// Keeps which row the keyboard is on, and where that is now, for when the rows move or it goes away.
+pub fn choose(mut s: State, f: desk.base.Facts) {
+    if f.over.is_empty() { return }
+    let all = rows(s, f, f.over[f.over.len() - 1])
+    let i = s.chosen(all)
+    if i < all.len() && !all[i].name.is_empty() { s.at = i; s.on = all[i].name.clone() }
+}

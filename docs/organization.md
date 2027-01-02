@@ -71,6 +71,9 @@ right to terminate.
 A request that only organized things can be undone too, as long as what it
 changed is still as it left it. Other changes meanwhile don't matter.
 
+Closing the last block of an ephemeral session can't be undone: the session ends
+with it.
+
 ## The same request again
 
 A request has an operation id. Sent again under it, it gets the first answer,
@@ -112,11 +115,13 @@ so it can't be out of date:
 | its agent says that it finished | `says_done` |
 | ended or lost | `stopped`; press Enter in it to start it again |
 | its creator or computer can't be reached | `away` |
+| was killed, and that can still be undone | `closing`; `phux reopen` brings it back |
 
 An agent that `phux mission start` or the board started stays when it ends, as
 with `phux spawn --retain`: the board says how it ended, such as "ended with code
 3", and what it printed can be read. The next start of that task takes it away,
-as the start of any task does for those that are done or dropped.
+as the start of any task does for those that are done or dropped. It also ends a
+`closing` one of that task for good, so that an undo can't bring back a second agent.
 
 A block of any creator can do a task (`phux mission take N --block TARGET`), and
 one of another session too.

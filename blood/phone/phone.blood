@@ -8,20 +8,21 @@ namespace phone
 /// with that of the marks beside it.
 @export("phux_native_open")
 priv fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
-    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, on_list, icons, "") } }
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, on_list, icons, "", 0.0) } }
 }
 
-/// A single unlocked computer, with its own private directory for snapshots.
+/// A single unlocked computer, with its own private directory for snapshots. This is how Android opens it, whose renderer
+/// draws every text as one line.
 @export("phux_native_open_at")
 priv fn open_at(dark: bool, icons: [u8], directory: [u8]) -> u64 {
-    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, true, icons, std.text.from_utf8_lossy(directory)) } }
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, true, icons, std.text.from_utf8_lossy(directory), WIDEST) } }
 }
 
-priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str) -> u64 needs { Io } {
+priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str, widest: f32) -> u64 needs { Io } {
     let a = desk.app.App.new(true)
     a.shade.follows = true
     a.system_is(if theme is .Dark { .Dark } else { .Light })
-    let h = Held { app: a, on_list, storage: storage.clone(), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
+    let h = Held { app: a, on_list, storage: storage.clone(), widest, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
     h.read_last()
     std.hot.box_new<Held>(move h)
 }
@@ -64,6 +65,13 @@ priv fn with(handle: u64, body: |mut Held| -> ()) {
     let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
     defer std.hot.box_put<Held>(handle, move h)
     body(mut h)
+}
+
+/// The same for a touch, a key or text. It comes between two turns, and the last one may be long ago. By the clock of that
+/// one, a key after a pause would still belong to the line that is left out.
+priv fn with_input(handle: u64, body: |mut Held| -> ()) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    with(handle) { mut h => h.app.now = now; body(mut h) }
 }
 
 /// The view as a whole, with what lies under the bars and the keyboard.
@@ -121,14 +129,21 @@ priv fn look_of(handle: u64, dark: bool, still: bool, text: f32) {
 /// A touch, a wheel, a key or a tick, as `ui.engine.HostEvent` has it.
 @export("phux_native_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, t_ns: u64) {
-    with(handle) { mut h => h.route(ui.engine.HostEvent { kind, mods, a, b, t_ns }) }
+    provide { std.sys.Host } { with_input(handle) { mut h => h.route(ui.engine.HostEvent { kind, mods, a, b, t_ns }) } }
 }
 
 /// Letters that an input method is composing, with the selection in them, or that are done.
 @export("phux_native_text")
 pub fn write(handle: u64, bytes: [u8], done: bool, from: u32, to: u32) {
     let text = std.text.from_utf8_lossy(bytes)
-    with(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } }
+    provide { std.sys.Host } { with_input(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } } }
+}
+
+/// Text of several lines that a keyboard gave in one piece, from its clipboard. In a pane it goes the way of Paste.
+@export("phux_native_paste")
+pub fn paste(handle: u64, bytes: [u8]) {
+    let text = std.text.from_utf8_lossy(bytes)
+    provide { std.sys.Host } { with_input(handle) { mut h => h.pasted(text) } }
 }
 
 /// Runs a command by its name in the list of commands.
@@ -136,6 +151,15 @@ pub fn write(handle: u64, bytes: [u8], done: bool, from: u32, to: u32) {
 pub fn run(handle: u64, bytes: [u8]) {
     let name = std.text.from_utf8_lossy(bytes)
     with(handle) { mut h => if h.app.front() is .Some(w) { h.came.push(.In { win: h.app.windows[w].id, msg: .Run { name: name.clone() } }) } }
+}
+
+/// The system's Back: the step of a right swipe, or the order `computers` where there is none.
+@export("phux_native_back")
+pub fn back(handle: u64) {
+    with(handle) { mut h =>
+        if h.app.front() is .Some(w) { h.came.push(.In { win: h.app.windows[w].id, msg: .Run { name: "back-out" } }) }
+        else { h.app.pair_requested = true }
+    }
 }
 
 /// Bits of `ui.ios.Surface.requests`.

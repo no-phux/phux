@@ -1,0 +1,180 @@
+namespace phux.update
+
+/// The commit of the published app, which is not that of the program.
+pub const APP_SHA: str = "dddddddddddddddddddddddddddddddddddddddd"
+
+pub fn seed_app(dir: str, marker: str, build: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    // As an archive has it, which every phux finds.
+    let app = "${dir}/${layout().packed}"
+    for (file, text) in [(layout().program, marker.clone()), (layout().build, build.clone())] {
+        std.sys.Fs.make_dir_all(place.folder("${app}/${file}"))?
+        put_file("${app}/${file}", "${text}\n", 0o644)?
+    }
+    if layout().has_id { put_file("${app}/Contents/Info.plist", info_of(OURS), 0o644)? }
+    app
+}
+
+pub fn marker_of(app: str) -> str needs { std.sys.Fs } { text_of("${app}/${layout().program}").trim_end().clone() }
+
+pub fn dated(app: str, seconds: u64) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let _ = sh("perl -e 'utime ${seconds}, ${seconds}, @ARGV' '${app}/${layout().build}'")?
+}
+
+priv fn name_app(root: str, c: Channel) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let more = ",\"phux-blood\":{\"version\":\"9.9.9\",\"sha\":\"${APP_SHA}\"}}}"
+    let body = served_at(root, manifest_url(c)) ?? ""
+    serve(root, manifest_url(c), "${body[..body.len() - 2]}${more}")?
+}
+
+/// The app that the channel names, which says it is `build`, signed by `seed`.
+pub fn publish_app(root: str, c: Channel, build: str, seed: u8) -> Asset needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, phux.Refusal } {
+    name_app(root, c)?
+    let a = beside(asset(c.build(tag_of("v9.9.9")?, APP_SHA), host_target()?), "phux-desktop-")
+    let _ = seed_app("${root}/desktop/${a.stem}", "new", build)?
+    let _ = pack(root, a, "${root}/desktop", seed)?
+    a
+}
+
+/// A root with an installed phux and the app `marker` of `build`, and a release of next.
+pub fn start(root: str, build: str) -> Here needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, phux.Refusal } {
+    seed("${root}/bin", 0o755)?
+    let app = seed_app("${root}/apps", "old", build)?
+    let _ = publish_commit(root, .Next, NEXT_SHA)?
+    let here = here_at(root)
+    here.desktop = .Some(app)
+    here
+}
+
+pub fn to_next() -> Wish { Wish { channel: .Some(.Next), no_restart: true } }
+priv fn how_many(dir: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.list(dir)?.len() }
+priv fn last(lines: Vec<str>) -> str { lines[lines.len() - 1].clone() }
+
+priv fn failure(o: Outcome) -> str { if o.desktop is .Some(.Failed(why)) { why.clone() } else { "none" } }
+
+test "the app goes to the one that the channel names, and back without a network" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let here = start(root, "next.before")?
+        let app = here.desktop ?? ""
+        let _ = publish_app(root, .Next, "next.${APP_SHA}", RELEASE_SEED)?
+        dated(app, 1)?
+        let looked = went(root, Wish { check: true, channel: .Some(.Next) }, here)?
+        assert looked.report(.None).desktop is .Some(d) && d.result == "available" && d.detail == .Some("ddddddd")
+        assert marker_of(app) == "old"
+        let o = went(root, to_next(), here)?
+        assert last(o.lines()) == "desktop:  Phux updated from before to ddddddd; quit it and open it again"
+        assert o.report(.None).desktop is .Some(d) && d.result == "updated"
+        assert marker_of(app) == "new" && how_many("${root}/apps")? == 2
+        let before = noted(root, "log").len()
+        assert last(went(root, to_next(), here)?.lines()) == "desktop:  Phux is current (ddddddd)"
+        let all = noted(root, "log")
+        for i in before..all.len() { assert !all[i].contains("phux-desktop") }
+
+        // The one that goes back is the phux that was installed. Here it is this one, which never changes.
+        let under = "${root}/apps/${PREVIOUS}/phux"
+        assert text_of(under) == "next.${NEXT_SHA}"
+        put_file(under, own_build()?.tag(), 0o644)?
+        std.sys.Fs.remove_tree("${root}/files")?
+        let back = went(root, Wish { rollback: true, no_restart: true }, here)?
+        assert back.action == .RolledBack && back.desktop == .Some(.WentBack) && marker_of(app) == "old" && noted(root, "log").len() == all.len()
+    }
+}
+
+test "a dry run says that a newer app is ready, and changes nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let here = start(root, "v0.0.1")?
+        let app = here.desktop ?? ""
+        dated(app, 1)?
+        // First with a newer phux too, then with a current one.
+        let _ = publish_tag(root, "v9.9.9")?
+        let _ = publish_app(root, .Stable, "v9.9.9", RELEASE_SEED)?
+        for current in [false, true] {
+            if current { name_release(root, .Stable, phux.VERSION, "${APP_SHA}", NO_DIGEST)?; name_app(root, .Stable)? }
+            // A download needs a folder in `bin` for a while, which shows in the time of `bin`.
+            let folders = if current { "" } else { "-type f" }
+            let stat = if std.os.target() is .MacOs { "stat -f '%N %Fm %i %z'" } else { "stat -c '%n %.Y %i %s'" }
+            let all = "cd '${root}' && find bin apps ${folders} -exec ${stat} {} + | sort && find bin apps -type f -exec cksum {} + | sort"
+            let before = sh(all)?
+            let o = went(root, Wish { dry_run: true, channel: .Some(.Stable), no_restart: true }, here)?
+            assert o.action == (if current { Action.UpToDate } else { .Planned })
+            assert o.desktop == .Some(.Available("9.9.9")) && o.lines().contains("desktop:  a newer Phux app is ready (9.9.9)")
+            assert sh(all)? == before && !before.is_empty() && !noted(root, "log").any({ l => l.contains("phux-desktop") })
+        }
+    }
+}
+
+test "the app that is kept is the one from before the program" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let here = start(root, "next.before")?
+        let app = here.desktop ?? ""
+        let alone = went(root, to_next(), here)?
+        // The channel has no app now: that is said, and it stays.
+        assert alone.desktop == .Some(.NotOffered(.Next)) && last(alone.lines()) == "desktop:  the next channel has no desktop app now; yours stays as it is"
+        let _ = publish_app(root, .Next, "next.${APP_SHA}", RELEASE_SEED)?
+        let _ = went(root, to_next(), here)?
+        let kept = "${root}/apps/${PREVIOUS}/app"
+        assert marker_of(kept) == "old"
+        let _ = seed_app("${root}/apps", "between", "next.between")?
+        dated(app, 1)?
+        let _ = went(root, to_next(), here)?
+        assert marker_of(app) == "new" && marker_of(kept) == "old"
+        // It was replaced under another program than the one that goes away.
+        let back = went(root, Wish { rollback: true, no_restart: true }, here)?
+        assert back.action == .RolledBack && back.desktop is .None && marker_of(app) == "new"
+    }
+}
+
+test "an app that is missing, foreign, of another build, older or damaged replaces nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        for (case, part) in [("missing", "404"), ("foreign", "sign"), ("other", "is not the app of"), ("older", "older"), ("cut", "checksum mismatch"), ("empty", "checksum mismatch"), ("longer", "checksum mismatch")] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path()
+            let here = start(root, "next.before")?
+            let app = here.desktop ?? ""
+            if case == "missing" { name_app(root, .Next)? } else {
+                let a = publish_app(root, .Next, if case == "other" { "next.other" } else { "next.${APP_SHA}" }, if case == "foreign" { 9 } else { RELEASE_SEED })?
+                let file = file_of(root, a.url)
+                if case == "older" { dated(app, 4000000000)? }
+                if case == "cut" { let _ = sh("truncate -s 90 '${file}'")? }
+                if case == "empty" { let _ = sh("truncate -s 0 '${file}'")? }
+                if case == "longer" { let _ = sh("printf x >> '${file}'")? }
+            }
+            let o = went(root, to_next(), here)?
+            assert o.action == .Installed && failure(o).contains(part) && last(o.lines()).contains(failure(o))
+            assert marker_of(app) == "old" && how_many("${root}/apps")? == 1
+        }
+    }
+}
+
+test "the app follows the numbered releases, never backwards, and stays for a version that was asked for" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        for (build, at, from) in [("v0.0.1", 1u64, "0.0.1"), ("next.newest", 4000000000, "newest"), ("v10.0.0", 4000000000, "")] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path()
+            let here = start(root, build)?
+            let app = here.desktop ?? ""
+            dated(app, at)?
+            let _ = publish_tag(root, "v9.9.9")?
+            let _ = publish_app(root, .Stable, "v9.9.9", RELEASE_SEED)?
+            let o = went(root, plain(), here)?
+            if from.is_empty() { assert failure(o).contains("older") && marker_of(app) == "old" } else {
+                assert o.desktop == .Some(.Updated { from: from.clone(), to: "9.9.9" }) && marker_of(app) == "new"
+                assert went(root, plain(), here)?.desktop == .Some(.Current("9.9.9"))
+            }
+            let _ = publish_build(root, .Numbered(tag_of("v0.0.1")?), "pinned")?
+            let held = marker_of(app)
+            let pinned = went(root, Wish { tag: .Some("v0.0.1"), channel: .Some(.Stable), no_restart: true }, here)?
+            assert pinned.action == .Installed && pinned.desktop is .None && marker_of(app) == held
+        }
+    }
+}

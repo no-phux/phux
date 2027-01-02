@@ -1,0 +1,200 @@
+/// `phux`: reads a command line, answers what is only about phux, and runs the command.
+namespace phux
+
+/// What people read, and the number that it is built with.
+pub const VERSION: str = "2.1.0" // x-release-please-version
+
+/// What a command may use.
+pub bundle Io = {
+    std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Process,
+    std.sys.Random, std.sys.Tty, std.sys.FsSys, std.sys.Signals, std.os.Libc, std.os.UnameSys, inside.Program
+}
+
+/// For what shows a session: it puts the terminal back when the client can't.
+pub bundle Shows = { Io, bphux.net.ModeSym }
+
+/// How `phux mcp` runs a command: the words are a line of JSON on stdin, for everybody can read the arguments of a process.
+pub const ON_STDIN: str = "words-on-stdin"
+/// The most bytes that the line may have.
+pub const MOST_WORDS: u64 = 16 * 1024 * 1024
+
+/// Without a word to read, `words-on-stdin` stays, which is no command.
+priv fn typed() -> phux.old.Words needs { Io } {
+    let words = phux.old.Words { all: std.os.args(), rest: std.bytes.Bytes.new() }
+    if words.all != [ON_STDIN] { return words }
+    let held = std.bytes.Bytes.new()
+    let end: Option<u64> = .None
+    while end is .None && held.len() <= MOST_WORDS {
+        let seen = held.len()
+        if (std.sys.Stdio.read_in(mut held) ?? 0) == 0 { break }
+        end = if held.view_of()[seen..].find_index({ b => b == '\n' }) is .Some(at) { .Some(seen + at) } else { .None }
+    }
+    let line = held.view_of()[..end ?? held.len()].to_vec()
+    let said = std.json.decode<Vec<str>>(std.text.from_utf8(line) ?? "") ?? []
+    if said.is_empty() { return words }
+    held.consume(std.num.min((end ?? held.len()) + 1, held.len()))
+    phux.old.Words { all: said, on_stdin: true, rest: held }
+}
+
+/// One program for all of it: the terminal client, the server and the command line. `phux server` is read as a command, and
+/// then this process goes on as that.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, std.sys.ProcSys, plugin.Carried, bphux.net.ModeSym, inside.Place, inside.Own } {
+        let words = std.os.args()
+        if words.len() > 0 && words[0] == phux.tui.CLIENT {
+            return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
+        }
+        if words.len() > 0 && words[0] == phux.keeper.WORD { return provide { store.Sqlite, store.Disk } { phux.keeper.run(words) } }
+        if words.len() > 0 && words[0] == phux.again.THEN_SHELL { return phux.again.then_shell(words) }
+        let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, phux.words.Turns, lua.Library, terminal.Sys, tile.Session, window.Mac, store.Sqlite, std.tasks.Tasks.Live, phux.forward.Resets } { answered() } }
+        let .Some(given) = args else { return code }
+        provide { store.Sqlite, store.Disk, std.tasks.Tasks.Live, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, share.Renames, phuxd.Bsd } {
+            if given[0] == phux.preview.LOOKS { phux.preview.looks(given) } else { phuxd.command(given, phux.update.own_label(), phux.creator.offers()) }
+        }
+    }
+}
+
+/// What the server answers and not the command line: what another server asks before it becomes this program, and a store
+/// that this program has itself put back.
+priv fn of_server(words: Vec<str>) -> Option<Vec<str>> needs { std.sys.Env } {
+    if words.contains("--version") {
+        for asks in ["PHUX_PROBE_BUILD_KIND", "PHUX_PROBE_UPGRADE_BLOB"] { if std.sys.Env.var(asks).is_some() { return .Some(["--version"]) } }
+    }
+    if words.len() > 0 && words[0] == phuxd.ASKS_OLD { return .Some(words.clone()) }
+    if words.is_empty() || words[0] != phux.server.RESTORES { return .None }
+    let out: Vec<str> = ["restore"]
+    out.append_move(words.slice(1, words.len()))
+    .Some(out)
+}
+
+priv fn answered() -> (u8, Option<Vec<str>>) needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } {
+    // A reader that goes away, such as `head`, ends the output and is no failure.
+    std.sys.Process.ignore_sigpipe()
+    let words = typed()
+    let out = Out.of(words.all)
+    let code = started(words, mut out)
+    (out.end(code), out.serves)
+}
+
+priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } {
+    // A phux that was just built would write into the files of the one that somebody works with.
+    if place.guard.forbidden(place.state_dir()) is .Some(why) { return out.refuse(refused("usage_error", why, "", 2)) }
+    let root = commands()
+    let typed = w.all.clone()
+    if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
+    if has_key(typed) {
+        return out.refuse(refused("workload", "the command line was refused and is not echoed, because it appears to contain key material",
+            "pass certificates and CSRs on stdin or with --file, and keep private keys out of arguments entirely", 2))
+    }
+    if phux.capabilities.wanted(typed) {
+        if typed.len() == 2 { return phux.capabilities.run(root, mut out) }
+        return out.refuse(refused("usage_error", "--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage", 2))
+    }
+    if typed.len() > 0 && typed[0] == phux.ensure.WORKER { return phux.ensure.work(typed, mut out) }
+    if phux.words.answered(root, w, mut out) is .Some(code) { return code }
+    if phux.help.asked(root, typed, mut out) is .Some(code) {
+        if code == 0 && phux.help.is_list(typed) { out.write(phux.words.section(root)) }
+        return code
+    }
+    let (words, wants_help) = phux.help.turned(typed)
+    let line = read(root, words, wants_help)
+    if line.stop is .Some(why) {
+        // 1.x may know words that are none here, for its own server.
+        if !(why is .Help { .. } | .Version) && of_old(w, root, .None, mut out) is .Some(code) { return code }
+        return stopped(root, line, why, words, mut out)
+    }
+    match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
+}
+
+priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } fails { Refusal } {
+    let given = line.given[0].clone()
+    let asked = match try Root.take(mut given) {
+        .Ok(a) => a,
+        .Err(why) => return stopped(root, line, why, words, mut out),
+    }
+    may(asked, root, line)?
+    out.socket = (asked.socket ?? "").clone()
+    if asked.skill is .Some(scope) { out.write(phux.skill.text(scope)); return 0 }
+    if of_old(w, root, .Some(line.clone()), mut out) is .Some(code) { return code }
+    let .Some(leaf) = root.at(line.path).leaf else { return phux.attach.alone(asked, mut out)? }
+    let turn = Turn { before: leaf }
+    let last = line.given[line.given.len() - 1].clone()
+    let command = match try All.take(mut turn, mut last) {
+        .Ok(c) => c,
+        .Err(why) => return stopped(root, line, why, words, mut out),
+    }
+    command.run(mut out)?
+}
+
+/// The answer of the program of a 1.x server, when that is the one that is meant. `line` is there when it could be read.
+priv fn of_old(w: phux.old.Words, root: Node, line: Option<Line>, mut out: Out) -> Option<u8> needs { Io, phux.old.Stdin } {
+    let named = phux.old.named(w.all)
+    let yes = false
+    let as_read: Option<phux.old.Read> = .None
+    if line is .Some(l) {
+        let r = phux.old.Read { path: [] }
+        for i in 1..l.path.len() + 1 {
+            let one = root.at([n for n in l.path[..i]])
+            r.path.push(one.name())
+            r.never_dials = r.never_dials || one.spec.said.alone
+        }
+        yes = l.given[l.given.len() - 1].has("yes")
+        as_read = .Some(r)
+    }
+    if phux.old.is_ours(named, as_read, w.all) { return .None }
+    let path: Vec<str> = if as_read is .Some(r) { r.path } else { [] }
+    phux.old.answered(w, named, if path == ["server", "stop"] { .Some(yes) } else { .None }, path == ["mcp"], mut out)
+}
+
+/// What fits by itself and not with the rest.
+priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
+    let usage = "run `phux --help` for usage"
+    if asked.color is .Some(when) && when != "auto" && when != "always" && when != "never" {
+        fail refused("usage_error", "--color takes auto, always, or never, not ${quoted(when)}", "pass `--color auto`, `--color always`, or `--color never`", 2)
+    }
+    if asked.skill is .Some(_) && !line.path.is_empty() { fail refused("usage_error", "--skill is a standalone endpoint and cannot be combined with a command", usage, 2) }
+    if asked.capabilities { fail refused("usage_error", "--capabilities requires --json", "run `phux --capabilities --json`", 2) }
+    if line.path.is_empty() {
+        let .Some(to) = asked.remote else { return }
+        if asked.socket is .Some(_) { fail refused("usage_error", "--socket dials a local UDS and cannot combine with --remote; drop one", usage, 2) }
+        let _ = phux.there.read(to, "--remote")?
+        return
+    }
+    if asked.rec is .Some(_) { fail refused("usage_error", "a root `--rec` belongs to the naked `phux` attach alone; use `phux attach --rec PATH` to record an attach, or `phux rec TARGET -o PATH` for headless capture", usage, 2) }
+    if asked.remote is .Some(_) { fail refused("usage_error", "a root `--remote` belongs to the naked `phux` attach alone; place it after the verb instead (`phux ls --remote HOST`; `ls`, `new`, `kill`, `rename`, and `detach` take it), or use `phux attach --remote HOST` to name a session, a `--code`, or `--no-enroll`", usage, 2) }
+    if root.words(line.path).starts_with("phux forward ") && line.given[1].slots.any({ s => s.times > 0 }) {
+        fail refused("usage_error", "-L, -R, --agent and --yes start a forward; they cannot combine with ls or close", usage, 2)
+    }
+    for slot in line.given[line.given.len() - 1].slots {
+        if slot.take.name != "remote" || slot.words.is_empty() { continue }
+        if asked.socket is .Some(_) { fail refused("usage_error", "--socket dials a local UDS and cannot combine with --remote; drop one", usage, 2) }
+        let _ = phux.there.read(slot.words[slot.words.len() - 1], "--remote")?
+    }
+    if asked.socket is .Some(_) && root.alone(line.path) is .Some(words) {
+        fail refused("usage_error", "`${words}` never dials a server, so --socket has no effect here; drop it", usage, 2)
+    }
+}
+
+/// The help that was asked for, or why the line is not run.
+priv fn stopped(root: Node, line: Line, why: Misuse, words: Vec<str>, mut out: Out) -> u8 needs { Io, plugin.Carried } {
+    if why is .Help { long } {
+        out.write(if line.path.is_empty() { if long { phux.help.long_front(out.ink) } else { phux.help.front() } } else { Page { ink: out.ink, wide: out.wide }.of(root, line.path, long) })
+        if line.path.is_empty() { out.write(phux.words.section(root)) }
+        return 0
+    }
+    if why is .Version { out.line("phux ${phux.update.own_label()}${if inside.edge_hash() is .None { " (no edge)" } else { "" }}"); return 0 }
+    let l = explain(root, line, why, words)
+    if out.json { return out.refuse(l.as_refusal()) }
+    out.lesson(l)
+    2
+}
+
+/// Answers a shell on Tab. It is quiet whatever happens, because the shell shows nothing else while it waits.
+priv fn offered(root: Node, words: Vec<str>, mut out: Out) -> u8 needs { Io, plugin.Carried } {
+    let q = phux.offer.question(words.slice(1, words.len()))
+    let w = phux.offer.wanted(root, q.typed)
+    let live = phux.names.known(w.live, q.typed.words, mut out)
+    live.append_move(phux.words.offered(root, q.typed))
+    out.write(q.told(w.with(live)))
+    0
+}

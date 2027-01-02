@@ -1,0 +1,237 @@
+/// Makes sure that a server runs when a command needs one: the one that is there, the one that the system looks after,
+/// or a new one. crates/phux/src/commands/server/spawn.rs is the reference.
+namespace phux.start
+
+/// Who made the server be there.
+@derive(Copy, Eq, Show)
+pub enum How {
+    Reused,
+    /// Somebody else started it while this waited.
+    Joined,
+    /// The service of this computer did.
+    Supervised,
+    /// This did.
+    Daemon,
+}
+
+pub fn How.word(h: How) -> str { match h { .Reused => "reused", .Joined => "joined", .Supervised => "supervised_started", .Daemon => "daemon_started" } }
+
+/// What a server has that is started now.
+@derive(Copy, Eq)
+pub struct Begins {
+    /// The session that the settings name.
+    pub seeds: bool,
+    /// Login shells, because nobody logged in to start it, as when a command comes over ssh.
+    pub is_login: bool = false,
+}
+
+pub struct NoServer {
+    pub why: str,
+    /// It may still come.
+    pub late: bool = false,
+}
+
+priv const STARTS_WITHIN: u64 = 6
+priv const DIES_WITHIN: u64 = 2 * phux.SECOND
+priv const LOOK_AGAIN: u64 = 20 * phux.MS
+
+/// Greets the server at `socket`, and starts it first if it does not run.
+pub fn started(mut out: phux.Out, socket: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    if place.is_line_one(socket) { return phux.met.greeted(socket, "", wait)? }
+    let (_, met) = try { outlived(mut out, socket, false, wait)? } catch { no => fail failed(socket, no.why) }
+    match met { .Ok(l) => l, .Err(why) => fail phux.met.judged(socket, "", wait, why) }
+}
+
+/// The same for `phux server --ensure`, which wants no answer: a server that is busy is there too.
+pub fn ensured(socket: str, seeds: bool) -> How needs { phux.Io } fails { NoServer } {
+    // What it says to people on the way is not for who asked for this.
+    let quiet = phux.Out.silent()
+    if place.is_line_one(socket) { fail NoServer { why: "a socket called `${place.LINE_ONE}` is one of phux 1.x, and so ${socket} is" } }
+    let (how, met) = outlived(mut quiet, socket, seeds, 500 * phux.MS)?
+    match met {
+        .Err(.Old) => fail NoServer { why: "something that is not phux 2.0 answers at ${socket}" },
+        .Err(why) if why.is_lost() || why is .Newer => fail NoServer { why: why.text() },
+        _ => how,
+    }
+}
+
+/// One that is dying may still accept, and then hangs up: this waits until it is gone, and makes sure of the next.
+priv fn outlived(mut out: phux.Out, socket: str, seeds: bool, wait: u64) -> (How, Result<phux.line.Line, phux.line.Trouble>) needs { phux.Io } fails { NoServer } {
+    let how = ensure(mut out, socket, Begins { seeds })?
+    let begun = std.sys.Clock.now()
+    loop {
+        let met = try phux.met.tried(socket, "", wait)
+        let goes = met is .Err(why) && why.is_lost() && !(why is .Unreached { kind: .Denied, .. })
+        let is_old = how is .Reused || how is .Joined
+        if !goes || !is_old || std.sys.Clock.now() - begun >= DIES_WITHIN { return (how, move met) }
+        phux.probe.pause(LOOK_AGAIN)
+        if !(phux.probe.settled(socket) is .Live) { how = ensure(mut out, socket, Begins { seeds })? }
+    }
+}
+
+/// Makes sure that somebody accepts at `socket`. Of several commands that come at once, one does it.
+pub fn ensure(mut out: phux.Out, socket: str, begins: Begins) -> How needs { phux.Io } fails { NoServer } {
+    if phux.link.is_way(socket) { return .Reused }
+    if place.not_a_socket(socket) is .Some(what) { fail NoServer { why: "${what}; ${phux.met.ANOTHER_PATH}" } }
+    if place.forbidden(socket) is .Some(why) { fail NoServer { why } }
+    if place.shared(socket) is .Some(why) { fail NoServer { why } }
+    outwaits(mut out, socket)
+    if phux.probe.settled(socket) is .Live { phux.service.sweep(socket); return .Reused }
+    // Reading the settings may take long, and nobody waits for that.
+    let first: Option<Seed> = if begins.seeds { .Some(seed()) } else { .None }
+    let held = phux.probe.turn(socket)
+    let done = try in_turn(mut out, socket, first, begins.is_login)
+    if move held is .Some(t) { (move t).end() }
+    done?
+}
+
+/// One that fell still accepts while the system writes its crash report, and answers nobody.
+priv fn outwaits(mut out: phux.Out, socket: str) needs { phux.Io } {
+    let (begun, is_told) = (std.sys.Clock.now(), false)
+    while place.holder.of("${socket}.lock") is .Some(h) && h.is_ending && std.sys.Clock.now() - begun < place.holder.ENDS_WITHIN {
+        if !is_told && std.sys.Clock.now() - begun >= phux.SECOND / 2 { is_told = true; out.say(.Info, "waiting for ${h.to_end()}") }
+        phux.probe.pause(LOOK_AGAIN)
+    }
+}
+
+/// What a new server begins with.
+priv struct Seed { name: str, folder: str, command: Option<str> }
+
+priv fn seed() -> Seed needs { phux.Io } {
+    let (name, command) = phux.cfg.first_session([])
+    Seed { name, folder: std.sys.Fs.resolve(".") ?? "/", command }
+}
+
+priv fn in_turn(mut out: phux.Out, socket: str, first: Option<Seed>, is_login: bool) -> How needs { phux.Io } fails { NoServer } {
+    let state = phux.probe.settled(socket)
+    if state is .Live { phux.service.sweep(socket); return .Joined }
+    // One that was stopped takes its socket away, so this one fell. Its service would start the next only after a while.
+    if state is .Stale && phux.service.revived(mut out, socket) { served(socket)?; return .Supervised }
+    phux.probe.reap(socket)
+    if phux.service.completed(mut out, socket) { served(socket)?; return .Supervised }
+    spawned(mut out, socket, first, is_login)?
+    .Daemon
+}
+
+pub fn failed(socket: str, why: str) -> phux.Refusal {
+    let r = phux.refused("no_server", "no server at ${socket}: ${why}", "fix that cause (`error.auto_start_error` with --json), then try again", 1)
+    r.not_started = why.clone()
+    r
+}
+
+/// Waits for a server that somebody else starts.
+pub fn served(socket: str) needs { phux.Io } fails { NoServer } {
+    let begun = std.sys.Clock.now()
+    while !phux.probe.accepts(socket) { waited(begun, "the supervised server", socket)? }
+}
+
+priv fn waited(begun: u64, who: str, socket: str) needs { phux.Io } fails { NoServer } {
+    let past = std.sys.Clock.now() - begun
+    if past >= STARTS_WITHIN * phux.SECOND { fail NoServer { why: "${who} did not accept on ${socket} within ${STARTS_WITHIN}s (see ${place.log()})", late: true } }
+    phux.probe.pause(phux.probe.step(past))
+}
+
+priv fn spawned(mut out: phux.Out, socket: str, first: Option<Seed>, is_login: bool) needs { phux.Io } fails { NoServer } {
+    let log = place.log()
+    if !out.json { out.say(.Info, "starting the phux server at ${socket} (its log: ${log})") }
+    let writes = opened(log)
+    let before = written(log)
+    let own = phux.place.server_program() ?? { fail NoServer { why: "phux does not know where its own program is" } }
+    let args: Vec<str> = [own, "server", "--socket", socket.clone(), "--daemonize"]
+    match first {
+        .Some(s) => {
+            args.append_cloned(["--session", s.name.clone(), "--seed-cwd", s.folder.clone()])
+            if s.command is .Some(c) { args.append_cloned(["--seed-command", c.clone()]) }
+        },
+        .None => args.push("--no-seed"),
+    }
+    if idle(mut out) is .Some(secs) { args.append_cloned(["--exit-after-idle", secs]) }
+    let cmd = std.sys.argv_command(args)
+    let env = ["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != "PHUX_UNSEEDED" && k != "PHUX_CREATOR_SERVER" && !(is_login && k == phux.service.MANAGED)]
+    if is_login { env.push("${phux.service.MANAGED}=1") }
+    cmd.env = .Some(env)
+    let to: std.sys.Stream = if writes { .File { path: log.clone(), append: true } } else { .Null }
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: to, own_group: false, reset_sigpipe: true, detached: true }
+    withhold()
+    let child = try { std.sys.spawn_io(cmd, how)? } catch { e => fail NoServer { why: phux.line.in_words(e) } }
+    let begun = std.sys.Clock.now()
+    loop {
+        if phux.probe.accepts(socket) { break }
+        let over: Option<std.sys.Exit> = child.try_wait() ?? .None
+        if over is .Some(exit) {
+            child.abort()
+            // Who came second ends, because the first is there.
+            if phux.probe.accepts(socket) { return }
+            fail NoServer { why: went(socket, log, before, exit) }
+        }
+        if (try waited(begun, "auto-spawned server", socket)) is .Err(no) { let_go(move child); fail no }
+    }
+    let_go(move child)
+}
+
+/// Makes the log ready, for its person alone. Without one the server writes nowhere.
+priv fn opened(log: str) -> bool needs { phux.Io } {
+    phux.place.private_folder(place.folder(log)) ?? {}
+    let .Ok(fd) = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(log), .Append, 0o600) else { return false }
+    std.sys.Fs.close_quiet(move fd)
+    true
+}
+
+/// It goes on without this program.
+priv fn let_go(move child: std.sys.IoChild) needs { std.sys.Process } {
+    let done = (move child).detach()
+    match move done {
+        .Ok(_) => {},
+        .Err(no) => {
+            let std.sys.IoDetachError { child: still, error: _ } = move no
+            std.sys.IoChild.abort(move still)
+        },
+    }
+}
+
+priv fn written(log: str) -> u64 needs { std.sys.Fs } {
+    match try place.at_end(log) { .Ok(s) => s.len, .Err(_) => 0 }
+}
+
+priv const IDLE: str = "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"
+
+priv fn idle(mut out: phux.Out) -> Option<str> needs { phux.Io } {
+    let raw = (std.sys.Env.var(IDLE) ?? "").trim().clone()
+    if raw.is_empty() { return .None }
+    let secs = if phux.is_digits(raw) { std.text.parse_u64(raw) ?? 0 } else { 0 }
+    if secs > 0 && secs <= 86400 { return .Some("${secs}") }
+    if !out.json { out.say(.Warn, "ignoring ${IDLE}=${raw} (want whole seconds, 1..=86400); the auto-spawned server will have no idle limit") }
+    .None
+}
+
+/// Why it ended before it listened, from what it wrote.
+priv fn went(socket: str, log: str, before: u64, exit: std.sys.Exit) -> str needs { std.sys.Fs } {
+    let all = std.sys.Fs.read(log) ?? []
+    let new = std.text.from_utf8_lossy(all[std.num.min(before, all.len())..all.len()])
+    let lines: Vec<str> = [l.trim().clone() for l in new.split("\n") if !l.trim().is_empty()]
+    for i in 0..lines.len() {
+        let at = lines.len() - 1 - i
+        let said = lines[at].strip_prefix("phux: error: ") ?? { continue }
+        let said2 = said.strip_prefix("server: ") ?? said
+        let parts: Vec<str> = [(said2.strip_prefix("cannot start: ") ?? said2).clone()]
+        for l in lines.slice(at + 1, lines.len()) { if l.starts_with("hint: ") { parts.push(l[6..].clone()) } }
+        return "the server didn't start: ${std.text.join(parts, "; ")} (see ${log})"
+    }
+    let tail = lines.slice(if lines.len() > 3 { lines.len() - 3 } else { 0 }, lines.len())
+    "auto-spawned server exited before accepting on ${socket} (${in_words(exit)})${if tail.is_empty() { "" } else { ": ${std.text.join(tail, "; ")}" }} (see ${log})"
+}
+
+/// How a program ended.
+pub fn in_words(exit: std.sys.Exit) -> str {
+    match exit { .Code { code } => "exit status: ${code}", .Signal { number } => "signal: ${number}", .Unknown => "exit status unknown" }
+}
+
+/// Whoever called this may have left files open for it. The server lives longer, and who reads from one to its end would
+/// wait for the server.
+priv fn withhold() needs { phux.Io } {
+    let own = if std.os.target() is .Linux { "/proc/self/fd" } else { "/dev/fd" }
+    for e in std.sys.Fs.list(own) ?? [] {
+        let fd = (std.text.parse_u64(e.name) ?? 0).to_i32()
+        if fd > 2 { std.sys.close_on_exec(fd) ?? {} }
+    }
+}

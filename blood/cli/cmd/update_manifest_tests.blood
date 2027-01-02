@@ -1,0 +1,100 @@
+namespace phux.update
+
+priv fn next_body(sha: str, made: str) -> str { manifest_body(.Next, "9.9.9", sha.repeat(40), NO_DIGEST, "").replace(LONG_AGO, made) }
+
+priv fn now_text() -> str needs { std.sys.Clock } { std.time.format_rfc3339(std.sys.Clock.wall()) }
+
+priv fn by_us(text: str) -> str { TestKey.of(RELEASE_SEED).sign(text) }
+
+/// The next channel serves `body` with the signature of another one.
+priv fn torn(root: str, body: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    serve(root, manifest_url(.Next), body)?
+    serve(root, manifest_signature_url(.Next), by_us("another"))?
+    std.sys.Fs.make_dir_all("${root}/anew")?
+}
+
+priv fn then(root: str, turn: u64, body: str, signature: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put_file("${root}/anew/${turn}", body, 0o644)?
+    put_file("${root}/anew/${turn}.minisig", signature, 0o644)?
+}
+
+priv fn look_at(root: str, c: Channel) -> Result<Outcome, phux.Refusal> needs { phux.Io } { went(root, Wish { check: true, channel: .Some(c) }, here_at(root)) }
+
+test "a manifest in the middle of a publish is waited for" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        torn(root, next_body("a", LONG_AGO))?
+        then(root, 0, "no answer for a moment", "")?
+        then(root, 1, next_body("b", now_text()), by_us("another"))?
+        let whole_one = next_body("c", now_text())
+        then(root, 2, whole_one, by_us(whole_one))?
+        assert look_at(root, .Next)?.plan.target.commit() == .Some("c".repeat(40))
+        assert noted(root, "said").contains("the next channel is being published just now; waiting...")
+    }
+}
+
+test "a publish that does not end, or can't be read, changes nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let half = next_body("b", now_text())
+        torn(root, half)?
+        then(root, 0, half, by_us("another"))?
+        let said = why(look_at(root, .Next))
+        assert said.contains("the next channel is being published just now; nothing was changed") && said.contains("installed is phux ${phux.VERSION}")
+        // What was read first can be from before the publish, and would say that nothing is new.
+        torn(root, next_body("a", LONG_AGO))?
+        then(root, 0, "no answer", "")?
+        assert why(look_at(root, .Next)).contains("no answer")
+        // One from long ago is no publish: it is read without a wait.
+        then(root, 0, next_body("a", LONG_AGO), by_us("another"))?
+        then(root, 1, next_body("d", LONG_AGO), by_us("another"))?
+        assert look_at(root, .Next)?.plan.target.commit() == .Some("a".repeat(40))
+    }
+}
+
+test "a channel whose file is missing is asked again, and then nothing is changed" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        std.sys.Fs.make_dir_all("${root}/anew")?
+        then(root, 0, "no such file", "")?
+        assert why(look_at(root, .Next)).starts_with("1 update_fetch_failed: the next channel can't be read just now; nothing was changed")
+        let body = next_body("c", now_text())
+        then(root, 1, body, by_us(body))?
+        assert look_at(root, .Next)?.plan.target.commit() == .Some("c".repeat(40))
+        assert noted(root, "said").contains("the next channel can't be read just now; waiting...")
+    }
+}
+
+test "an lts manifest counts only with a signature" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let (body, url) = (manifest_body(.Lts, "9.9.9", "c".repeat(40), NO_DIGEST, ""), manifest_signature_url(.Lts))
+        serve(root, manifest_url(.Lts), body)?
+        let without = why(look_at(root, .Lts))
+        assert without.starts_with("1 update_signature_invalid") && without.contains("lts release manifest is not trusted")
+        serve(root, url, TestKey.of(8).sign(body))?
+        assert why(look_at(root, .Lts)).contains("does not trust")
+        serve(root, url, by_us("{}"))?
+        assert why(look_at(root, .Lts)).contains("does not verify")
+        serve(root, url, by_us(body))?
+        let o = look_at(root, .Lts)?
+        assert o.plan.channel == .Lts && o.report(.None).latest_version == "v9.9.9" && o.plan.change == .Upgrade
+        name_release(root, .Stable, "9.9.9", "c".repeat(40), NO_DIGEST)?
+        assert look_at(root, .Stable)?.action == .Checked
+    }
+}
+
+test "a manifest is new for ten minutes, either way" {
+    let body = next_body("a", LONG_AGO)
+    let at: i64 = 1767225600
+    assert is_new(body, at) && is_new(body, at + 599) && is_new(body, at - 599)
+    assert !is_new(body, at + 600) && !is_new(body, at - 600) && !is_new("{}", at) && !is_new("no", at)
+}

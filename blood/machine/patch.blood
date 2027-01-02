@@ -1,0 +1,85 @@
+/// Text and patches as an answer has them.
+namespace machine
+
+/// Git takes a file for binary that has a zero this early, and so does this.
+priv const SNIFFED: u64 = 8000
+
+@derive(std.Json, Eq, Show)
+pub struct Diff { pub path: str, pub area: str, pub text: str, pub truncated: bool, pub binary: bool }
+
+pub fn is_binary(bytes: [u8]) -> bool { bytes[..if bytes.len() > SNIFFED { SNIFFED } else { bytes.len() }].any { b => b == 0 } }
+
+pub fn lines_in(bytes: [u8]) -> u32 {
+    let n = if bytes.is_empty() || bytes[bytes.len() - 1] == '\n' { 0u32 } else { 1 }
+    for b in bytes { if b == '\n' { n += 1 } }
+    n
+}
+
+/// What ends with a whole line, if something was cut off.
+pub fn to_line(bytes: [u8], is_cut: bool) -> str {
+    let end = bytes.len()
+    if is_cut && bytes.any({ b => b == '\n' }) { while bytes[end - 1] != '\n' { end -= 1 } }
+    lossy(bytes[..end])
+}
+
+pub fn diff_of(path: str, area: str, bytes: [u8], is_cut: bool) -> Diff {
+    let text = to_line(bytes, is_cut)
+    let binary = text.split("\n").any { line => line.starts_with("Binary files ") || line == "GIT binary patch" }
+    Diff { path: path.clone(), area: area.clone(), text, truncated: is_cut, binary }
+}
+
+/// The patch that Git would show for a file that is new, for it shows none for a file that it does not know.
+pub fn new_file(path: str, mode: str, bytes: [u8]) -> Vec<u8> {
+    let (a, b) = (quoted("a/$path"), quoted("b/$path"))
+    let head = "diff --git $a $b\nnew file mode $mode\n"
+    if is_binary(bytes) { head = "${head}Binary files /dev/null and $b differ\n" } else if !bytes.is_empty() {
+        let (tab, n) = (if path.contains(" ") { "\t" } else { "" }, lines_in(bytes))
+        head = "${head}--- /dev/null\n+++ $b$tab\n@@ -0,0 +${if n == 1 { "1" } else { "1,$n" }} @@\n"
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(std.bytes.of_str(head))
+    if is_binary(bytes) || bytes.is_empty() { return std.bytes.Bytes.into_vec(move out) }
+    let begins = true
+    for b in bytes {
+        if begins { out.push_byte('+') }
+        out.push_byte(b)
+        begins = b == '\n'
+    }
+    if !begins { out.push_bytes(std.bytes.of_str("\n\\ No newline at end of file\n")) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv const ESCAPES: [(u8, str); 9] = [(7, "\\a"), (8, "\\b"), (9, "\\t"), (10, "\\n"), (11, "\\v"), (12, "\\f"), (13, "\\r"), (34, "\\\""), (92, "\\\\")]
+
+priv fn is_odd(b: u8) -> bool { b < 32 || b == 127 || b == '"' || b == '\\' }
+
+/// A name as Git writes it in a patch.
+priv fn quoted(path: str) -> str {
+    let bytes = std.bytes.of_str(path)
+    if !bytes.any({ b => is_odd(b) }) { return path.clone() }
+    let out = std.bytes.Bytes.new()
+    for b in bytes {
+        if !is_odd(b) { out.push_byte(b); continue }
+        let known = ESCAPES.find { one => one.0 == b }
+        out.push_bytes(std.bytes.of_str(if known is .Some(one) { one.1 } else { "\\${b / 64}${b / 8 % 8}${b % 8}" }))
+    }
+    "\"${lossy(out.view_of())}\""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Text { pub path: str, pub size: u64, pub binary: bool, pub truncated: bool, pub text: str }
+
+pub fn text_of(path: str, part: Part) -> Text {
+    let is_cut = part.len > part.bytes.len()
+    let text: Option<str> = if is_binary(part.bytes) { .None } else { text_in(part.bytes, if is_cut { 3 } else { 0 }) }
+    Text { path: path.clone(), size: part.len, binary: text is .None, truncated: is_cut, text: text ?? "" }
+}
+
+/// The bytes as a text, without up to `loose` at the end, where a cut goes through a letter.
+priv fn text_in(bytes: [u8], loose: u64) -> Option<str> {
+    for off in 0..loose + 1 {
+        if off > bytes.len() { break }
+        if (try std.text.from_utf8_slice(bytes[..bytes.len() - off])) is .Ok(text) { return .Some(text) }
+    }
+    .None
+}

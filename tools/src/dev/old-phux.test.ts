@@ -1,17 +1,26 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
   chmodSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ROOT } from "../lib/repo.ts";
 import { sha256 } from "./blood.ts";
-import { oldPhux, PIN, readPin, TYPING_PIN, typingCommit, type OldPhux } from "./old-phux.ts";
+import {
+  oldPhux,
+  PIN,
+  readPin,
+  RELEASED_PIN,
+  TYPING_PIN,
+  typingCommit,
+  type OldPhux,
+} from "./old-phux.ts";
 
 const HOST = "x86_64-unknown-linux-gnu";
 const NAME = `phux-v1.2.3-${HOST}`;
@@ -81,10 +90,10 @@ test("another archive, another program and an unknown machine are refused", () =
   expect(() => oldPhux(pin, cache, "x86_64-apple-darwin")).toThrow("was not released for");
 });
 
-test("a build of the blood channel comes from the channel", () => {
-  const version = `blood.${"a".repeat(40)}`;
+test.each(["next", "blood"])("a build of %s comes from that channel", (channel) => {
+  const version = `${channel}.${"a".repeat(40)}`;
   const name = `phux-${version}-${HOST}`;
-  renameSync(join(scratch, NAME), join(scratch, name));
+  cpSync(join(scratch, NAME), join(scratch, name), { recursive: true });
   const archive = join(scratch, `${NAME}.tar.gz`);
   Bun.spawnSync(["tar", "-czf", archive, "-C", scratch, name]);
   const sums = pin.archives[HOST];
@@ -92,14 +101,38 @@ test("a build of the blood channel comes from the channel", () => {
   const archives = { [HOST]: { ...sums, archive: sha256(archive) } };
   writeFileSync(
     join(scratch, "bin/gh"),
-    `#!/bin/sh\n[ "$1 $2 $3" = "release download blood" ] || exit 1\nwhile [ "$1" != -D ]; do shift; done\ncp "${archive}" "$2/${name}.tar.gz"\n`,
+    `#!/bin/sh\n[ "$1 $2 $3" = "release download ${channel}" ] || exit 1\nwhile [ "$1" != -D ]; do shift; done\ncp "${archive}" "$2/${name}.tar.gz"\n`,
   );
-  const program = oldPhux({ version, archives }, join(scratch, "blood"), HOST);
+  const program = oldPhux({ version, archives }, join(scratch, channel), HOST);
   expect(Bun.spawnSync([program]).stdout.toString()).toBe("old\n");
 });
 
+test("the build that a letter is timed against is kept by its commit, whatever its channel", () => {
+  const commit = "b".repeat(40);
+  for (const channel of ["next", "blood"]) {
+    expect(typingCommit({ ...pin, version: `${channel}.${commit}` })).toBe(commit);
+  }
+});
+
 test("the pins in the tree are whole", () => {
-  expect(Object.keys(readPin(PIN).archives)).toHaveLength(3);
+  for (const pin of [PIN, RELEASED_PIN]) expect(Object.keys(readPin(pin).archives)).toHaveLength(3);
   expect(Object.keys(readPin(TYPING_PIN).archives)).toEqual([HOST]);
   expect(typingCommit()).toMatch(/^[0-9a-f]{40}$/);
+});
+
+test("phux in Blood names the release that the way back is tried with", () => {
+  const says = readFileSync(join(ROOT, "blood/cli/say/refusal.blood"), "utf8");
+  expect(says).toContain(`LAST_IN_RUST: str = "v${readPin(RELEASED_PIN).version}"`);
+});
+
+/** From here on `phux update` and the install script keep the group out of a Mac's releases, or there is no way back. */
+const WAY_BACK_SINCE = "2.0.5";
+
+test("phux in Blood takes over from people only when the last release in Rust lets them go back", () => {
+  const guard = readFileSync(join(ROOT, "blood/config/place/guard.blood"), "utf8");
+  const answer = /fn may_take_over\([^]*?\n\n/.exec(guard)?.[0];
+  if (answer === undefined) throw new Error("guard.blood has no may_take_over");
+  const nobody = answer.includes("match kind { .Release => false, .Local | .Dev => false }");
+  const { version } = readPin(RELEASED_PIN);
+  expect(nobody || Bun.semver.order(version, WAY_BACK_SINCE) >= 0).toBe(true);
 });

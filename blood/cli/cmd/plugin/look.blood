@@ -1,0 +1,151 @@
+/// `phux plugin list` and `inspect`: what the config names, what the store has, and what the server says.
+namespace phux.plugins
+
+pub struct Seen { rows: Vec<plugin.Row>, all: Vec<plugin.Configured>, packages: Result<plugin.Packages, config.Trouble>, health: plugin.Health }
+
+/// A server that is there answers at once.
+priv const LOOK: u64 = 2 * phux.SECOND
+
+/// What the server on `socket` says of its plugins. It stays connected while its report is read.
+pub fn seen_on(socket: str, rows: Vec<plugin.Row>) -> plugin.Seen needs { phux.Io } {
+    let elsewhere = ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR"].any({ name => !(std.sys.Env.var(name) ?? "").is_empty() })
+    if socket.is_empty() && elsewhere { return plugin.seen(place.state_dir(), .None, rows) }
+    let at = if socket.is_empty() { place.socket() } else { socket.clone() }
+    let state = place.store(at)
+    if place.forbidden(at) is .Some(_) { return plugin.seen(state, .None, rows) }
+    let l = phux.link.quick(at, LOOK) ?? { return plugin.seen(state, .None, rows) }
+    let live = plugin.Live { socket: at, server: l.hello().server, pid: l.pid() }
+    let found = plugin.seen(state, .Some(live), rows)
+    let _ = l.pid()
+    found
+}
+
+priv fn seen(out: phux.Out) -> Seen needs { phux.Io } fails { config.Trouble } {
+    judged(.Some(out.socket.clone()))?
+}
+
+/// The same without a word from any server.
+pub fn seen_alone() -> Seen needs { phux.Io } fails { config.Trouble } {
+    judged(.None)?
+}
+
+priv fn judged(socket: Option<str>) -> Seen needs { phux.Io } fails { config.Trouble } {
+    let k = known()?
+    let rows = plugin.catalog(k.all)
+    let packages = try plugin.packages(rows, k.all, phux.VERSION)
+    let store: Option<plugin.Packages> = if packages is .Ok(p) { .Some(p.clone()) } else { .None }
+    let server = if socket is .Some(at) { seen_on(at, rows) } else { plugin.seen(place.state_dir(), .None, rows) }
+    Seen { health: plugin.health(rows, store, server), rows, all: k.all, packages }
+}
+
+priv fn list(mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    let s = seen(out)?
+    if out.json { out.answer(s.listed()); return }
+    if s.health.plugins.is_empty() { out.line("No plugins configured. Install one with `phux plugin install SOURCE`.") }
+    for p in s.health.plugins { for line in lines_of(p, s.manifest(p.row)) { out.line(phux.printable(line)) } }
+    match s.packages {
+        .Ok(store) => for note in store.notes { out.line(phux.printable(note)) },
+        .Err(e) => out.line("the installed packages cannot be read: ${phux.printable(e.text())}"),
+    }
+    for e in s.health.errors { out.line(phux.printable(e)) }
+}
+
+/// One line for a plugin, and below it only what is wrong with it.
+priv fn lines_of(p: plugin.OneHealth, m: Option<plugin.Manifest>) -> Vec<str> {
+    let line = p.row.id ?? p.row.at.clone()
+    if p.version.value is .Str { value } { line.push(" ${value}") }
+    if m is .Some(found) { line.push("  ${found.name}") }
+    let state = match p.row.standing {
+        .Ready => "on", .Disabled => "off", .Invalid => "cannot be read", .Unsupported => "not for this system", .Conflict => "another plugin has the same id",
+    }
+    let out: Vec<str> = ["${line}  (${state})"]
+    for why in p.row.why { out.push("  ${why}") }
+    for r in p.runs {
+        if p.row.id is .Some(id) && plugin.number(r.seen, "retry_after_ms") is .Some(ms) {
+            out.push("  its ${r.kind} command `${r.id}` keeps ending; the next try is in ${(ms + 999) / 1000} s (`phux plugin log ${id}`)")
+        }
+    }
+    out
+}
+
+/// The one of a row, also when it is off but the store could read it.
+priv fn Seen.manifest(s: Seen, r: plugin.Row) -> Option<plugin.Manifest> {
+    if s.packages is .Ok(store) && store.manifests.contains(r.at) { return .Some((store.manifests.get(r.at) ?? { return .None }).clone()) }
+    r.manifest.clone()
+}
+
+priv const FIELDS: [str; 19] = [
+    "id", "name", "version", "min_phux_version", "description", "plugin_root", "platforms", "build", "agents", "widgets", "sidebar", "themes",
+    "startup", "actions", "events", "panes", "links", "profiles", "ui",
+]
+
+priv fn Seen.listed(s: Seen) -> Listed needs { phux.Io, plugin.Carried } {
+    let plugins: Vec<std.json.Value> = []
+    for p in s.health.plugins {
+        let v: std.json.Value = .Null
+        if s.manifest(p.row) is .Some(m) { v = m.json() } else {
+            let o = std.json.object()
+            for key in FIELDS { o.push(key, if key == "id" { plugin.text_or_null(p.row.id) } else { .Null }) }
+            v = o.finish()
+        }
+        let said = p.row.at.clone()
+        for c in s.all { if c.at == p.row.at && c.enabled == p.row.enabled { said = c.said.clone(); break } }
+        v = phux.values.with(phux.values.with(v, "manifest", phux.values.word(said)), "manifest_path", phux.values.word(p.row.at))
+        v = phux.values.with(phux.values.with(v, "enabled", phux.values.flag(p.row.enabled)), "catalog_status", phux.values.word(p.row.standing.word()))
+        plugins.push(phux.values.with(v, "diagnostics", phux.values.words(p.row.why)))
+    }
+    let observer = match s.packages {
+        .Ok(store) => Observer { available: true, reason: "read-only package owner observed current intent", diagnostics: store.notes.clone() },
+        .Err(e) => Observer { available: false, reason: e.text(), diagnostics: [] },
+    }
+    let keeps = [Kept { plugin: k.plugin.clone(), key: k.keep.key.clone(), title: k.keep.title.clone(), line: k.keep.line.clone() } for k in plugin.keepers(s.all, phux.VERSION)]
+    Listed { plugins, keeps, health: s.health.json(), package_observer: observer }
+}
+
+priv fn inspect(name: Option<str>, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    let s = seen(out)?
+    if name is .Some(said) {
+        s.health.plugins = [p.clone() for p in s.health.plugins if p.row.id == .Some(said.clone()) || p.row.at == said]
+        if s.health.plugins.is_empty() { fail plugin.trouble("no configured plugin matches ${said}") }
+    }
+    if out.json { out.answer(s.listed()); return }
+    for p in s.health.plugins { for line in facts_of(p) { out.line(line) } }
+    out.line(said_of("frontend", s.health.frontend))
+    let server = s.health.server
+    let from = "[source=${server.source.encode()}]: ${in_json(server.reason)}"
+    if server.value is .Null { out.line("server activation unknown ${from}") } else {
+        let v = server.value.clone()
+        let (at, asked, done) = (plugin.number(v, "generation") ?? 0, plugin.number(v, "requested") ?? 0, plugin.number(v, "reconciled") ?? 0)
+        out.line("server generation=${at} requested=${asked} reconciled=${done} reload=${phux.values.at(v, "reload").encode()} ${from}")
+        for e in plugin.observed(v) { out.line("server runtime record: ${e.encode()}") }
+    }
+    match s.packages {
+        .Ok(store) => for note in store.notes { out.line("package diagnostic: ${in_json(note)}") },
+        .Err(e) => out.line("package observer unknown: ${in_json(e.text())}"),
+    }
+    for e in s.health.errors { out.line("health error: ${in_json(e)}") }
+}
+
+priv fn in_json(text: str) -> str { phux.values.word(text).encode() }
+
+priv fn said_of(label: str, f: plugin.Fact) -> str {
+    "  ${label}: ${if f.value is .Null { "unknown" } else { f.value.encode() }} [source=${f.source.encode()}, generation=${f.generation.encode()}]: ${in_json(f.reason)}"
+}
+
+priv fn facts_of(p: plugin.OneHealth) -> Vec<str> {
+    let version = if p.version.value is .Str { value } { value.clone() } else { "version unknown" }
+    let out: Vec<str> = ["${in_json(p.row.id ?? "<unresolved>")} ${in_json(version)} (${if p.row.enabled { "enabled" } else { "disabled" }}; catalog=${in_json(p.row.standing.word())})"]
+    out.append_move([
+        said_of("package", p.package), said_of("package version", p.package_version), said_of("configured version", p.version), said_of("frontend version", p.shown_version),
+        said_of("validation", p.valid), said_of("platform support", p.platform),
+    ])
+    for one in p.parts { out.append_move(["  contribution ${in_json(one.part.kind)}:${in_json(one.part.name)}", said_of("support", one.supported), said_of("native activation", one.active)]) }
+    if p.ui is .Some(ui) { out.append_move(["  confined ui ${in_json(ui.id)} contract=${in_json(ui.contract)}", said_of("ui support", ui.supported), said_of("ui activation", ui.active)]) }
+    for r in p.runs {
+        out.append_move(["  runtime ${in_json(r.kind)}:${in_json(r.id)}", said_of("runtime activation", r.active)])
+        if r.kind == "startup" && p.row.id is .Some(id) { out.push("    log: phux plugin log --startup=${phux.shell_word("${id}/${r.id}")}") }
+        if !(r.seen is .Null) { out.push("    retry_after_ms=${phux.values.at(r.seen, "retry_after_ms").encode()} pid=${phux.values.at(r.seen, "pid").encode()}") }
+    }
+    for why in p.why { out.push("  diagnostic: ${in_json(why)}") }
+    out
+}

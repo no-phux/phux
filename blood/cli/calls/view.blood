@@ -1,0 +1,171 @@
+/// A session as `session.view` and the lists have it.
+namespace phux.calls
+
+/// A session with all that is in it, and which block somebody looked at last.
+pub struct Whole { pub view: wire.SessionView, pub shown: Option<wire.BlockKey> }
+
+/// The split that has one block on each side.
+pub struct Between { pub id: str, pub axis: wire.Axis, pub in_order: bool }
+
+/// The tab that was shown last, else the first.
+pub fn Whole.shown_tab(w: Whole) -> Option<wire.Tab> {
+    let tabs = phux.link.tabs_of(w.view)
+    if w.shown is .Some(block) { if phux.link.tab_with(w.view, block) is .Some(key) { for t in tabs { if t.key == key { return .Some(t.clone()) } } } }
+    if tabs.is_empty() { .None } else { .Some(tabs[0].clone()) }
+}
+
+pub fn Whole.tab(w: Whole, key: wire.TabKey) -> Option<wire.Tab> { for t in w.view.tabs { if t.key == key { return .Some(t.clone()) } }; .None }
+
+pub fn Whole.block(w: Whole, key: wire.BlockKey) -> Option<wire.BlockView> { for b in w.view.blocks { if b.block.key == key { return .Some(b.clone()) } }; .None }
+
+/// The block with the keyboard in a tab, else the first in front.
+pub fn Whole.focused(w: Whole, t: wire.Tab) -> wire.BlockKey {
+    let stacks = phux.link.stacks(t.layout)
+    if w.shown is .Some(key) && stacks.any({ s => s.blocks.contains(key) }) { return key }
+    phux.link.front_of(stacks[0])
+}
+
+/// How a script names it. Nothing for a block that this caller may not see.
+pub fn Whole.id(w: Whole, key: wire.BlockKey) -> std.json.Value { if w.block(key) is .Some(b) { lua.text(block_id(b.block.alias)) } else { .Null } }
+
+pub fn Whole.json(w: Whole) -> std.json.Value {
+    let session = w.view.session
+    let all: Vec<(str, std.json.Value)> = [("revision", std.json.Value.from_u64(w.view.r#view)), ("session_id", lua.text(session_id(session.key))), ("label", lua.text(session.name))]
+    if w.shown_tab() is .Some(t) { all.push(("active_window_id", lua.text(window_id(session.key, t.key)))) }
+    all.push(("windows", lua.list([w.window(t) for t in phux.link.tabs_of(w.view)])))
+    lua.object(all)
+}
+
+pub fn Whole.blocks(w: Whole) -> std.json.Value { lua.object([("blocks", lua.list([w.listed(b) for b in w.view.blocks]))]) }
+
+/// A block of a list.
+pub fn Whole.listed(w: Whole, b: wire.BlockView) -> std.json.Value {
+    let all = entry(b)
+    let tab: Option<str> = if phux.link.tab_with(w.view, b.block.key) is .Some(key) { .Some(key.text()) } else if w.layer(b) is .Some(l) { .Some(l.window) } else { .None }
+    all.push(("placement", lua.text(if tab is .Some(_) { "placed" } else { "detached" })))
+    if tab is .Some(key) { all.push(("window_id", lua.text("window:${w.view.session.key.text()}/$key"))) }
+    lua.object(all)
+}
+
+/// A tab: its layout, and the layers over that.
+priv fn Whole.window(w: Whole, t: wire.Tab) -> std.json.Value {
+    let blocks: Vec<std.json.Value> = []
+    for s in phux.link.stacks(t.layout) { if w.block(phux.link.front_of(s)) is .Some(b) { blocks.push(lua.object(entry(b))) } }
+    let layer = lua.object([
+        ("layer_id", lua.text(layer_id(t.session, t.key))), ("kind", lua.text("tiled")), ("bounds", rect(WINDOW)), ("layout", w.layout(t, t.layout, WINDOW, "")),
+        ("blocks", lua.list(blocks)),
+    ])
+    let layers: Vec<std.json.Value> = [layer]
+    for (l, b) in w.layers(t) { layers.push(floating(l, b)) }
+    lua.object([("window_id", lua.text(window_id(t.session, t.key))), ("label", lua.text(label(t))), ("focused_block_id", w.id(w.focused(t))), ("layers", lua.list(layers))])
+}
+
+priv fn floating(l: Layer, b: wire.BlockView) -> std.json.Value {
+    let (x, y, w, h) = l.bounds
+    let (id, at) = (block_id(b.block.alias), rect(Area { x, y, w, h }))
+    let all: Vec<(str, std.json.Value)> = [
+        ("layer_id", lua.text("$LAYER$id")), ("kind", lua.text("floating")), ("bounds", at.clone()), ("layout", lua.object([("block_id", lua.text(id)), ("rect", at)])),
+        ("blocks", lua.list([lua.object(entry(b))])),
+    ]
+    if l.is_minimized { all.push(("state", lua.text("minimized"))) }
+    lua.object(all)
+}
+
+/// As parts of the window.
+@derive(Copy)
+pub struct Area { x: f64, y: f64, w: f64, h: f64 }
+priv const WINDOW: Area = Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+
+priv fn rect(a: Area) -> std.json.Value { lua.list([lua.number(a.x), lua.number(a.y), lua.number(a.w), lua.number(a.h)]) }
+
+/// Where the front of each stack of a tab is.
+pub fn areas(t: wire.Tab) -> Vec<(wire.BlockKey, Area)> {
+    let all: Vec<(wire.BlockKey, Area)> = []
+    fill_areas(t.layout, WINDOW, mut all)
+    all
+}
+
+priv fn fill_areas(node: wire.LayoutNodeStack, at: Area, mut all: Vec<(wire.BlockKey, Area)>) {
+    match node {
+        .Leaf(stack) => all.push((phux.link.front_of(stack), at)),
+        .Split(s) => { let (first, second) = halves(s, at); fill_areas(s.first, first, mut all); fill_areas(s.second, second, mut all) },
+    }
+}
+
+/// The one that touches the side of `from`, and of several the one whose middle is the nearest.
+pub fn toward(all: Vec<(wire.BlockKey, Area)>, from: wire.BlockKey, way: str, wraps: bool) -> Option<wire.BlockKey> {
+    let own = (all.find { one => one.0 == from })?.1
+    let near: Option<(wire.BlockKey, f64)> = .None
+    // With nothing there, the whole window is once more beyond its edge.
+    for turn in [0.0f64, 1.0] {
+        if near is .Some(_) || turn > 0.0 && !wraps { break }
+        for (key, a) in all {
+            let (ahead, aside, overlaps) = match way {
+                "left" => (own.x - a.x - a.w + turn, own.y + own.h / 2.0 - a.y - a.h / 2.0, a.y < own.y + own.h - TINY && own.y < a.y + a.h - TINY),
+                "right" => (a.x - own.x - own.w + turn, own.y + own.h / 2.0 - a.y - a.h / 2.0, a.y < own.y + own.h - TINY && own.y < a.y + a.h - TINY),
+                "up" => (own.y - a.y - a.h + turn, own.x + own.w / 2.0 - a.x - a.w / 2.0, a.x < own.x + own.w - TINY && own.x < a.x + a.w - TINY),
+                _ => (a.y - own.y - own.h + turn, own.x + own.w / 2.0 - a.x - a.w / 2.0, a.x < own.x + own.w - TINY && own.x < a.x + a.w - TINY),
+            }
+            if key == from || !overlaps || ahead < 0.0 - TINY { continue }
+            let far = ahead * 10.0 + (if aside < 0.0 { 0.0 - aside } else { aside })
+            if if near is .Some(n) { far < n.1 } else { true } { near = .Some((key, far)) }
+        }
+    }
+    .Some(near?.0)
+}
+
+/// Less than any cell is of a window.
+priv const TINY: f64 = 0.0001
+
+priv fn halves(s: wire.SplitStack, at: Area) -> (Area, Area) {
+    let ratio = s.share.n.to_f64() / WHOLE
+    let (w, h) = (at.w * ratio, at.h * ratio)
+    if s.axis is .Row { (Area { w, ..at }, Area { x: at.x + w, w: at.w - w, ..at }) } else { (Area { h, ..at }, Area { y: at.y + h, h: at.h - h, ..at }) }
+}
+
+priv fn Whole.layout(w: Whole, t: wire.Tab, node: wire.LayoutNodeStack, at: Area, path: str) -> std.json.Value {
+    match node {
+        .Leaf(stack) => lua.object([("block_id", w.id(phux.link.front_of(stack))), ("rect", rect(at))]),
+        .Split(s) => {
+            let ratio = s.share.n.to_f64() / WHOLE
+            let (first, second) = halves(s, at)
+            lua.object([("rect", rect(at)), ("split", lua.object([
+                ("split_id", lua.text(split_id(t.session, t.key, path))), ("direction", lua.text(if s.axis is .Row { "horizontal" } else { "vertical" })),
+                ("ratio", lua.number(ratio)), ("before", w.layout(t, s.first, first, "${path}0")), ("after", w.layout(t, s.second, second, "${path}1")),
+            ]))])
+        },
+    }
+}
+
+/// The border between two blocks of one tab.
+pub fn Whole.between(w: Whole, a: wire.BlockKey, b: wire.BlockKey) -> Option<Between> {
+    let t = w.tab(phux.link.tab_with(w.view, a)?)?
+    between(t, t.layout, a, b, "")
+}
+
+priv fn between(t: wire.Tab, node: wire.LayoutNodeStack, a: wire.BlockKey, b: wire.BlockKey, path: str) -> Option<Between> {
+    let .Split(s) = node else { return .None }
+    if between(t, s.first, a, b, "${path}0") is .Some(found) { return .Some(found) }
+    if between(t, s.second, a, b, "${path}1") is .Some(found) { return .Some(found) }
+    let in_order = holds(s.first, a) && holds(s.second, b)
+    if !in_order && !(holds(s.first, b) && holds(s.second, a)) { return .None }
+    .Some(Between { id: split_id(t.session, t.key, path), axis: s.axis, in_order })
+}
+
+priv fn holds(node: wire.LayoutNodeStack, key: wire.BlockKey) -> bool { phux.link.stacks(node).any({ s => s.blocks.contains(key) }) }
+
+/// What every list says of a block. Scripts that were written for Rex look for the names that it has for a terminal.
+priv fn entry(b: wire.BlockView) -> Vec<(str, std.json.Value)> {
+    let (creator, flavor) = (b.block.made_by.creator.text(), b.block.made_by.flavor.text())
+    let is_ours = is_terminal(b)
+    [
+        ("block_id", lua.text(block_id(b.block.alias))), ("label", lua.text(called(b))), ("creator_name", lua.text(if is_ours { lua.TERMINAL } else { creator })),
+        ("flavor", lua.text(if is_ours { "${lua.TERMINAL}.shell" } else { flavor })), ("kind", lua.text("${creator}/${flavor}")),
+    ]
+}
+
+pub fn is_terminal(b: wire.BlockView) -> bool { b.block.made_by.creator.text() == phux.link.TERMINAL }
+
+pub fn called(b: wire.BlockView) -> str { b.block.name.clone() ?? b.block.made_by.flavor.text() }
+
+pub fn label(t: wire.Tab) -> str { t.name.clone() ?? "Window ${t.key.text()[..8]}" }

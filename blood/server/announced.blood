@@ -1,0 +1,248 @@
+/// Blocks that a program has already, and the runs that it still has: how they get on record here, and who has one when
+/// two programs want it.
+namespace phuxd
+
+/// Why what a program said was not done. Nothing is said of what crossed a close on its way.
+pub struct Not { pub why: str, pub crossed: bool = false }
+
+pub fn not(why: str) -> Not { Not { why: why.clone() } }
+
+/// Who has a run that a program wants. With `HandsOver` it gets it, and is heard again once that is kept.
+@derive(Copy)
+priv enum Taken { Free, By(wire.CreatorGeneration), HandsOver }
+
+pub fn Host.announces(mut h: Host, i: u64, said: creator.AnnounceBlock) fails { Not } {
+    let what = said.what.clone()
+    let name = h.makers[i].name.clone()
+    let flavor = (h.makers[i].declaration.flavors.find { f => f.name == what.flavor }) ?? { fail not("the flavor is not declared") }
+    if what.status is .Some(status) { checks_status(status)? }
+    let facts = wire.Facts { can_run_again: false, ..flavor.facts.clone() }
+    let again = if what.again is .Some(by) { is_person(vouched(by, name)?) } else { false }
+    let row = h.m.externals.get_cloned(state.ExternalName { creator: name.clone(), id: what.external.clone() })
+    if row is .Some(r) { if h.m.blocks.contains(r.block) { return h.announces_again(i, r.block, said)? } }
+    let started_by = if what.started_by is .Some(by) { vouched(by, name)? } else { wire.Attribution { party: .Known(.Unknown), evidence: .Known(.Vouched(wire.EvidenceVouched { by: name.clone() })) } }
+    h.may_tie(i, h.ties(what.bound_to, what.runs_in))?
+    if h.m.blocks_where({ b => b.made_by.creator == name }).len() >= MOST_BLOCKS { fail not("it may have $MOST_BLOCKS blocks") }
+    if row is .None { h.may_name_more(name)? }
+    let filled = state.Filled { facts, started_by }
+    let maker = h.makers[i].id
+    if row is .Some(r) { if r.closed is .Some(closed) {
+        if !again { return h.says_announced(maker, said.request_id, .ClosedHere(wire.AnnouncedClosedHere { block: h.here(r.block), closed })) }
+        let ask = h.opens(name, what, wire.NewBlock { start: .Later, ..new_of(name, what) })
+        return h.asks_for(state.Caller.server(), ask, filled, .Again { maker, what: .AnnounceBlock(said.clone()) })?
+    } }
+    let new = wire.NewBlock {
+        name: what.name.clone(), reach: what.reach ?? .OwnerOnly, acts_for: .Some(if what.acts_for is .Some(role) { role_from(role)? } else { .Unknown }),
+        bound_to: what.bound_to, runs_in: what.runs_in, ..new_of(name, what),
+    }
+    h.asks_for(h.makers[i].caller(), h.opens(name, what, new), filled, .Announced { maker, what: said.clone(), is_new: true })?
+}
+
+/// A change that a program hears the end of.
+priv fn Host.asks_for(mut h: Host, caller: state.Caller, ask: state.Ask, filled: state.Filled, then: Then) fails { Not } {
+    let beside = Beside { options: [wire.Opaque { format: "", bytes: [] }], filled: .Some(filled.clone()) }
+    h.change_as(h.fresh_operation(), caller, state.Rights.owner(), ask, move beside, then) catch { why => fail not(why.text()) }
+}
+
+priv fn Host.opens(h: Host, name: wire.CreatorName, what: wire.Announce, new: wire.NewBlock) -> state.Ask {
+    let wish: Option<wire.SessionKey> = if what.session is .Some(words) { h.m.session_named(words) } else { .None }
+    .Op(.Open(wire.OpOpen { block: new.clone(), at: .Detached(wire.PlaceAtDetached { session: wish ?? h.m.intake, why: .NotPlaced }) }))
+}
+
+priv fn new_of(name: wire.CreatorName, what: wire.Announce) -> wire.NewBlock {
+    wire.NewBlock {
+        made_by: wire.FlavorRef { creator: name.clone(), flavor: what.flavor.clone() }, options_digest: wire.Digest { bytes: std.crypto.sha256([]) }, on_end: .Remove,
+        acts_for: .Some(.Unknown), reach: .OwnerOnly, external: .Some(what.external.clone()), borrow: false, start: .AlreadyRunning,
+    }
+}
+
+priv fn clears(what: wire.Announce, one: wire.Clear) -> bool { what.clear.contains(.Known(one)) }
+
+/// Its block is here: the run goes on, and what it says now counts unless a person chose it.
+priv fn Host.announces_again(mut h: Host, i: u64, key: wire.BlockKey, said: creator.AnnounceBlock) fails { Not } {
+    let maker = h.makers[i].id
+    match h.kept_from(i, key, .AnnounceBlock(said.clone()))? {
+        .By(generation) => return h.says_announced(maker, said.request_id, .HeldElsewhere(wire.AnnouncedHeldElsewhere { block: h.here(key), generation })),
+        .HandsOver => return,
+        .Free => {},
+    }
+    let (what, name) = (said.what.clone(), h.makers[i].name.clone())
+    let block = h.m.blocks.get_cloned(key) ?? { fail not("its block is gone") }
+    let wanted = wire.NewBlock {
+        name: if what.name is .Some(_) { what.name.clone() } else if clears(what, .Name) { .None } else { block.name.clone() },
+        reach: what.reach ?? if clears(what, .Reach) { .OwnerOnly } else { block.reach },
+        acts_for: .Some(if what.acts_for is .Some(role) { role_from(role)? } else if clears(what, .ActsFor) { .Unknown } else { role_of(block.acts_for)? }),
+        ..new_of(name, what),
+    }
+    let holds = if block.run is .Some(run) { Option.Some(run.generation) == h.makers[i].generation && state.is_open(run.state) && run.state != .Starting } else { false }
+    let is_same = (block.chosen.name || block.name == wanted.name) && (block.chosen.reach || block.reach == wanted.reach) && wanted.acts_for == Option.Some(role_of(block.acts_for) ?? .Shared)
+    let then: Then = .Announced { maker, what: said.clone(), is_new: false }
+    if holds && is_same { return h.says_it_has_it(then) }
+    let filled = state.Filled { facts: block.facts.clone(), started_by: block.started_by.clone() }
+    h.asks_for(h.makers[i].caller(), h.opens(name, what, wanted), filled, then)?
+}
+
+pub fn Host.says_announced(mut h: Host, maker: u64, request_id: u32, answer: wire.Announced) {
+    let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return }
+    let generation = h.makers[i].generation ?? { return }
+    h.makers[i].told.push(.Announcement(creator.Announcement { request_id, generation, answer: .Known(answer.clone()) }))
+}
+
+/// What a program asked for is on record.
+pub fn Host.says_it_has_it(mut h: Host, then: Then) {
+    match then {
+        .Nobody | .Client { .. } => {},
+        .Again { maker, what } => h.next(.Said { maker, what: what.clone(), cost: 0, at: .Some(h.at) }),
+        .TakenOver { maker, what, block, held } => {
+            h.says_taken_over(block, held)
+            h.next(.Said { maker, what: what.clone(), cost: 0, at: .Some(h.at) })
+        },
+        .Resumed { maker, block, run } => {
+            h.says_resumed(maker, block, run, .Kept(wire.RunAnswerKept {}))
+            h.says_who_is_away([block])
+            h.tell_watched(block)
+            h.size_again(block)
+        },
+        .Announced { maker, what, is_new } => {
+            let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return }
+            let .Some(row) = h.m.externals.get_cloned(state.ExternalName { creator: h.makers[i].name.clone(), id: what.what.external.clone() }) else { return }
+            let .Some(block) = h.m.blocks.get_cloned(row.block) else { return }
+            let .Some(run) = block.run else { return }
+            let (at, run) = (h.here(row.block), run.id)
+            h.says_announced(maker, what.request_id, if is_new { .New(wire.AnnouncedNew { block: at, run }) } else { .Known(wire.AnnouncedKnown { block: at, run }) })
+            h.says_who_is_away([row.block])
+            if what.what.status is .Some(status) { let news = h.live.status(h.m, row.block, status, h.at); h.announce(news); h.stirred() } else if what.what.clear.contains(.Known(.Status)) {
+                let news = h.live.status(h.m, row.block, wire.Status {}, h.at)
+                h.announce(news)
+            }
+            if !is_new {
+                h.tell_watched(row.block)
+                h.size_again(row.block)
+            }
+        },
+    }
+}
+
+/// The store did not take it, so nothing of it stands.
+pub fn Host.says_not_kept(mut h: Host, then: Then, why: str) {
+    match then {
+        .Resumed { maker, block, run } => h.says_resumed(maker, block, run, .Over),
+        .Announced { maker, what, .. } => h.says_refused(maker, .AnnounceBlock(what.clone()), why),
+        .Again { maker, what } | .TakenOver { maker, what, .. } => h.says_refused(maker, what, why),
+        .Nobody | .Client { .. } => {},
+    }
+}
+
+priv fn Host.says_refused(mut h: Host, maker: u64, what: wire.FromCreator, why: str) {
+    let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return }
+    if what is .RunResumed(said) { h.not_resumed(i, said, why) } else { h.refuses(i, what, why) }
+}
+
+// ---- Runs that go on ----
+
+priv fn Host.says_resumed(mut h: Host, maker: u64, block: wire.BlockKey, run: wire.RunId, answer: wire.RunAnswer) {
+    let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return }
+    let generation = h.makers[i].generation ?? { return }
+    h.makers[i].told.push(.RunAnswered(creator.RunAnswered { generation, block, run, answer: .Known(answer.clone()) }))
+}
+
+pub fn Host.resumes(mut h: Host, i: u64, said: creator.RunResumed) fails { Not } {
+    let (maker, key, id) = (h.makers[i].id, said.block, said.run)
+    if h.m.stops.contains((key, id)) { h.says_resumed(maker, key, id, .ClosedHere); return h.tells_stops() }
+    let .Some(block) = h.m.blocks.get_cloned(key) else { return h.says_resumed(maker, key, id, .Over) }
+    if block.made_by.creator != h.makers[i].name { h.says_resumed(maker, key, id, .Over); fail not("it is not its own") }
+    let now = block.run ?? { return h.says_resumed(maker, key, id, .Over) }
+    if now.id != id { return h.says_resumed(maker, key, id, .Over) }
+    if !state.may_run(now.state) {
+        h.makers[i].p.shows.push((key, id))
+        h.says_resumed(maker, key, id, .Over)
+        return h.says_who_is_away([key])
+    }
+    match h.kept_from(i, key, .RunResumed(said.clone()))? {
+        .By(generation) => return h.says_resumed(maker, key, id, .HeldElsewhere(wire.RunAnswerHeldElsewhere { generation })),
+        .HandsOver => return,
+        .Free => {},
+    }
+    let then: Then = .Resumed { maker, block: key, run: id }
+    if now.generation == said.generation && state.is_open(now.state) && now.state != .Starting { return h.says_it_has_it(then) }
+    // What it says of its process nobody here has seen.
+    let ask: state.Ask = .RunResumed { block: key, run: id, generation: said.generation, proc: .None }
+    h.change_as(h.fresh_operation(), h.makers[i].caller(), state.Rights.owner(), ask, Beside {}, then) catch { why => return h.not_resumed(i, said, why.text()) }
+}
+
+priv fn Host.not_resumed(mut h: Host, i: u64, said: creator.RunResumed, why: str) {
+    h.says_resumed(h.makers[i].id, said.block, said.run, .Over)
+    h.refuses(i, .RunResumed(said.clone()), why)
+}
+
+/// Whether another program has this block's run. Who began it gets it back from any other, and then `what` is heard again.
+pub fn Host.kept_from(mut h: Host, i: u64, key: wire.BlockKey, what: wire.FromCreator) -> Taken fails { Not } {
+    let (line, generation) = (h.makers[i].line, h.makers[i].generation ?? { return .Free })
+    let block = h.m.blocks.get_cloned(key) ?? { return .Free }
+    let run = block.run ?? { return .Free }
+    let lines = h.homes.get_cloned((key, run.id))
+    let holder = h.owner(key)
+    if holder is .None || holder == Option.Some(i) {
+        let .Some(other) = h.first_to_come(key) else { return .Free }
+        let theirs = h.makers[other].line
+        let comes_first = if lines is .Some(l) { l.began != line && (l.began == theirs || l.last != line) } else { false }
+        if theirs == line || !comes_first { return .Free }
+        h.wait_for(i, key)
+        return .By(h.makers[other].generation ?? generation)
+    }
+    let .Some(other) = holder else { return .Free }
+    let held = h.makers[other].generation ?? { return .Free }
+    let began = if lines is .Some(l) { l.began == line } else { false }
+    if !began { h.wait_for(i, key); return .By(held) }
+    let is_starting = run.state == .Starting
+    let ask: state.Ask = if is_starting { .RunStarted { block: key, run: run.id, generation: held, proc: .None } } else { .HandOver { block: key, run: run.id, generation } }
+    let (maker, what) = (h.makers[i].id, what.clone())
+    let then: Then = if is_starting { .Again { maker, what } } else { .TakenOver { maker, what, block: key, held } }
+    match try h.change_as(h.fresh_operation(), state.Caller.server(), state.Rights.owner(), ask, Beside {}, then) {
+        .Ok(_) => .HandsOver,
+        .Err(.NotTheOwner) => { h.wait_for(i, key); .By(held) },
+        .Err(why) => fail not(why.text()),
+    }
+}
+
+/// Who had it under `held` may have it again when it is free.
+priv fn Host.says_taken_over(mut h: Host, key: wire.BlockKey, held: wire.CreatorGeneration) {
+    let .Some(block) = h.m.blocks.get_cloned(key) else { return }
+    let .Some(run) = block.run else { return }
+    let .Some(i) = (h.makers.find_index { m => m.name == block.made_by.creator && m.generation == Option.Some(held) }) else { return }
+    h.wait_for(i, key)
+    h.says_resumed(h.makers[i].id, key, run.id, .HeldElsewhere(wire.RunAnswerHeldElsewhere { generation: run.generation }))
+}
+
+// ---- Who somebody is, as a program says it ----
+
+priv const LONGEST_LABEL: u64 = 256
+
+pub fn vouched(claim: wire.CreatorClaim, by: wire.CreatorName) -> wire.Attribution fails { Not } {
+    if claim.party is .Known(.Outside(who)) { if who.creator != by { fail not("${by.text()} can't name someone at ${who.creator.text()}") } }
+    if claim.label is .Some(label) { if label.len() > LONGEST_LABEL { fail not("the label is too long") } }
+    wire.Attribution { party: claim.party.clone(), evidence: .Known(.Vouched(wire.EvidenceVouched { by: by.clone() })), label: claim.label.clone() }
+}
+
+priv fn is_person(who: wire.Attribution) -> bool {
+    match who.party { .Known(.Outside(o)) => o.kind == .Known(.Person), .Known(.Principal(_)) => true, _ => false }
+}
+
+priv fn role_from(role: wire.Open<wire.CreatorRole>) -> wire.Role fails { Not } {
+    match role {
+        .Known(.Unknown) => .Unknown,
+        .Known(.Shared) => .Shared,
+        .Known(.One(who)) => .One(wire.Claim { party: who.party.known().cloned() ?? { fail not("nobody here knows whose work it does") }, label: who.label.clone() }),
+        .Unknown(_) => fail not("nobody here knows whose work it does"),
+    }
+}
+
+priv fn role_of(acts_for: wire.Open<wire.ActsFor>) -> wire.Role fails { Not } {
+    match acts_for {
+        .Known(.Unknown) => .Unknown,
+        .Known(.Shared) => .Shared,
+        .Known(.One(who)) => .One(wire.Claim { party: who.party.known().cloned() ?? { fail not("a newer phux wrote whose work it does; say it, or clear it") }, label: who.label.clone() }),
+        .Unknown(_) => fail not("a newer phux wrote whose work it does; say it, or clear it"),
+    }
+}
+

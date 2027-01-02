@@ -1,0 +1,219 @@
+Move my terminal setup into phux, the terminal multiplexer I run.
+phux has already read my config files and translated every key binding and setting it
+could; the lines are below, decided one by one. Your job is to write them into my phux
+config, check the file, reload, and report. Do not read phux's documentation or source code and
+do not go looking for action names: everything you need is in this prompt. Run only the
+commands this prompt names.
+
+## Read these files, and nothing else in my home directory
+- tmux:
+  - ~/.tmux.conf
+  - ~/.tmux/keys.conf
+  Found: 30 bindings, 10 unbindings, 26 settings.
+- zellij:
+  - ~/.config/zellij/config.kdl
+  Found: 2 bindings, 1 unbinding, 3 settings.
+- Ghostty:
+  - ~/.config/ghostty/config
+  - ~/.config/ghostty/keys
+  Found: 22 bindings, 2 unbindings, 3 settings.
+- herdr:
+  - ~/.config/herdr/config.toml
+  Found: 3 bindings, 0 unbindings, 3 settings.
+- Rex:
+  - ~/.config/rex/init.lua
+  Found: 2 bindings, 1 unbinding, 0 settings.
+
+You may also read the phux config file named below, and nothing else.
+
+## Write here
+@HOME@/.config/phux/config.toml
+The file exists. Before changing it, copy it to `config.toml.bak-@DATE@` in the same directory, then merge into it.
+
+## phux keys in brief
+- A key is zero or more modifiers and one key, joined with `-`: `C-a`, `M-Enter`,
+  `C-S-x`. `C-` is Ctrl, `M-` is Alt (`A-` means the same), `S-` is Shift. The letters
+  are uppercase: `Ctrl-a` and `ctrl+a` are not phux keys.
+- phux has no Cmd (Super) modifier. A source binding that uses cmd, super or command
+  gets no line and goes under "Could not migrate".
+- Named keys, case-sensitive: Tab, BackTab, Enter, Esc, Space, Backspace, Delete,
+  Insert, Up, Down, Left, Right, Home, End, PageUp, PageDown, F1 to F24. Any other key
+  is one letter, digit or ASCII punctuation character.
+- A key names the physical key on a US layout: a capital letter means Shift (`"X"` is
+  `"S-x"`), `"|"` is `"S-\\"` and `"?"` is `"S-/"`. Two spellings of the same key in
+  one file are an error.
+- Bindings live in tables. `[keybindings.prefix-table]` fires after the prefix
+  (`[keybindings] prefix`, `C-a` by default). `[keybindings.global]` fires on its
+  own and takes the key away from every program in every pane, so use it only where a
+  line below says so. `[keybindings.modes.<name>]` fires while that mode is on.
+- A value is an action name or an inline table with the action and its arguments:
+  `"v" = { action = "split-pane", direction = "vertical" }`. `"x" = "none"` removes a
+  binding, a phux default included.
+- Keys pressed one after another are one string with spaces: `"t s"` in the prefix
+  table is the prefix, then t, then s. A key either runs an action or starts a
+  sequence, never both.
+- Quote every key: `"|" = ...`, `'"' = ...`, `"\\" = ...`.
+- Bind only the actions under "Actions you may bind" at the end of this prompt.
+
+## Rules
+- Never bind a macOS system shortcut: cmd+q, cmd+h, cmd+m, cmd+tab, cmd+space,
+  cmd+shift+3, cmd+shift+4, cmd+shift+5 and ctrl+cmd+q. A source line on one of them,
+  whatever it does, gets no line and goes under "Could not migrate" with the reason
+  "macOS uses this key itself". Check every key in any modifier order (`shift+cmd+5` is
+  cmd+shift+5), after expanding a source's own names for modifiers or a leader key.
+- Where a source binding has no phux action, do not approximate it with a different
+  one. Leave it out and report it.
+- Merge, never replace: keep every line already in the target file. A line there
+  changes only when a source line wins a conflict you asked me about.
+- Write each key once per table. Never write two lines that leave the later to win.
+- Never decide a conflict yourself. When the lines below say to ask, ask me and wait.
+
+## tmux
+The table below decides every tmux line. Copy its lines; do not translate them again. tmux's prefix table becomes `[keybindings.prefix-table]` (after phux's prefix, `C-a` unless a line below sets it) and `bind -n` becomes `[keybindings.global]`.
+tmux's prefix was C-Space. I chose to keep phux's own prefix, C-a: every prefix-table line below fires after it. Do not change `prefix`.
+
+### Every tmux line, one by one
+Write every line marked "write" exactly as given, in the table it names, once. A line marked "not written", "nothing to do" or "already phux's default" gets nothing. Each line goes in the report under the list its marking names.
+- ~/.tmux.conf:2 `set -g prefix C-Space`
+  nothing to do: I chose C-a as my phux prefix, not tmux's C-Space
+- ~/.tmux.conf:3 `unbind C-b`
+  nothing to do: removes a binding; phux binds nothing on this key, so nothing is written
+- ~/.tmux.conf:4 `bind C-Space send-prefix`
+  already phux's default, not written
+- ~/.tmux.conf:5 `set -g mouse on`
+  already phux's default, not written
+- ~/.tmux.conf:6 `set -g mouse`
+  not written: phux has no equivalent for mouse 
+- ~/.tmux.conf:7 `set -g history-limit 50000`
+  already phux's default, not written
+- ~/.tmux.conf:8 `set -g history-limit lots`
+  not written: phux has no equivalent for history-limit lots
+- ~/.tmux.conf:9 `set -g base-index 1`
+  not written: phux numbers from 0 and cannot start at 1
+- ~/.tmux.conf:10 `setw -g pane-base-index 0`
+  nothing to do: already phux's behavior: phux numbers from 0
+- ~/.tmux.conf:11 `set -g renumber-windows on`
+  nothing to do: already phux's behavior: phux tabs are positions, never numbered with gaps
+- ~/.tmux.conf:12 `set -sg escape-time 10`
+  nothing to do: already phux's behavior: phux uses the same fixed 10 ms wait after a bare Escape
+- ~/.tmux.conf:13 `set -sg escape-time 0`
+  not written: phux uses a fixed 10 ms wait after a bare Escape; escape-time 0 is not migrated
+- ~/.tmux.conf:14 `set -g status-position top`
+  nothing to do: ~/.tmux.conf:20 binds this key again later, and that line wins
+- ~/.tmux.conf:15 `set -g set-clipboard external`
+  write `clipboard-write = "deny"` in `[defaults]` (replaces the phux default `"allow"`)
+- ~/.tmux.conf:16 `set -g default-shell /bin/zsh`
+  write `shell = "/bin/zsh"` in `[defaults]`
+- ~/.tmux.conf:17 `set -g status-left "#[fg=green]#H"`
+  not written: phux's status bar is built from its own slots; tmux formats are not translated
+- ~/.tmux.conf:18 `set -g @plugin 'tmux-plugins/tpm'`
+  not written: a tmux plugin option; tmux plugins are not migrated
+- ~/.tmux.conf:19 `set -g allow-rename off`
+  not written: the tmux option allow-rename is not migrated
+- ~/.tmux.conf:20 `set -t work status-position bottom`
+  write `position = "bottom"` in `[status]` (replaces the phux default `"top"`)
+- ~/.tmux.conf:21 `set -g prefix2 F99`
+  not written: the tmux option prefix2 is not migrated
+- ~/.tmux.conf:22 `set -g`
+  not written: names no option
+- ~/.tmux.conf:23 `setw -g mode-keys vi`
+  nothing to do: already phux's behavior: phux copy mode uses vi keys
+- ~/.tmux.conf:24 `setw -g mode-keys emacs`
+  not written: the tmux option mode-keys is not migrated
+- ~/.tmux.conf:26 `bind | split-window -h -c "#{pane_current_path}"`
+  already phux's default, not written
+- ~/.tmux.conf:27 `bind - split-window -v`
+  nothing to do: ~/.tmux/keys.conf:1 binds this key again later, and that line wins
+- ~/.tmux.conf:28 `bind '"' new-window`
+  nothing to do: ~/.tmux.conf:29 binds this key again later, and that line wins
+- ~/.tmux.conf:29 `unbind '"'`
+  write `'"' = "none"` in `[keybindings.prefix-table]` (replaces the phux default `{ action = "split-pane", direction = "horizontal" }`)
+- ~/.tmux.conf:30 `unbind %`
+  nothing to do: your own `|` does what phux's `%` does, and phux ships `|` already; removing `%` loses a key and gains nothing (advanced mode writes it)
+- ~/.tmux.conf:31 `unbind q`
+  write `"q" = "none"` in `[keybindings.prefix-table]` (replaces the phux default `"next-attention"`)
+- ~/.tmux.conf:32 `unbind -n M-q`
+  nothing to do: removes a binding; phux binds nothing on this key, so nothing is written
+- ~/.tmux.conf:33 `unbind -T copy-mode-vi v`
+  not written: removes a binding from a tmux key table phux does not have
+- ~/.tmux.conf:34 `unbind -T prefix c`
+  write `"c" = "none"` in `[keybindings.prefix-table]` (replaces the phux default `"new-tab"`)
+- ~/.tmux.conf:35 `unbind -a`
+  not written: removes every tmux binding; phux keeps its own defaults
+- ~/.tmux.conf:36 `unbind NoSuchKey`
+  not written: phux cannot spell this key
+- ~/.tmux.conf:37 `unbind`
+  not written: phux cannot spell this key
+- ~/.tmux.conf:38 `bind -r H resize-pane -L 5`
+  already phux's default, not written
+- ~/.tmux.conf:39 `bind -r J resize-pane -D`
+  write `"J" = { action = "resize-pane", amount = 1, direction = "down" }` in `[keybindings.prefix-table]`; differs from the source: tmux repeats it without the prefix; phux needs the prefix each time (replaces the phux default `{ action = "resize-pane", amount = 5, direction = "down" }`)
+- ~/.tmux.conf:40 `bind h select-pane -L`
+  already phux's default, not written
+- ~/.tmux.conf:41 `bind M-n next-window`
+  write `"M-n" = "next-tab"` in `[keybindings.prefix-table]`
+- ~/.tmux.conf:42 `bind -n M-1 select-window -t :1`
+  write `"M-1" = { action = "select-tab", index = 0 }` in `[keybindings.global]`; differs from the source: uses tab position after subtracting tmux base-index; gaps in tmux window numbering cannot be preserved
+- ~/.tmux.conf:43 `bind -n M-0 select-window -t :0`
+  not written: no phux action does what this tmux command does
+- ~/.tmux.conf:44 `bind -n C-Space new-window`
+  not written: binds the prefix itself, which tmux never lets through
+- ~/.tmux.conf:45 `bind -n C-h select-pane -L`
+  write `"C-h" = { action = "focus-direction", direction = "left" }` in `[keybindings.global]`
+- ~/.tmux.conf:46 `bind -T copy-mode-vi v send -X begin-selection`
+  not written: a copy-mode binding; phux copy mode has its own keys
+- ~/.tmux.conf:47 `bind -T mine x kill-pane`
+  not written: a binding in the tmux key table mine, which phux does not have
+- ~/.tmux.conf:48 `bind x confirm-before -p "kill #W? (y/n)" kill-window`
+  write `"x" = "close-tab"` in `[keybindings.prefix-table]`; differs from the source: phux confirms closing the active tab using its own prompt (replaces the phux default `"kill-pane"`)
+- ~/.tmux.conf:49 `bind X kill-pane`
+  write `"X" = "kill-pane"` in `[keybindings.prefix-table]`; differs from the source: phux asks before killing the pane (replaces the phux default `"close-tab"`)
+- ~/.tmux.conf:50 `bind , command-prompt -I "#W" "rename-window %%"`
+  already phux's default, not written
+- ~/.tmux.conf:51 `bind g run-shell "git pull"`
+  not written: no phux action does what this tmux command does
+- ~/.tmux.conf:52 `bind MouseDown1Pane select-pane`
+  not written: phux cannot spell the tmux key MouseDown1Pane
+- ~/.tmux.conf:53 `bind r source-file ~/.tmux.conf \; display "it's read"`
+  write `"r" = "reload-config"` in `[keybindings.prefix-table]`; differs from the source: reloads phux config, not the tmux file
+- ~/.tmux.conf:54 `bind R source-file ~/.tmux.conf \; display "#{pid}"`
+  not written: no phux action does what this tmux command does
+- ~/.tmux.conf:55 `bind é new-window`
+  not written: phux cannot spell the tmux key é
+- ~/.tmux.conf:56 `bind`
+  not written: tmux binding has no key
+- ~/.tmux.conf:57 `bind y`
+  not written: tmux binding has no command
+- ~/.tmux.conf:58 `bind -N "a note" z resize-pane -Z`
+  already phux's default, not written
+- ~/.tmux.conf:59 `bind w choose-tree -Zw`
+  already phux's default, not written
+- ~/.tmux.conf:60 `source-file ~/.tmux/keys.conf`
+  nothing to do: loads ~/.tmux/keys.conf; its lines follow
+- ~/.tmux/keys.conf:1 `bind - new-window`
+  write `"-" = "new-tab"` in `[keybindings.prefix-table]` (replaces the phux default `{ action = "split-pane", direction = "horizontal" }`)
+- ~/.tmux/keys.conf:2 `bind v split-window -h`
+  write `"v" = { action = "split-pane", direction = "vertical" }` in `[keybindings.prefix-table]` (replaces the phux default `"next-unseen"`)
+- ~/.tmux/keys.conf:3 `source-file ~/.tmux.conf`
+  nothing to do: loads ~/.tmux.conf; its lines follow
+- ~/.tmux.conf:61 `source-file -q more.conf`
+  nothing to do: loads ~/more.conf, which does not exist
+- ~/.tmux.conf:62 `source-file -q`
+  not written: names no file
+- ~/.tmux.conf:63 `run '~/.tmux/plugins/tpm/tpm'`
+  not written: the tmux plugin manager; tmux plugins are not migrated
+- ~/.tmux.conf:64 `run-shell "echo hi"`
+  not written: a tmux command with no phux counterpart
+- ~/.tmux.conf:65 `new-session -d`
+  not written: a tmux command with no phux counterpart
+- ~/.tmux.conf:66 `bind Q \`
+  not written: no phux action does what this tmux command does
+- ~/.tmux.conf:67 `kill-pane # and a comment`
+  not written: a tmux command with no phux counterpart
+- ~/.tmux.conf:68 `bind m new-window # mine`
+  write `"m" = "new-tab"` in `[keybindings.prefix-table]`
+- ~/.tmux.conf:69 `set -g mouse off#no`
+  not written: phux has no equivalent for mouse off#no
+- ~/.tmux.conf:70 `set -g status-right "not closed`
+  not written: tmux could not parse this line either
+

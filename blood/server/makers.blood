@@ -1,0 +1,296 @@
+/// What can make blocks. The server knows a block only by what its creator declares: a terminal is the first kind, and
+/// nothing outside of its own file may ask whether a block is one. A creator hears and says what a creator in a program
+/// of its own does, in the same messages.
+namespace phuxd
+
+pub struct Maker {
+    pub id: u64,
+    pub name: wire.CreatorName,
+    pub declaration: wire.Declaration,
+    /// The registration that it has now. Without one it is away.
+    pub generation: Option<wire.CreatorGeneration> = .None,
+    /// What tells this line of registrations from others.
+    pub line: [u8; 32],
+    /// Why it is away.
+    pub why: str = "it has not connected yet",
+    /// What it is told. The loop takes it out after each step.
+    pub told: Vec<wire.ToCreator> = [],
+    /// Set if it is a program of its own, which comes and goes.
+    pub has_door: bool = false,
+    pub p: Program = Program {},
+}
+
+/// Who of that name is asked now: the newest registration that said what it has, or else one that went.
+pub fn Host.maker_named(h: Host, name: wire.CreatorName) -> Option<u64> {
+    let best: Option<((u64, u64), u64)> = .None
+    for i in 0..h.makers.len() {
+        if h.makers[i].name != name || h.makers[i].is_coming() { continue }
+        let rank = h.makers[i].rank()
+        if best is .Some(b) { if b.0 >= rank { continue } }
+        best = .Some((rank, i))
+    }
+    if best is .Some(b) { .Some(b.1) } else { .None }
+}
+
+pub fn Maker.rank(m: Maker) -> (u64, u64) { if m.generation is .Some(g) { (if m.has_listed() { 2 } else { 1 }, g.n) } else { (0, 0) } }
+
+/// The registration with that number, if it is connected.
+pub fn Host.maker_at(h: Host, name: wire.CreatorName, generation: wire.CreatorGeneration) -> Option<u64> {
+    h.makers.find_index { m => m.generation == Option.Some(generation) && m.name == name }
+}
+
+/// The registration that has the current run of this block.
+pub fn Host.maker_of(h: Host, block: wire.Block) -> Option<u64> {
+    let run = block.run?
+    if run.state == .Ended && h.came_along.contains((block.key, run.id)) { return h.maker_named(block.made_by.creator) }
+    h.maker_at(block.made_by.creator, run.generation)
+}
+
+pub fn Host.line_of(h: Host, name: wire.CreatorName, generation: wire.CreatorGeneration) -> Option<[u8; 32]> {
+    .Some(h.makers[h.maker_at(name, generation)?].line)
+}
+
+pub fn Host.tell_maker(mut h: Host, name: wire.CreatorName, generation: wire.CreatorGeneration, move what: wire.ToCreator) -> bool {
+    let .Some(i) = h.maker_at(name, generation) else { return false }
+    h.makers[i].told.push(move what)
+    true
+}
+
+/// The run that it is about, of what would be lost on a creator that was not told yet to start it.
+priv fn run_of(what: wire.ToCreator) -> Option<(wire.BlockKey, wire.RunId)> {
+    match what {
+        .Stop(m) => .Some((m.block, m.run)),
+        .BlockInput(m) => .Some((m.block, m.run)),
+        .BlockResize(m) => .Some((m.block, m.run)),
+        .OutputWatched(m) => .Some((m.block, m.run)),
+        .View(m) => .Some((m.block, m.run)),
+        .MethodRead(m) => .Some((m.block?, m.run?)),
+        .MethodCall(m) => .Some((m.block?, m.run?)),
+        .ClosedHere(m) => .Some((m.block, m.run)),
+        _ => .None,
+    }
+}
+
+/// What the creator at `i` is told now. How to start a run is read from the disk first, and until then what is about
+/// that run stays here.
+pub fn Host.mail_for(mut h: Host, i: u64) -> Vec<wire.ToCreator> {
+    let (now, stays): (Vec<wire.ToCreator>, Vec<wire.ToCreator>) = ([], [])
+    for what in move std.mem.take(mut h.makers[i].told) {
+        let waits = if run_of(what) is .Some((block, run)) { h.is_starting(block, run) } else { false }
+        if waits { stays.push(move what) } else { now.push(move what) }
+    }
+    h.makers[i].told = stays
+    now
+}
+
+/// A creator registered. Its blocks can be used from now on.
+pub fn Host.is_up(mut h: Host, move maker: Maker) {
+    let name = maker.name.clone()
+    h.makers.push(move maker)
+    h.says_who_is_away(h.m.blocks_where({ b => b.made_by.creator == name }))
+}
+
+/// Says of these blocks whether somebody is there for them.
+pub fn Host.says_who_is_away(mut h: Host, blocks: Vec<wire.BlockKey>) {
+    for key in blocks {
+        let .Some(block) = h.m.blocks.get_cloned(key) else { continue }
+        let news = h.live.down(h.m, [key], h.down_of(block))
+        h.announce(news)
+    }
+}
+
+/// A run needs the one who has it, and anything else only somebody who could start it.
+pub fn Host.down_of(h: Host, block: wire.Block) -> Option<wire.Down> {
+    let runs = if block.run is .Some(run) { state.may_run(run.state) && run.state != .Lost } else { false }
+    let i = h.maker_named(block.made_by.creator)
+    let is_up = if i is .Some(at) { h.makers[at].generation is .Some(_) } else { false }
+    if if runs { h.maker_of(block) is .Some(_) } else { is_up } { return .None }
+    let why = if i is .Some(at) { h.makers[at].why.clone() } else { state.moved_out(block.made_by.creator) ?? "it has not connected yet" }
+    .Some(wire.Down { why: .Known(.CreatorAway), note: .Some(why) })
+}
+
+/// The flavor that a plugin's own stands on, or its own.
+pub fn base_of(made_by: wire.FlavorRef) -> wire.FlavorName { made_by.base.clone() ?? made_by.flavor.clone() }
+
+/// The plugin that it comes from, if it does.
+pub fn contributed(made_by: wire.FlavorRef) -> Option<wire.Contributed> {
+    if made_by.from is .Some(plugin) { .Some(wire.Contributed { flavor: made_by.flavor.clone(), from: plugin.clone() }) } else { .None }
+}
+
+/// What its creator declared for a block that it has now.
+pub fn Host.flavor_of(h: Host, key: wire.BlockKey) -> Option<wire.Flavor> {
+    let block = h.m.blocks.get_cloned(key)?
+    let i = h.maker_of(block)?
+    let base = base_of(block.made_by)
+    h.makers[i].declaration.flavors.find { f => f.name == base }
+}
+
+/// Nobody can say it who only asks for the block: its creator does, or this.
+pub fn Host.facts_of(h: Host, new: wire.NewBlock) -> wire.Facts {
+    if h.maker_named(new.made_by.creator) is .Some(i) {
+        let base = base_of(new.made_by)
+        for f in h.makers[i].declaration.flavors { if f.name == base { return f.facts.clone() } }
+    }
+    wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: false, can_run_again: false, controllable: false, ends_with: .Itself, holds_server: false }
+}
+
+/// What its creator says that opening it takes.
+pub fn Host.need_to_open(h: Host, made_by: wire.FlavorRef) -> Option<wire.Need> {
+    let i = h.maker_named(made_by.creator)?
+    let base = base_of(made_by)
+    .Some(h.makers[i].declaration.flavors.find({ f => f.name == base })?.open_need.clone())
+}
+
+/// A run begins: its creator gets the options that came with the block.
+pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move answer: store.Answer) {
+    let payload: Option<store.Payload> = if answer is .Payload(p) { p.clone() } else { .None }
+    // The first run of a block has nothing of one before it, nor the lines that it showed. So it waits for nobody, whoever
+    // has a key.
+    let has_lines = run.n > 1 && h.rules.now.restore.scrollback > 0
+    let is_made = if payload is .Some(p) { is_as_made(p) && !has_lines } else { true }
+    if !is_made && h.asks_first(.Starts { block: key, run, stored: answer.clone() }) { return }
+    let comes_back = h.who.comes_back.contains(key)
+    h.who.comes_back.retain { one => one != key }
+    let .Some(block) = h.m.blocks.get_cloned(key) else { return h.never_begins(key, run) }
+    let .Some(now) = block.run else { return }
+    if now.id != run { return }
+    // A program hears that it is to start the run and then that it is to stop it, since its last connection may have begun
+    // it. One of this server did not.
+    let is_to_stop = now.state == .Stopping
+    if is_to_stop && !h.has_door(block.made_by.creator, now.generation) { return h.not_started(key, run, "it was stopped before it began") }
+    if now.state != .Starting && !is_to_stop { return }
+    let .Some(payload) = payload else { return h.not_started(key, run, "how to start it is not on record") }
+    if comes_back && !is_made && h.everybody() is .None {
+        h.not_started(key, run, "it can't be read whether a key starts it")
+        return h.leaves_it(key, run)
+    }
+    let with = h.starts_with(key, payload)
+    let drawn = h.sizes.wanted(key)
+    let (size, scale): (Option<wire.Size>, Option<u16>) = if drawn is .Some(d) { (.Some(d.size.clone()), d.scale) } else { (.None, .None) }
+    let start = creator.Start {
+        generation: now.generation, block: key, run, flavor: base_of(block.made_by), options: with.options.clone(), saved: with.saved.clone(),
+        size, scale, contributed: contributed(block.made_by),
+    }
+    h.began(key, run, payload.options)
+    // Before what waited for it.
+    if h.maker_at(block.made_by.creator, now.generation) is .Some(i) {
+        if !h.makers[i].has_door && h.begins_as_made(key) { h.who.as_made.push(run) }
+        h.makers[i].told.insert(0, .Start(start)) ?? {}
+    }
+}
+
+/// What the next server hears of how that run was started.
+pub fn Host.began(mut h: Host, key: wire.BlockKey, run: wire.RunId, options: wire.Opaque) {
+    let block = h.m.blocks.get_cloned(key) ?? { return }
+    h.begun.insert(key, (run, started_so(wire.BlockRef { host: h.m.host, block: key }, block.alias, run, block.made_by, options)))
+}
+
+/// Its block was closed before its creator heard of the run.
+priv fn Host.never_begins(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
+    let .Some(stop) = h.m.stops.get_cloned((block, run)) else { return }
+    let .Some(i) = h.maker_at(stop.creator, stop.run.generation) else { return }
+    if !h.makers[i].has_door { return h.not_started(block, run, "its block was closed") }
+    // It hears only that.
+    h.makers[i].told.retain { what => run_of(what) != Option.Some((block, run)) || !(what is .BlockResize(_) || what is .OutputWatched(_)) }
+}
+
+priv fn Host.not_started(mut h: Host, block: wire.BlockKey, run: wire.RunId, why: str) {
+    let outcome: wire.Outcome = .NotStarted(wire.OutcomeNotStarted { stage: "options" })
+    h.later(.Own(.RunEnded { block, run, outcome, why: .Some(why.clone()) }))
+}
+
+/// A creator says something. What changes the records waits for its turn, and what comes after that for the same block
+/// does as well.
+pub fn Host.heard(mut h: Host, maker: u64, move what: wire.FromCreator, cost: u64 = 0) { h.later(.Said { maker, what, cost, at: .None }) }
+
+pub fn Maker.caller(m: Maker) -> state.Caller {
+    let own: Option<state.Registered> = if m.generation is .Some(generation) { .Some(state.Registered { name: m.name.clone(), generation }) } else { .None }
+    state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued, creator: own }
+}
+
+pub fn Host.report(mut h: Host, i: u64, ask: state.Ask, move beside: Beside) {
+    if !h.makers[i].has_door { return h.change_or_note(h.makers[i].caller(), ask, move beside) }
+    h.change(h.makers[i].caller(), ask, move beside) catch { why => h.makers[i].p.refused = .Some(why.text()) }
+}
+
+/// Whether it has this run now.
+pub fn Host.holds(h: Host, i: u64, key: wire.BlockKey, run: wire.RunId) -> bool {
+    let .Some(block) = h.m.blocks.get_view(key) else { return false }
+    if block.made_by.creator != h.makers[i].name { return false }
+    if block.run is .Some(now) { now.id == run && state.may_run(now.state) } else { false }
+}
+
+pub fn Host.hear_maker(mut h: Host, maker: u64, what: wire.FromCreator, cost: u64) {
+    let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return }
+    if h.makers[i].has_door { h.hear_program(i, what, cost) } else { h.hear_one(i, what) }
+}
+
+pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
+    match what {
+        .Started(s) => h.report(i, .RunStarted { block: s.block, run: s.run, generation: s.generation, proc: s.proc.clone() }, Beside {}),
+        .StartFailed(s) => {
+            let outcome: wire.Outcome = .NotStarted(wire.OutcomeNotStarted { stage: s.stage.clone(), errno: s.errno })
+            h.report(i, .RunEnded { block: s.block, run: s.run, outcome, why: status_line(s.message) }, Beside {})
+        },
+        .Ended(s) => {
+            let outcome: wire.Outcome = if s.outcome is .Known(how) { how.clone() } else { .Unobserved }
+            h.report(i, .RunEnded { block: s.block, run: s.run, outcome, why: .None }, Beside {})
+        },
+        .Lost(s) => h.report(i, .RunLost { block: s.block, run: s.run }, Beside {}),
+        .Keep(s) => {
+            let digest = wire.Digest { bytes: std.crypto.sha256(s.state.bytes) }
+            h.report(i, .RunSaved { block: s.block, run: s.run, digest: .Some(digest) }, Beside { saved: .Some((s.block, s.state.clone())) })
+        },
+        .StatusChanged(s) => if h.holds(i, s.block, s.run) { let news = h.live.status(h.m, s.block, s.status, h.at); h.announce(news); h.tell_host(s.block); h.stirred() },
+        .Asked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask(h.m, s.block, s.ask, h.at); h.announce(news) },
+        .Unasked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask_over(h.m, s.block, s.ask, h.at); h.announce(news) },
+        .Reported(s) => if h.holds(i, s.block, s.run) { h.reported(s) },
+        .StreamOutput(s) => if h.holds(i, s.block, s.run) { h.put_out(s); h.is_new(s.block) },
+        .SnapshotOutput(s) => if h.holds(i, s.block, s.run) { h.newest_is(s); h.is_new(s.block) },
+        .Cut(s) => h.came_cut(s),
+        .InputTaken(s) => h.input_became(s.operation, .Some((h.makers[i].id, s.block)), s.verdict, s.why),
+        .MethodResult(s) => h.call_done(s.request_id, .Ok(s.result.clone())),
+        .RequestFailed(s) => h.call_done(s.request_id, .Err((s.failure, s.why.clone()))),
+        .Reviewed(s) => h.reviewed(s),
+        .AnswerTaken(s) => h.answer_taken(h.makers[i].id, s),
+        .Saved(_) | .NotKnown(_) => {},
+        // The rest comes only from programs of their own.
+        _ => {},
+    }
+}
+
+/// Its output is something new to look at.
+pub fn Host.is_new(mut h: Host, block: wire.BlockKey) { if h.live.put_out(h.m, block, h.at) is .Some(news) { h.announce(news) } }
+
+pub const BELL: str = "bell"
+
+/// Something happened that its creator declared.
+pub fn Host.reported(mut h: Host, s: creator.Reported) {
+    let .Some(flavor) = h.flavor_of(s.block) else { return }
+    let .Some(spec) = (flavor.events.find { e => e.name == s.name }) else { return }
+    if s.name == BELL { let news = h.live.happened(h.m, s.block, .Bell, h.at); h.announce(news) }
+    let news = h.live.custom(h.m, s.block, s.name, s.body.clone() ?? wire.Opaque { format: "", bytes: [] })
+    for i in 0..h.clients.len() {
+        if !h.clients[i].listens() || h.lacks(i, spec.need, s.block) is .Some(_) { continue }
+        h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None))
+    }
+}
+
+/// Whether what this starts shows nothing of the runs before it. Ask once.
+pub fn Host.takes_as_made(mut h: Host, what: wire.ToCreator) -> bool {
+    let .Start(m) = what else { return false }
+    let was = h.who.as_made.contains(m.run)
+    h.who.as_made.retain { run => run != m.run }
+    was
+}
+
+/// The number that people know the block by that is to start.
+pub fn Host.alias_for(h: Host, what: wire.ToCreator) -> Option<u64> {
+    if what is .Start(m) { if h.m.blocks.get_view(m.block) is .Some(row) { return .Some(row.alias.n.to_u64()) } }
+    .None
+}
+
+pub fn Host.runs_now(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
+    if h.m.blocks.get_view(block) is .Some(row) { if row.run is .Some(now) { return now.id == run } }
+    false
+}

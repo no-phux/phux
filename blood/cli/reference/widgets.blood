@@ -1,0 +1,47 @@
+/// docs/reference/widgets.md.
+namespace phux.reference
+
+pub fn widgets() -> Page {
+    let body = WIDGETS_BEFORE.clone()
+    for (kind, text) in config.WIDGET_HELP {
+        body.push("## `${kind}`\n\n${text}\n\n")
+        let options = [o.clone() for o in config.OPTION_HELP if o.0 == kind]
+        if options.is_empty() { body.push("No kind-specific options.\n\n"); continue }
+        body.push("Options:\n\n")
+        for (_, name, text) in options {
+            let older = config.older_name(name)
+            body.push("- `${name}`${if older.is_empty() { "" } else { " (also spelled `${older}`)" }} — ${text}\n")
+        }
+        body.push("\n")
+    }
+    body.push(WIDGETS_AFTER)
+    Page {
+        file: "widgets.md", title: "Status bar widgets", summary: "Every registered status-bar widget kind with its options and defaults.",
+        lede: "Status-bar widget kinds, their options and defaults, and the shared `style` and visibility settings.", body,
+    }
+}
+
+priv const WIDGETS_BEFORE: str = r#"A `[[status.widgets]]` entry (or a plugin's `[[widgets]]` contribution) names one of the kinds below plus kind-specific options. The set is closed twice over: an unknown `kind` fails the bar build, and every factory rejects an option outside its documented set with a did-you-mean suggestion — `phux config check` surfaces both as located findings. Each section here renders from the same spec const the factory validates against, so these options are exactly the ones the binary accepts.
+
+"#
+
+priv const WIDGETS_AFTER: str = r#"## The universal `style` option
+
+Every kind additionally accepts a `style` table with optional `fg`, `bg` (color strings: names, `#rrggbb`, or palette indices) and the boolean attributes `bold`, `dim`, `italic`, `underline`, `reverse`. The registry applies it uniformly before the factory runs, so no widget can opt out. Precedence: cells the widget styles itself keep their own style — `windows`' `active`/`inactive` segments, `exec`'s SGR-parsed output, `help-hints`' dim base all win — and only cells the widget left plain inherit the widget-level `style`. A `style` value that is not a table, or a table with an unknown field, fails the bar build and is flagged by `phux config check`.
+
+## The universal `min-cols` / `max-cols` options
+
+Every kind also accepts `min-cols` and `max-cols`: integer bounds on the width of the **terminal** (not the status row, which a sidebar narrows, nor the widget's own share) outside which the widget renders nothing at all. A hidden widget costs no width, so the widgets that remain get the columns it would have taken.
+
+Use them to make one lineup change shape with the terminal rather than shrink inside it. The honest answer to a narrow window is often not "show this smaller" but "do not show this": a clock is worth four columns at 120 and worth none at 45. The shipped `[status]` block uses exactly this to trade the session name and clock for a `switch` chip below 65 columns.
+
+```toml
+right = [
+  { kind = "session-name", min-cols = 65 },
+  { kind = "time", format = " %a %H:%M", min-cols = 65 },
+  { kind = "switch", max-cols = 64 },
+]
+```
+
+Both bounds are inclusive and either may be given alone. A `min-cols` above `max-cols` describes a widget that could never render and fails the bar build, as does a non-integer value; `phux config check` flags both.
+"#

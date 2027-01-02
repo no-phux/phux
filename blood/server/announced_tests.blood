@@ -1,0 +1,233 @@
+/// What a program tells of that it has: it can tie it only to its own, it comes back only for a person once it was closed,
+/// and what a person chose stays.
+namespace phuxd
+
+/// A server with two programs.
+pub struct Programs { pub b: Bench, pub acme: u64 = 21, pub other: u64 = 22 }
+
+/// A method that ends a block with another one.
+priv fn that_ties() -> wire.MethodSpec {
+    wire.MethodSpec {
+        name: "ends_with", effect: .Known(.Write), need: wire.Need { verbs: [.Known(.Input), .Known(.Organize)] },
+        names: .Some(wire.BlockArg { arg: "block", need: wire.Need { verbs: [.Known(.Organize)] }, ties: true }), timeout_ms: 30000,
+    }
+}
+
+priv fn acme_and_other() -> Programs fails { wire.Fault, state.Refusal } {
+    let t = Programs { b: new_bench()? }
+    for (id, name) in [(t.acme, "acme.app"), (t.other, "other.app")] {
+        let all = declaration()?
+        all.flavors[0].methods = [that_ties()]
+        t.b.h.is_up(Maker { id, name: wire.CreatorName.new(name)?, declaration: all, generation: .Some(wire.CreatorGeneration { n: id }), line: [id.to_u8(); 32], has_door: true, p: Program { is_listed: true } })
+    }
+    t
+}
+
+pub fn Programs.at(t: Programs, maker: u64) -> u64 { (t.b.h.makers.find_index { m => m.id == maker }) ?? 99 }
+
+/// This program says a line. Why it was refused, if it was.
+pub fn Programs.says(mut t: Programs, maker: u64, line: str) -> str fails { Misread } {
+    let s = Speaker.new()
+    let i = t.at(maker)
+    t.b.h.makers[i].told = []
+    match s.hear(std.bytes.of_str(line)) {
+        .Said(what) => t.b.h.hear_program(i, what, 0),
+        .Bad(why) => fail Misread { why },
+        _ => fail Misread { why: "the test" },
+    }
+    t.b.settle()
+    let why = ""
+    for one in t.b.h.makers[t.at(maker)].told { if one is .NotTaken(no) { why = no.why.clone() } }
+    why
+}
+
+pub fn Programs.announces(mut t: Programs, maker: u64, id: str, more: str = "") -> str fails { Misread } {
+    t.says(maker, "{\"type\":\"block_announce\",\"request\":1,\"generation\":$maker,\"announce\":{\"external\":\"$id\",\"flavor\":\"shell\"$more}}")?
+}
+
+pub fn Programs.has(t: Programs, maker: u64, id: str) -> wire.BlockKey {
+    let name = t.b.h.makers[t.at(maker)].name.clone()
+    let .Some(row) = t.b.h.m.externals.get_cloned(state.ExternalName { creator: name, id: wire.ExternalId.new(id) ?? { return wire.BlockKey { hi: 0, lo: 0 } } }) else { return wire.BlockKey { hi: 0, lo: 0 } }
+    row.block
+}
+
+pub fn Programs.row(t: Programs, block: wire.BlockKey) -> wire.Block fails { Misread } { t.b.h.m.blocks.get_cloned(block) ?? { fail Misread { why: "no such block" } } }
+
+/// A line about the run that this block has now.
+pub fn Programs.of(mut t: Programs, maker: u64, block: wire.BlockKey, more: str) -> str fails { Misread } {
+    t.says(maker, "{$more,\"generation\":$maker,\"block\":\"${block.text()}\",\"run\":${t.b.run_of(block).n}}")?
+}
+
+priv fn ties_to(at: wire.BlockKey) -> str { "\"bound_to\":\"${at.text()}\"" }
+priv fn is_within(h: Host, at: wire.BlockKey) -> str { "\"runs_in\":{\"host\":\"${h.m.host.text()}\",\"block\":\"${at.text()}\"}" }
+priv const NEAR: str = "one of its creator's own"
+
+test "a program ties its blocks only to its own, and to the one that it runs in" {
+    let t = acme_and_other()?
+    let _ = [t.announces(t.other, "t")?, t.announces(t.acme, "one")?, t.announces(t.acme, "two")?]
+    let (theirs, one, two) = (t.has(t.other, "t"), t.has(t.acme, "one"), t.has(t.acme, "two"))
+    assert t.b.h.m.blocks.len() == 3
+    // One that is not there is refused in the same words.
+    let whys: Vec<str> = []
+    for to in [theirs, wire.BlockKey { hi: 7, lo: 7 }] {
+        whys.push(t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(to)}")?)
+        whys.push(t.of(t.acme, one, "\"type\":\"block_rebind\",${is_within(t.b.h, to)}")?)
+        whys.push(t.announces(t.acme, "three", ",${ties_to(to)}")?)
+    }
+    assert whys[0].contains(NEAR) && whys.all({ why => why == whys[0] })
+    assert t.b.h.m.blocks.len() == 3 && t.row(one)?.bound_to is .None
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(two)}")? == "" && t.row(one)?.bound_to == Option.Some(two)
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\"")? == "" && t.row(one)?.bound_to is .None
+    t.b.h.makers[t.at(t.acme)].p.runs_in = .Some(theirs)
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(theirs)},${is_within(t.b.h, theirs)}")? == ""
+    assert t.announces(t.acme, "three", ",${ties_to(theirs)}")? == ""
+    assert t.row(one)?.bound_to == Option.Some(theirs) && t.row(t.has(t.acme, "three"))?.bound_to == Option.Some(theirs)
+}
+
+test "a block that others may reach gets no new tie, and none goes to another session by one" {
+    let t = acme_and_other()?
+    let _ = [t.announces(t.acme, "two")?, t.announces(t.acme, "three")?, t.announces(t.acme, "away", ",\"session\":\"theirs\"")?]
+    let (two, three, away) = (t.has(t.acme, "two"), t.has(t.acme, "three"), t.has(t.acme, "away"))
+    assert t.announces(t.acme, "one", ",\"reach\":\"granted\",${ties_to(two)}")? == ""
+    let one = t.has(t.acme, "one")
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(three)}")?.contains("others may reach")
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(two)}")? == "" && t.row(one)?.bound_to == Option.Some(two)
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\"")? == "" && t.row(one)?.bound_to is .None
+    // All that is bound to it would go along, whosever that is.
+    let was = t.row(three)?
+    assert was.session != t.row(away)?.session
+    assert t.of(t.acme, three, "\"type\":\"block_rebind\",${ties_to(away)}")?.contains("in its own session") && t.row(three)? == was
+}
+
+test "what a person asked to tie is tied once, and a call that did not is not done" {
+    let t = acme_and_other()?
+    let _ = [t.announces(t.other, "parent")?, t.announces(t.other, "wrong")?, t.announces(t.acme, "one", ",\"reach\":\"granted\"")?, t.announces(t.acme, "two")?]
+    let (parent, wrong, one, two) = (t.has(t.other, "parent"), t.has(t.other, "wrong"), t.has(t.acme, "one"), t.has(t.acme, "two"))
+    let owner = t.b.owner()
+    for ties in [false, true] {
+        t.b.calls(owner, .Block(t.b.here(one)), "ends_with", json_of("{\"block\":\"${parent.text()}\"}"))
+        assert t.b.reason(owner)? == "" && t.b.h.calls.all.len() == 1
+        let number = t.b.h.calls.all[0].number
+        assert t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(wrong)}")?.contains(NEAR) && t.of(t.acme, two, "\"type\":\"block_rebind\",${ties_to(parent)}")?.contains(NEAR)
+        if ties { assert t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(parent)}")? == "" }
+        assert t.says(t.acme, "{\"type\":\"block_result\",\"request\":$number,\"answer\":{\"ok\":{\"format\":\"x/1\",\"bytes\":\"\"}}}")? == ""
+        let heard = t.b.heard(owner)?
+        assert heard.results.len() == (if ties { 1 } else { 0 }) && heard.fails.len() == (if ties { 0 } else { 1 })
+        if !ties { assert heard.fails[0].message.contains("did not tie") }
+    }
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\"")? == "" && t.row(one)?.bound_to is .None
+    // That was for once.
+    assert t.of(t.acme, one, "\"type\":\"block_rebind\",${ties_to(parent)}")?.contains(NEAR)
+}
+
+test "what was closed here comes back only when a person wants it there" {
+    let t = acme_and_other()?
+    let _ = t.announces(t.acme, "t", ",\"name\":\"One\"")?
+    let block = t.has(t.acme, "t")
+    let run = t.b.run_of(block)
+    t.b.does(closes(.Block(block)))?
+    let _ = t.says(t.acme, "{\"type\":\"block_ended\",\"generation\":${t.acme},\"block\":\"${block.text()}\",\"run\":${run.n},\"outcome\":{\"exited\":{\"code\":0}}}")?
+    for kind in ["", "agent", "program", "person"] {
+        let asks = if kind == "" { "" } else { ",\"again\":{\"party\":{\"outside\":{\"creator\":\"acme.app\",\"id\":\"u\",\"kind\":\"$kind\"}}}" }
+        assert t.announces(t.acme, "t", ",\"name\":\"Two\"$asks")? == ""
+        let is_told = t.b.h.makers[t.at(t.acme)].told.any({ one => if one is .Announcement(a) { a.answer is .Known(.ClosedHere(_)) } else { false } })
+        std.test.assert_eq(kind, (is_told, t.b.h.m.blocks.contains(block)), (kind != "person", kind == "person"))
+    }
+    let back = t.row(block)?
+    assert back.name == Option.Some("Two") && t.b.run_of(block) != run && back.run is .Some(now) && now.state == .Running
+    assert t.announces(t.acme, "t", ",\"name\":\"Three\"")? == "" && t.row(block)?.name == Option.Some("Three")
+}
+
+test "what is announced again changes only what it says, and nothing that a person chose" {
+    let t = acme_and_other()?
+    assert t.announces(t.acme, "t", ",\"name\":\"One\",\"reach\":\"granted\",\"acts_for\":\"shared\",\"status\":{\"activity\":\"working\"}")? == ""
+    let block = t.has(t.acme, "t")
+    for more in [",\"name\":\"Two\"", ""] {
+        assert t.announces(t.acme, "t", more)? == ""
+        let now = t.row(block)?
+        assert now.name == Option.Some("Two") && now.reach == .Granted && now.acts_for == .Known(.Shared)
+        assert t.activity(block) == .Known(.Working)
+    }
+    assert t.announces(t.acme, "t", ",\"clear\":[\"name\",\"status\",\"acts_for\",\"reach\",\"halo\"]")? == ""
+    let now = t.row(block)?
+    assert now.name is .None && now.reach == .OwnerOnly && now.acts_for == .Known(.Unknown) && t.activity(block) == .Known(.Unknown)
+    t.b.does(.BlockRename(wire.OpBlockRename { block, name: .Some("Mine") }))?
+    for more in [",\"name\":\"Three\"", ",\"clear\":[\"name\"]"] { assert t.announces(t.acme, "t", more)? == "" && t.row(block)?.name == Option.Some("Mine") }
+}
+
+pub fn Programs.activity(t: Programs, block: wire.BlockKey) -> wire.Open<wire.Activity> {
+    let now = t.b.h.live.blocks.get_cloned(block) ?? { return .Known(.Unknown) }
+    if now.status is .Some(status) { status.activity.clone() } else { .Known(.Unknown) }
+}
+
+test "a question that is settled is asked again only under a higher revision" {
+    let t = acme_and_other()?
+    let _ = t.announces(t.acme, "t")?
+    let block = t.has(t.acme, "t")
+    // What it says, whether that is taken, and how many questions are open then.
+    for (revision, title, is_taken, open) in [(1u64, "?", true, 1u64), (1, "?", true, 1), (1, "!", false, 1), (2, "!", true, 1), (0, "", true, 0), (1, "?", false, 0), (2, "!", false, 0), (3, "?", true, 1)] {
+        let line = if title == "" { "\"type\":\"block_unask\",\"ask\":\"q\"" } else { "\"type\":\"block_ask\",\"id\":\"q\",\"revision\":$revision,\"title\":\"$title\",\"form\":\"confirm\",\"answerable\":true" }
+        let why = t.of(t.acme, block, line)?
+        let now = t.b.h.live.blocks.get_cloned(block) ?? { assert false; return }
+        std.test.assert_eq("$revision $title", (why == "", now.asks.len()), (is_taken, open))
+    }
+}
+
+test "an end that the store could not take counts once, also when it is said again" {
+    let t = acme_and_other()?
+    let _ = t.announces(t.acme, "t")?
+    let block = t.has(t.acme, "t")
+    let ended = "{\"type\":\"block_ended\",\"generation\":${t.acme},\"block\":\"${block.text()}\",\"run\":${t.b.run_of(block).n},\"outcome\":{\"exited\":{\"code\":3}}}"
+    let s = Speaker.new()
+    if s.hear(std.bytes.of_str(ended)) is .Said(what) { t.b.h.hear_program(t.at(t.acme), what, 0) }
+    t.b.store_says(false)
+    assert t.b.h.m.blocks.get_cloned(block) is .Some(row) && row.run is .Some(run) && run.state == .Running
+    assert t.says(t.acme, ended)? == "" && t.b.h.m.blocks.contains(block)
+    t.b.later_by(1000)
+    t.b.settle()
+    // It is no block to keep once it is over.
+    assert t.b.h.m.blocks.get_cloned(block) is .None && !t.b.h.has_work()
+}
+
+priv fn asks_till(id: str, revision: u64, until: u64) -> str {
+    "\"type\":\"block_ask\",\"id\":\"$id\",\"revision\":$revision,\"title\":\"?\",\"form\":\"confirm\",\"answerable\":true,\"until\":$until"
+}
+
+test "a question goes away by itself when its time is over, and is not asked again" {
+    let t = acme_and_other()?
+    let _ = t.announces(t.acme, "t")?
+    let block = t.has(t.acme, "t")
+    let at = t.b.h.at.n
+    let _ = [t.of(t.acme, block, asks_till("late", 1, at + 9000))?, t.of(t.acme, block, asks_till("soon", 1, at + 1000))?, t.of(t.acme, block, asks_till("never", 1, at + 500))?]
+    // One that is given more time has it.
+    assert t.of(t.acme, block, asks_till("never", 2, at + 20_000))? == ""
+    let owner = t.b.owner()
+    let _ = t.b.heard(owner)?
+    // After the time, those that are still open, and how long it waits then.
+    for (after, open, next) in [(999u64, ["late", "soon", "never"].to_vec(), 1u64), (1000, ["late", "never"].to_vec(), 8000), (9500, ["never"].to_vec(), 10_500), (30_000, [], 0)] {
+        t.b.h.at = wire.Stamp { n: at + after }
+        t.b.h.step()
+        let now = t.b.h.live.blocks.get_cloned(block) ?? { assert false; return }
+        let left: Vec<str> = [one.id.text().clone() for one in now.asks]
+        for one in open { assert left.contains(one) }
+        std.test.assert_eq("open after $after", left.len(), open.len())
+        let waits = t.b.h.until() ?? 0
+        if next > 0 { std.test.assert_eq("waits after $after", waits, t.b.h.now + next * 1_000_000) }
+        std.test.assert_eq("needs a person after $after", t.activity(block) == .Known(.NeedsYou), !open.is_empty())
+    }
+    assert t.of(t.acme, block, asks_till("soon", 1, at + 90_000))?.contains("after it was settled")
+    assert t.of(t.acme, block, asks_till("soon", 2, at + 90_000))? == ""
+    // One that comes back after its time goes at once.
+    assert t.of(t.acme, block, asks_till("old", 1, at + 1))? == "" && t.b.h.until() == Option.Some(t.b.h.now)
+    t.b.h.step()
+    assert t.b.h.live.blocks.get_cloned(block) is .Some(now) && now.asks.len() == 1
+    // The time of another program is any number.
+    let _ = t.says(t.acme, "{\"type\":\"block_unask\",\"ask\":\"soon\",\"generation\":${t.acme},\"block\":\"${block.text()}\",\"run\":${t.b.run_of(block).n}}")?
+    t.b.h.step()
+    for (n, until) in [(3u64, 18_446_744_073_709_551_615u64), (4, 9_007_199_254_740_991)] {
+        assert t.of(t.acme, block, asks_till("soon", n, until))? == ""
+        t.b.h.at = wire.Stamp { n: t.b.h.at.n + 100_000 }
+        t.b.h.step()
+        assert t.b.h.until() == Option.Some(t.b.h.now + 86_400_000_000_000)
+    }
+}

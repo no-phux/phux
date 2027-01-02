@@ -1,0 +1,138 @@
+/// Running Lua that has a server: what it asks for is answered here.
+namespace phux.rex
+
+pub bundle Io = { phux.Io, lua.Library }
+
+/// So that one look at a sleeping script is never longer.
+priv const LONGEST: u64 = 3600 * phux.SECOND
+
+/// Where a script gets its answers.
+pub linear struct Host {
+    pub calls: phux.calls.Calls,
+    /// None or one: what follows the server for `rex.on`.
+    priv follows: Vec<phux.calls.Follow>,
+    /// Runs the actions of this person's file that a script invokes, from the first one on. None or one.
+    priv actions: Vec<lua.Runtime>,
+    /// `--config`.
+    priv config: Option<str>,
+    /// How the keys of its values have to begin. `.None` when it may use everybody's.
+    priv own: Option<str>,
+    priv is_plugin: bool,
+}
+
+pub fn Host.of(calls: phux.calls.Calls, config: Option<str>) -> Host {
+    Host { calls: calls.clone(), follows: [], actions: Vec.new_linear<lua.Runtime>(), config: config.clone(), own: .None, is_plugin: false }
+}
+
+/// For a plugin's script. Nobody pressed a key for it, so it has no actions of a person.
+pub fn Host.of_plugin(calls: phux.calls.Calls, own: Option<str>) -> Host {
+    Host { calls: calls.clone(), follows: [], actions: Vec.new_linear<lua.Runtime>(), config: .None, own: own.clone(), is_plugin: true }
+}
+
+pub fn Host.close(move h: Host) needs { Io } {
+    let Host { actions, .. } = move h
+    (move actions).drain_with { move rt => (move rt).close() }
+}
+
+/// Runs the work of a script to its end.
+pub fn Host.run(mut h: Host, mut rt: lua.Runtime, mut out: phux.Out) -> std.json.Value needs { Io } fails { lua.Trouble } {
+    loop {
+        match rt.step()? {
+            .Done(said) => return said,
+            .Waits(ns) => h.rest(mut rt, std.num.min(ns, LONGEST)),
+            .Asks(.Call { method, args, .. }) => answer(mut rt, try h.call(method, args)),
+            .Asks(.Listen(only)) => answer(mut rt, try h.listen(only)),
+            .Asks(.Log { level, message }) => { h.log(level, message, mut out); rt.answer(.Null) },
+            .Asks(.Invoke { action, args, scope }) if !h.is_plugin => answer(mut rt, try h.invoke(action, args, scope, mut out)),
+            .Asks(other) => alone(mut rt, other),
+        }
+    }
+}
+
+priv fn answer(mut rt: lua.Runtime, move said: Result<std.json.Value, phux.calls.Wrong>) needs { lua.Library } {
+    match move said { .Ok(v) => rt.answer(v), .Err(no) => rt.refuse(no.code, no.message) }
+}
+
+priv fn Host.rest(mut h: Host, mut rt: lua.Runtime, ns: u64) needs { Io } {
+    if h.follows.is_empty() { std.sys.Clock.sleep(std.time.nanos(ns)); return }
+    for event in h.follows[0].next(std.sys.Clock.now() + ns) { rt.tell(event) }
+    if h.follows[0].is_lost() { rt.loses_server() }
+}
+
+priv fn Host.call(mut h: Host, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { phux.calls.Wrong } {
+    if h.own is .Some(own) && method.starts_with("phux.data.") { only_own(own, method, args)? }
+    let said = h.calls.call(method, args)?
+    if !h.follows.is_empty() { h.follows[0].is_called(h.calls.name) }
+    said
+}
+
+/// A script without every grant neither reads nor changes the values of others.
+pub fn only_own(own: str, method: str, args: std.json.Value) fails { phux.calls.Wrong } {
+    // The one that the method reads: another beside it says nothing.
+    let field = if method == "phux.data.list" { "prefix" } else { "key" }
+    if lua.text_in(args, field) is .Some(key) && key.starts_with(own) { return }
+    fail phux.calls.Wrong { code: "permission_denied", message: "without every grant, its $field has to begin with ${config.escaped(own)}" }
+}
+
+priv fn Host.listen(mut h: Host, only: Option<Vec<str>>) -> std.json.Value needs { Io } fails { phux.calls.Wrong } {
+    if h.follows.is_empty() { h.follows = [phux.calls.follow(h.calls.socket, only, h.own, h.calls.name)?] } else { h.follows[0].hears(only) }
+    .Null
+}
+
+priv fn Host.log(h: Host, level: str, message: str, mut out: phux.Out) needs { Io } { if h.is_plugin { stamped(level, message) } else { said(level, message, mut out) } }
+
+pub fn said(level: str, message: str, mut out: phux.Out) needs { std.sys.Stdio } {
+    match level { "error" => out.say(.Error, message), "warn" => out.say(.Warn, message), _ => out.say(.Info, message) }
+}
+
+/// A line of the log that the server keeps of a plugin.
+pub fn stamped(level: str, message: str) needs { std.sys.Stdio, std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    std.sys.Stdio.eprintln("${std.time.format_rfc3339(std.time.Timestamp { ns: now.ns - now.ns % 1000000000 })} [$level] $message")
+}
+
+/// An action of the person's file, which is loaded for the first.
+priv fn Host.invoke(mut h: Host, name: str, args: std.json.Value, scope: std.json.Value, mut out: phux.Out) -> std.json.Value needs { Io } fails { phux.calls.Wrong } {
+    if h.actions.is_empty_linear() {
+        let path = match try file_of(h.config) {
+            .Ok(.Some(path)) => path,
+            .Ok(.None) => fail phux.calls.Wrong { code: "not_found", message: "unknown action ${phux.quoted(name)}" },
+            .Err(e) => fail phux.calls.Wrong { code: "config", message: e.text() },
+        }
+        h.actions.push_linear(move loaded_file(path, mut h.calls, mut out)?)
+    }
+    let did = try { act(mut h.actions[0], mut h.calls, name, args, scope, mut out)? } catch { no => lua.object([("error", lua.text(no.why))]) }
+    if lua.text_in(did, "error") is .Some(why) { fail phux.calls.Wrong { code: "failed", message: why } }
+    lua.part(did, "result")
+}
+
+/// The person's file, ready for its actions.
+pub fn loaded_file(path: str, mut calls: phux.calls.Calls, mut out: phux.Out) -> lua.Runtime needs { Io } fails { phux.calls.Wrong } {
+    let rt = try { move lua.Runtime.open(lua.Options { is_quiet: out.json, rex_bin: rex_bin() })? } catch { no => fail phux.calls.Wrong { code: "internal", message: no.why } }
+    rt.load(path, 0.0)
+    let went = try { lua.text_in(answered(mut rt, mut calls, mut out)?, "error") } catch { no => .Some(no.why) }
+    if went is .Some(why) {
+        (move rt).close()
+        fail phux.calls.Wrong { code: "config", message: whole(path, why) }
+    }
+    rt
+}
+
+/// Runs one of its actions: `{ result, error }`.
+pub fn act(mut rt: lua.Runtime, mut calls: phux.calls.Calls, name: str, args: std.json.Value, scope: std.json.Value, mut out: phux.Out) -> std.json.Value needs { Io } fails { lua.Trouble } {
+    rt.run_action(name, args, scope)
+    answered(mut rt, mut calls, mut out)?
+}
+
+/// Runs the work of a person's file to its end. It hears no events.
+priv fn answered(mut rt: lua.Runtime, mut calls: phux.calls.Calls, mut out: phux.Out) -> std.json.Value needs { Io } fails { lua.Trouble } {
+    loop {
+        match rt.step()? {
+            .Done(said) => return said,
+            .Waits(ns) => std.sys.Clock.sleep(std.time.nanos(std.num.min(ns, LONGEST))),
+            .Asks(.Call { method, args, .. }) => answer(mut rt, try calls.call(method, args)),
+            .Asks(.Log { level, message }) => { said(level, message, mut out); rt.answer(.Null) },
+            .Asks(other) => alone(mut rt, other),
+        }
+    }
+}

@@ -127,7 +127,7 @@ for exact bytes. `--json` reports the result by resource kind.
 
 | [Invocation](./reference/cli.md#phux-snapshot) | Result alongside `schema_version` |
 | --- | --- |
-| Pane, v3 | Numeric `pane`, `cols`, `rows`; nullable `cursor` (`x`, `y`, `visible`); string arrays `lines` and `scrollback`, oldest first. |
+| Pane, v3 | `at` (`@N`, or `HOST/@N` on another computer); numeric `pane` (its number where it is), `cols`, `rows`; nullable `cursor` (`x`, `y`, `visible`); string arrays `lines` and `scrollback`, oldest first. |
 | Pane with `--cells` | Adds sparse `cells` with `col`, `row`, optional `semantic` and `style`. |
 | Pane with `--format html` or `--format vt` | `rendered` holds `format` and `data` (HTML text or base64 VT bytes). |
 | `--rendered`, v1 | `cols`, `rows`, nullable `cursor`, dense row-major `cells` of `grapheme` and `style`. Index with `y * cols + x`. |
@@ -352,7 +352,7 @@ from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 
 ## On a 2.0 server
 
-On the `blood` channel `phux` starts a 2.0 server. Its socket is called
+`phux` starts a 2.0 server. Its socket is called
 `phux2.sock` unless `--socket` or `PHUX_SOCKET` names another. One called
 `phux.sock` belongs to a 1.x server, which the two still reach. A script written for 1.x runs
 there as it is, but for these. A flag that a command does not take there is

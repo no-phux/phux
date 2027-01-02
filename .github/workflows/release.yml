@@ -1,7 +1,7 @@
 # Everything that follows a green main: the release PRs, then every draft
 # whose own commit passed ci. Release Please owns versions, changelogs, tags,
 # and drafts; this workflow attaches assets and flips drafts public. The next
-# channel is next.yml. docs/releasing.md is the runbook.
+# channel is blood.yml. docs/releasing.md is the runbook.
 #
 # Rules this file keeps:
 # - Push as the release App, never GITHUB_TOKEN: its pushes trigger no ci, so
@@ -52,7 +52,8 @@ permissions:
 
 concurrency:
   group: release
-  cancel-in-progress: false
+  # Each waits in line: one that gave way to the next took a rewrite of the release PR with it.
+  queue: max
 
 jobs:
   release-please:
@@ -237,7 +238,9 @@ jobs:
           DESKTOP: ${{ (needs.plan.outputs.built != '' || needs.desk-build.result == 'success') && 'whole' || 'no-desktop' }}
           PHUX_PACKAGES_GPG_KEY: ${{ secrets.PHUX_PACKAGES_GPG_KEY }}
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: bash packaging/stage-release.sh "$TAG" dist "$DESKTOP"
+        run: |
+          bash packaging/tried-first.sh "$TAG" dist
+          bash packaging/stage-release.sh "$TAG" dist "$DESKTOP"
       # `gh release upload` adds assets and never touches the notes.
       - name: Attach every target and publish as Latest
         env:

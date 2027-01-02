@@ -95,6 +95,30 @@ fn the_first_that_ends_without_work_stops_it() {
     assert_eq!(auto.stopped.as_deref(), Some(why));
 }
 
+/// A person did that, so it is no failure, whether it is undone or not.
+#[test]
+fn a_killed_one_leaves_its_place_to_the_next() {
+    let mut killed = begun_with(1);
+    assert_eq!(killed.next(&with(State::Closing), 1), Some(2));
+    let second = |first: State| look(&[first, State::Working, State::Open, State::Open]);
+
+    let mut undone = killed.clone();
+    assert_eq!(undone.next(&second(State::Working), 2), None);
+    undone.next(&second(State::Stopped), 3);
+    let why = "task 1 ended and is not done (@1)";
+    assert_eq!(undone.stopped.as_deref(), Some(why), "it is looked after");
+
+    let mut gone = second(State::Open);
+    gone.tasks[0].is_begun = true;
+    let mut again = second(State::Starting);
+    again.tasks[0].at = Some("@9".to_owned());
+    for later in [gone, again] {
+        let mut auto = killed.clone();
+        auto.next(&later, 5 * MINUTE);
+        assert_eq!(auto.stopped, None);
+    }
+}
+
 /// Quiet is what its agent says, however long it takes.
 #[test]
 fn an_agent_that_works_is_never_quiet() {

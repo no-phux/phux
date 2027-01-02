@@ -135,6 +135,8 @@ const ROUTES: Record<string, Surface[]> = {
   ".config/old-phux.json": ["phux"],
   // build-cli.yml alone times a letter against it.
   ".config/typing-phux.json": [],
+  // blood-judge.yml goes from it to phux in Blood and back.
+  ".config/released-phux.json": [],
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
   "blood/engine/**": ["rune"],
@@ -155,7 +157,7 @@ const ROUTES: Record<string, Surface[]> = {
   // Brand release plumbing is verified by guards. Changed application artwork
   // still routes through its destination's packaging/build checks.
   "brand.{config,lock}.json": [],
-  // The app of the blood channel, which has a build and a proof of its own (desk-build.yml).
+  // Phux Blood, which has a build and a proof of its own (desk-build.yml).
   "packaging/blood-desktop/**": [],
   // Release checks the guards and release workflows run.
   "packaging/{build-release-binaries,check-release-version,test-release-cpu-baselines}.sh": [],

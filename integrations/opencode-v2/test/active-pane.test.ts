@@ -98,9 +98,9 @@ test("a pane belongs only to the session on the screen, also an idle one", async
   const pane = phux.tui();
   pane.show("first");
   await pane.settled();
-  pane.ask("second");
+  pane.ask("second", "a");
   pane.show("first", "working");
-  pane.ask("first");
+  pane.ask("first", "a");
   await pane.settled();
   pane.show("second");
   await pane.settled();
@@ -114,12 +114,34 @@ test("a pane belongs only to the session on the screen, also an idle one", async
   expect([phux.shown, phux.record, phux.errors]).toEqual([[], undefined, []]);
 });
 
+test("it goes on once all that it asked has an answer", async () => {
+  const phux = new Phux();
+  const pane = phux.tui();
+  pane.show("first", "working");
+  pane.ask("first", "a");
+  pane.ask("first", "b");
+  pane.answered("first", "a");
+  pane.answered("second", "b");
+  await pane.settled();
+  expect(phux.calls.slice(-3)).toEqual(["prompt first", "ask first", "ask first"]);
+  pane.answered("first", "b");
+  pane.answered("first", "b");
+  await pane.settled();
+  expect(phux.calls.slice(-2)).toEqual(["ask first", "prompt first"]);
+  // A turn that was stopped is not taken for one that goes on.
+  pane.ask("first", "c");
+  pane.show("first", "idle");
+  pane.answered("first", "c");
+  await pane.settled();
+  expect(phux.calls.slice(-3)).toEqual(["ask first", "stop first", "stop first"]);
+});
+
 test("sessions that were only passed by are not told", async () => {
   const phux = new Phux();
   const pane = phux.tui();
   pane.show("first");
   pane.show("second", "working");
-  pane.ask("second");
+  pane.ask("second", "a");
   pane.show("third");
   await pane.settled();
   expect(phux.calls).toEqual(["look", "open third", "name opencode:third", "stop third"]);
@@ -153,7 +175,7 @@ test("a session closed by somebody else is opened again with what it does", asyn
   pane.show("first", "working");
   await pane.settled();
   phux.sessions = [];
-  pane.ask("first");
+  pane.ask("first", "a");
   await pane.settled();
   expect(phux.calls.slice(-4)).toEqual(["ask undefined", "look", "open first", "ask first"]);
   expect(phux.shown).toEqual(["first"]);

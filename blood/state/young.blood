@@ -1,0 +1,100 @@
+/// How much each caller asked for lately. A receipt is kept for two hours whatever happens, so there is an end to them.
+namespace state
+
+/// The most receipts of two hours that one caller makes, and that all behind another host make.
+pub const YOUNG_PER_CALLER: u64 = 10_000
+pub const YOUNG_PER_HOST: u64 = 40_000
+/// So many of them are left for what stops something, or takes it back.
+pub const KEPT_FOR_STOPPING: u64 = 1_000
+/// How far the clock may go back before what was noted is noted anew. Two requests can ask for the time in one order
+/// and come here in the other.
+priv const JITTER_MS: u64 = 60_000
+
+@derive(Eq)
+pub enum Who { Block(wire.BlockRef), Principal { one: wire.PrincipalId, behalf: Option<wire.PrincipalId> } }
+
+/// Who asked, and through which host.
+priv struct One { at: u64, via: Option<wire.HostKey>, who: Who }
+
+/// The callers of two hours are few, so each of them is found by looking.
+priv struct Count { via: Option<wire.HostKey>, who: Who, n: u64 }
+
+pub struct Young { priv all: std.VecDeque<One>, priv counts: Vec<Count> }
+
+pub fn Young.new() -> Young { Young { all: std.VecDeque.new(), counts: [] } }
+
+/// As the receipts of `m` say, after a start.
+pub fn Young.of(m: Model, now: wire.Stamp) -> Young {
+    let young = Young.new()
+    let ages: Vec<(u64, wire.OperationId)> = []
+    m.receipts.for_each { key, row => ages.push((row.at.n, key)) }
+    ages.sort()
+    for i in 0..ages.len() { if m.receipts.get_view(ages[i].1) is .Some(row) { young.note(row, now) } }
+    young
+}
+
+priv fn who(block: Option<wire.BlockRef>, actor: store.Actor) -> Who {
+    if block is .Some(b) { .Block(b) } else { .Principal { one: actor.principal.clone(), behalf: actor.on_behalf_of.clone() } }
+}
+
+/// Counts a receipt that was written. What the server did itself counts for nobody.
+pub fn Young.note(mut y: Young, row: store.Receipt, now: wire.Stamp) {
+    y.pass(now)
+    let at = std.num.min(row.at.n, now.n)
+    if row.actor.principal == .System || at + store.YOUNG_MS <= now.n { return }
+    let who = who(row.block, row.actor)
+    match y.counts.find_index({ c => c.via == row.via && c.who == who }) {
+        .Some(i) => { y.counts[i].n += 1 },
+        .None => y.counts.push(Count { via: row.via, who: who.clone(), n: 1 }),
+    }
+    y.all.push_back(One { at, via: row.via, who })
+}
+
+/// Those of more than two hours ago count no more.
+priv fn Young.pass(mut y: Young, now: wire.Stamp) {
+    if y.all.is_empty() { return }
+    // A clock that went back leaves nobody waiting for longer than two hours.
+    if y.all.get(y.all.len() - 1) is .Some(last) { if last.at > now.n.saturating_add(JITTER_MS) { y.notes_anew(now.n) } }
+    while y.all.get(0) is .Some(first) {
+        if first.at.saturating_add(store.YOUNG_MS) > now.n { return }
+        let one = y.all.pop_front() ?? { return }
+        let i = (y.counts.find_index { c => c.via == one.via && c.who == one.who }) ?? { continue }
+        y.counts[i].n -= 1
+        if y.counts[i].n == 0 { let _ = y.counts.remove(i) ?? { return } }
+    }
+}
+
+priv fn Young.notes_anew(mut y: Young, now: u64) {
+    let all: std.VecDeque<One> = std.VecDeque.new()
+    while y.all.pop_front() is .Some(one) { all.push_back(One { at: std.num.min(one.at, now), ..one }) }
+    y.all = all
+}
+
+/// Until when this caller has to wait, if it asked for too much.
+pub fn Young.waits_until(mut y: Young, caller: Caller, op: wire.Op, now: wire.Stamp) -> Option<wire.Stamp> {
+    if caller.is_server() { return .None }
+    y.pass(now)
+    let left = if stops(op) { 0 } else { KEPT_FOR_STOPPING }
+    let (who, via) = (who(caller.block, caller.actor), caller.via())
+    let own = y.room({ c => c.via == via && c.who == who }, { one => one.via == via && one.who == who }, YOUNG_PER_CALLER - left)
+    let host = if via is .None { Option<u64>.None } else { y.room({ c => c.via == via }, { one => one.via == via }, YOUNG_PER_HOST - left) }
+    if own is .None && host is .None { return .None }
+    .Some(wire.Stamp { n: std.num.max(own ?? 0, host ?? 0) })
+}
+
+/// When there is room for one more, if there is none now.
+priv fn Young.room(y: Young, counts: Count -> bool, is_one: One -> bool, most: u64) -> Option<u64> {
+    let n: u64 = 0
+    for c in y.counts { if counts(c) { n += c.n } }
+    if n < most { return .None }
+    let over = n - most
+    for i in 0..y.all.len() {
+        let one = y.all.get(i) ?? { break }
+        if !is_one(one) { continue }
+        if over == 0 { return .Some(one.at + store.YOUNG_MS) }
+        over -= 1
+    }
+    .None
+}
+
+priv fn stops(op: wire.Op) -> bool { match op { .Close(_) | .UndoClose(_) | .StopRun(_) | .Undo(_) => true, _ => false } }

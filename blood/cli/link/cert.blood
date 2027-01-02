@@ -1,0 +1,120 @@
+/// Until when the key of this computer is good on another one. Only the certificate is read, which is no secret: whoever it
+/// is shown to decides. crates/phux/src/commands/enroll/identity.rs is the reference.
+namespace phux.cert
+
+priv const DAY: i64 = 86_400
+/// So long before the end it is said, and a new one may be made.
+priv const SOON: i64 = 14 * DAY
+
+/// From when to when it is good, in seconds since 1970.
+@derive(Copy, std.Eq, std.Show)
+pub struct Span { pub from: i64, pub to: i64 }
+
+/// Of the first certificate in the file. `.None` where there is none to read.
+pub fn span_at(path: str) -> Option<Span> needs { std.sys.Fs } { span(std.sys.Fs.read_text(path) ?? { return .None }) }
+
+pub fn span(pem: str) -> Option<Span> {
+    validity(first(pem)?)
+}
+
+/// One value of a certificate: its kind, and where its content lies.
+@derive(Copy)
+priv struct Part { kind: u8, from: u64, to: u64 }
+
+/// The value that begins at `at` and ends by `end`.
+priv fn part(der: [u8], at: u64, end: u64) -> Option<Part> {
+    if end > der.len() || at >= end || end - at < 2 { return .None }
+    let size = der[at + 1].to_u64()
+    let from = at + 2
+    if size >= 0x80 {
+        let bytes = size - 0x80
+        if bytes == 0 || bytes > 4 || bytes > end - from { return .None }
+        size = 0
+        for i in 0..bytes { size = size * 256 + der[from + i].to_u64() }
+        from += bytes
+    }
+    if size > end - from { .None } else { .Some(Part { kind: der[at], from, to: from + size }) }
+}
+
+/// The value number `n` behind the version, which the first version does not say, and where it begins: the number of the
+/// certificate, the way it is signed, who signed it, its time, whose it is and its key. A certificate of phux is signed with
+/// ML-DSA, which the package `tls` of Blood does not read.
+priv fn field(der: [u8], n: u64) -> Option<(u64, Part)> {
+    let whole = part(der, 0, der.len())?
+    let body = part(der, whole.from, whole.to)?
+    if whole.kind != LIST || body.kind != LIST { return .None }
+    let at = body.from
+    let next = part(der, at, body.to)?
+    if next.kind == 0xa0 { at = next.to; next = part(der, at, body.to)? }
+    for _ in 0..n { at = next.to; next = part(der, at, body.to)? }
+    .Some((at, next))
+}
+
+priv fn validity(der: [u8]) -> Option<Span> {
+    let (_, next) = field(der, 3)?
+    if next.kind != LIST { return .None }
+    let from = part(der, next.from, next.to)?
+    let to = part(der, from.to, next.to)?
+    .Some(Span { from: time(der, from)?, to: time(der, to)? })
+}
+
+priv const LIST: u8 = 0x30
+
+/// `YYMMDDhhmmssZ`, or the year with four digits.
+priv fn time(der: [u8], p: Part) -> Option<i64> {
+    let text = std.text.from_utf8(der[p.from..p.to].to_vec()) ?? { return .None }
+    if p.kind == 0x17 { text = "${if text < "5" { "20" } else { "19" }}${text}" } else if p.kind != 0x18 { return .None }
+    if text.len() != 15 || !text.ends_with("Z") || !phux.is_digits(text[..14]) { return .None }
+    let said = "${text[..4]}-${text[4..6]}-${text[6..8]}T${text[8..10]}:${text[10..12]}:${text[12..14]}Z"
+    let at = std.time.parse_rfc3339(said) ?? { return .None }
+    .Some(at.ns / 1_000_000_000)
+}
+
+/// What stands in the first certificate of `pem`.
+pub fn first(pem: str) -> Option<Vec<u8>> {
+    let (head, foot) = ("-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----")
+    let from = (pem.find(head) ?? { return .None }) + head.len()
+    let to = from + (pem[from..].find(foot) ?? { return .None })
+    let body = std.text.join([line.trim().clone() for line in std.text.lines(pem[from..to])], "")
+    .Some(std.enc.base64_decode_vec(std.bytes.of_str(body), .Standard) ?? { return .None })
+}
+
+/// The server rounds the end up to the next midnight. So it may be over at any time of the day before, and that is the day.
+pub fn Span.ends(s: Span) -> i64 { if s.to % DAY == 0 { s.to - DAY } else { s.to } }
+
+/// Whoever gives one out for less than that renews it without us.
+priv fn Span.is_short(s: Span) -> bool { s.to % DAY != 0 && s.to - s.from < SOON }
+
+/// Why it should be renewed, in words that go on from "the workload client certificate". `.None` while it is good.
+pub fn Span.due(s: Span, now: i64) -> Option<str> {
+    let left = s.ends() - now
+    if left > SOON || left > 0 && s.is_short() { return .None }
+    let day = date(s.ends())
+    if s.to <= now { return .Some("expired on ${day}") }
+    if left <= 0 { return .Some("expires on ${day} (today)") }
+    .Some(if left < DAY { "expires on ${day} (in less than a day)" } else { "expires on ${day} (in ${left / DAY} day(s))" })
+}
+
+pub fn due_at(path: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(s) = span_at(path) else { return .Some("at ${path} cannot be read") }
+    s.due(now())
+}
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+/// `YYYY-MM-DD`, or the seconds of a day that no calendar here has.
+pub fn date(seconds: i64) -> str {
+    if seconds < 0 || seconds > 9_000_000_000 { return "${seconds}" }
+    std.time.format_rfc3339(std.time.Timestamp { ns: seconds * 1_000_000_000 })[..10].clone()
+}
+
+/// What another computer calls the key of the first certificate in the file: the sum of the key as it stands in there.
+pub fn credential_at(path: str) -> Option<str> needs { std.sys.Fs } { credential(std.sys.Fs.read_text(path) ?? { return .None }) }
+
+/// The id of the key in a certificate. `.None` where there is none to read.
+pub fn credential(pem: str) -> Option<str> {
+    let der = first(pem)?
+    let (at, key) = field(der, 5)?
+    if key.kind != LIST { return .None }
+    .Some("sha256:${std.enc.hex_str(std.crypto.sha256(der[at..key.to].to_vec()))}")
+}

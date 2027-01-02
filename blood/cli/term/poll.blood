@@ -1,0 +1,87 @@
+/// Reading a screen again and again until it says what is waited for.
+namespace phux.poll
+
+/// How often a screen is read.
+pub const EVERY: u64 = 150 * 1000000
+priv const SOONEST: u64 = 25 * 1000000
+/// The first read has at least this long.
+priv const FIRST: u64 = 2 * 1000000000
+
+pub enum Until { Shows(str), Matches(phux.pattern.Pattern), Still(u64) }
+
+/// Which lines count.
+@derive(Copy)
+pub struct Scope { pub tail: Option<u32>, pub output_only: bool }
+
+pub struct Result { pub met: bool, pub polls: u32, pub screen: phux.screen.Screen }
+
+/// `.None` is for as long as it takes.
+pub fn past(until: Option<u64>) -> bool needs { std.sys.Clock } { if until is .Some(at) { std.sys.Clock.now() >= at } else { false } }
+
+/// Sleeps, but not past `until`. Says whether there is time left.
+pub fn pause(ns: u64, until: Option<u64>) -> bool needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let long = if until is .Some(at) { if at <= now { return false }; std.num.min(ns, at - now) } else { ns }
+    std.sys.Clock.sleep(std.time.nanos(long))
+    !past(until)
+}
+
+pub fn run(mut l: phux.link.Link, of: phux.link.Found, what: Until, scope: Scope, started: u64, until: Option<u64>) -> Result needs { phux.Io } fails { phux.Refusal } {
+    let every = if what is .Still(ns) { std.num.min(std.num.max(ns / 4, SOONEST), EVERY) } else { EVERY }
+    let out = Result { met: false, polls: 0, screen: phux.screen.Screen {} }
+    let (last, since): (Option<Vec<str>>, u64) = (.None, started)
+    loop {
+        let most: Option<u64> = if until is .Some(at) { .Some(if out.polls == 0 { std.num.max(at, started + FIRST) } else { at }) } else { .None }
+        if past(most) { return out }
+        let .Some(screen) = within(mut l, of, phux.screen.Ask { scrollback: scope.tail, cells: scope.output_only }, most)? else { return out }
+        out.screen = screen
+        out.polls += 1
+        let lines = lines_of(out.screen, scope)
+        match what {
+            .Shows(text) => { out.met = lines.any({ x => x.contains(text) }) },
+            .Matches(p) => { out.met = lines.any({ x => p.is_in(x) }) },
+            .Still(ns) => {
+                let now = std.sys.Clock.now()
+                if last == .Some(lines.clone()) { out.met = now - since >= ns } else { since = now; last = .Some(lines) }
+            },
+        }
+        if out.met || !pause(every, until) { return out }
+    }
+}
+
+/// A screen, or nothing when it did not come in time.
+pub fn within(mut l: phux.link.Link, of: phux.link.Found, ask: phux.screen.Ask, until: Option<u64>) -> Option<phux.screen.Screen> needs { phux.Io } fails { phux.Refusal } {
+    let had = l.hurry(until)
+    let got = try phux.screen.read(mut l, of, ask)
+    l.calm(had)
+    match got {
+        .Ok(s) => .Some(s),
+        .Err(no) => if phux.link.is_away(no) && past(until) { .None } else { fail no },
+    }
+}
+
+/// Without the lines that the shell marked as typed, if those are not wanted.
+priv fn lines_of(s: phux.screen.Screen, scope: Scope) -> Vec<str> {
+    let rows = s.text()
+    let all = rows.len()
+    if scope.tail is .Some(_) { while !rows.is_empty() && rows[rows.len() - 1].trim().is_empty() { let _ = rows.pop() ?? "" } }
+    let cut = all - rows.len()
+    let lines = phux.screen.last(rows, scope.tail ?? 0)
+    if !scope.output_only { return lines }
+    let typed = typed_lines(s)
+    let before = typed.len() - cut - lines.len()
+    let out: Vec<str> = []
+    for i in 0..lines.len() { if !typed[before + i] { out.push(lines[i].clone()) } }
+    out
+}
+
+/// For each whole line, whether a cell of it is marked as input.
+priv fn typed_lines(s: phux.screen.Screen) -> Vec<bool> {
+    let marks: Vec<str> = ["o" for _ in s.lines]
+    if s.cells is .Some(cells) { for c in cells { if c.semantic == .Some(.Input) && c.row.to_u64() < marks.len() { marks[c.row.to_u64()] = "i" } } }
+    let wrap: Option<phux.screen.Wrap> = if s.soft_wrap is .Some(w) { .Some(w.clone()) } else { .None }
+    let shadow = phux.screen.Screen { lines: marks, scrollback: ["o" for _ in s.scrollback], soft_wrap: wrap }
+    [t.contains("i") for t in shadow.text()]
+}
+
+pub fn has_marks(s: phux.screen.Screen) -> bool { if s.cells is .Some(cells) { cells.any({ c => c.semantic is .Some(_) }) } else { false } }

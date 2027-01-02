@@ -1,0 +1,49 @@
+/// A screen that goes on from a whole copy of another one. It can be shown at once, and what is above it follows
+/// in parts, as a long history takes a while to read.
+namespace terminal
+
+/// What is not read yet of a copy.
+pub struct Filling {
+    bytes: std.bytes.Bytes,
+    at: u64,
+    /// None once all of it is there, or what can be read of it.
+    history: Option<engine.History>,
+    pub is_damaged: bool = false,
+}
+
+/// The copy can not be read.
+@derive(Copy, Eq, Show)
+pub enum Damaged { Damaged }
+
+priv fn pull(bytes: std.bytes.Bytes, mut at: u64, n: u64) -> Result<std.bytes.Bytes, engine.Error> {
+    if n > bytes.len() - at { return .Err(.Corrupt) }
+    at += n
+    .Ok(owned(bytes.view_of()[at - n..at]))
+}
+
+pub fn Screen.from_whole(move bytes: std.bytes.Bytes, size: Size, kept: Kept) -> (Screen, Filling) fails { Damaged } {
+    let at: u64 = 0
+    let limits = engine.Checkpoint { continuation_max: OPEN_BYTES, kitty_limit: IMAGE_BYTES }
+    let ready = try { engine.read_checkpoint(limits) { n => pull(bytes, mut at, n) }? } catch { _ => fail Damaged.Damaged }
+    let engine.Ready { term, continuation, screens, pixels } = move ready
+    let s = Screen.of(move term, size, kept)
+    s.write(continuation.view_of())
+    (s, Filling { bytes, at, history: .Some(engine.History.new(move screens, move pixels)) })
+}
+
+/// Takes in one more part. Whether there is another.
+pub fn Screen.fill_some(mut s: Screen, mut f: Filling) -> bool {
+    let .Some(history) = std.mem.take(mut f.history) else { return false }
+    s.may_pack = true
+    let at = f.at
+    let part = try engine.next_progress(mut history, mut s.term) { n => pull(f.bytes, mut at, n) }
+    f.at = at
+    match part {
+        .Ok(.Some(_)) => { f.history = .Some(move history); true },
+        .Ok(.None) => false,
+        // What is there already stays.
+        .Err(_) => { f.is_damaged = true; false },
+    }
+}
+
+pub fn Screen.fill(mut s: Screen, mut f: Filling) { while s.fill_some(mut f) {} }

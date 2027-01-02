@@ -21,6 +21,8 @@ use phux_dial::{CertTrust, DialError, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::COORD_ALPN;
 use phux_work::Error;
 
+use crate::attach::connection::installed_deadline;
+
 /// How long dialing the hub may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -134,10 +136,13 @@ impl HubLink {
             )
         };
         let not_asked = |why| Error::NotAsked(unreached(why));
-        let (endpoint, connection) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect())
+        // A hook that says `PHUX_TIMEOUT=2` holds up its agent for as long as this takes.
+        let within = installed_deadline().map_or(CONNECT_TIMEOUT, |most| most.min(CONNECT_TIMEOUT));
+        let (endpoint, connection) = tokio::time::timeout(within, self.connect())
             .await
-            .map_err(|_| not_asked("no answer within 5s".to_owned()))?
+            .map_err(|_| not_asked(format!("no answer within {within:?}")))?
             .map_err(not_asked)?;
+        let ended = phux_dial::quic::Ended::of(&connection);
         let exchange = async {
             let (mut send, mut recv) = connection.open_bi().await?;
             send.write_all(line.as_bytes()).await?;
@@ -149,18 +154,20 @@ impl HubLink {
             () = gone.closed() => None,
         };
         // A refusal closes the connection, and a stream only hears that it is lost.
-        let refused = connection.close_reason();
+        let refused = ended.why();
         connection.close(0_u32.into(), b"done");
         drop(tokio::time::timeout(Duration::from_secs(1), endpoint.wait_idle()).await);
         match outcome {
             None => Err(Error::Keeper(
                 "the waiting caller exited; nothing was taken".to_owned(),
             )),
-            Some(Err(_)) => Err(Error::Keeper("no reply before the deadline".to_owned())),
-            Some(Ok(Err(err))) => Err(match refused.as_ref().map(phux_dial::quic::close_error) {
+            Some(Err(_)) => Err(Error::HubLost(unreached(
+                "no reply before the deadline".to_owned(),
+            ))),
+            Some(Ok(Err(err))) => Err(match refused {
                 Some(why @ DialError::AuthRefused(_)) => not_asked(why.to_string()),
-                Some(why) => Error::Keeper(unreached(why.to_string())),
-                None => Error::Keeper(unreached(err.to_string())),
+                Some(why) => Error::HubLost(unreached(why.to_string())),
+                None => Error::HubLost(unreached(err.to_string())),
             }),
             Some(Ok(Ok(bytes))) => String::from_utf8(bytes)
                 .map_err(|_| Error::Keeper("the hub's reply is not UTF-8".to_owned())),

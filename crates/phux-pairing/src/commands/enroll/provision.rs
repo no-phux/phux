@@ -14,7 +14,7 @@ use super::events::{EnrollEvent, EnrollFailure};
 use super::server::remote_phux_version;
 use super::ssh::ssh_run;
 
-/// The channel this binary was compiled as.
+/// The channel that this binary follows when nobody chose one.
 pub fn channel_of_build() -> Channel {
     phux_config::build_name::channel()
         .and_then(Channel::parse)

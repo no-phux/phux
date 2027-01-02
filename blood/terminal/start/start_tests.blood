@@ -1,0 +1,79 @@
+/// What a program is started with, and what the shells of phux say with it.
+namespace terminal
+
+priv fn settings(shell: str) -> Settings {
+    let env = std.sys.EnvMap.empty()
+    for (name, value) in [("PATH", "/usr/bin:/bin"), ("HOME", "/"), ("PHUX_SOCKET", "/old"), ("CLAUDECODE", "1"), ("CLAUDE_CODE_X", "1"), ("TERM", "dumb")] {
+        env = (move env).set(name, value) ?? { std.sys.EnvMap.empty() }
+    }
+    Settings { env, drops: ["CLAUDE_CODE_*", "CLAUDECODE"], shell: shell.clone(), version: "9.9", socket: "/run/new.sock" }
+}
+
+test "options say what to run, or why they can not" {
+    assert(read_options(b"")?.argv.is_empty())
+    let l = read_options(b"{\"terminal\":{\"argv\":[\"ls\",\"-l\"],\"cwd\":\"/tmp\",\"env\":[[\"A\",\"b\"]],\"later\":1},\"x\":{}}")?
+    assert(l.argv == ["ls", "-l"] && l.cwd == Option.Some("/tmp") && l.env == [("A", "b")])
+    std.test.assert_eq("other", (try read_options(b"{}")).err(), Option.Some(Refused { why: "the options are for something else" }))
+    assert((try read_options(b"{")).is_err())
+}
+
+test "a program has the environment of a pane of phux" {
+    provide { std.sys.Host, std.os.Libc } {
+        let p = program(settings("/bin/sh"), Launch { argv: ["/bin/cat"], env: [("A", "b"), ("PATH", "/mine")] })?
+        assert(p.argv == ["/bin/cat"])
+        for (name, value) in [("A", "b"), ("PATH", "/mine"), ("HOME", "/"), ("TERM_PROGRAM", "phux"), ("TERM_PROGRAM_VERSION", "9.9"), ("PHUX_SOCKET", "/run/new.sock"), ("COLORTERM", "truecolor")] {
+            std.test.assert_eq(name, p.env.get(name), Option.Some(value.clone()))
+        }
+        assert(p.env.get("CLAUDECODE") is .None && p.env.get("CLAUDE_CODE_X") is .None && p.env.get("TERM") != Option.Some("dumb"))
+    }
+}
+
+test "the first folder that is there is the one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let all = folders(Launch { cwd: .Some("/asked"), last_cwd: .Some("/was") }, .Some("/last"))
+        std.test.assert_eq("", all, ["/last", "/was", "/asked"])
+    }
+}
+
+test "bash tells of its prompts and commands" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        if (try std.sys.Fs.lstat("/bin/bash")).is_err() { return }
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let with_marks = settings("/bin/bash")
+        with_marks.marks = .Some("/nowhere")
+        let p = program(with_marks, Launch {})?
+        let n = b.ts.start(Command { argv: p.argv, env: p.env, folders: ["/"] }, Size { cols: 80, rows: 24 }, std.sys.Clock.now())?
+        b.sees("\x1b]133;B")?
+        b.type(n, "false\r", 1)
+        // It does not say which, so that is read off the screen. The bash of a Mac is too old to say that one starts.
+        if !(std.os.target() is .MacOs) { assert(b.hears(n) { w => w is .Runs { .. } }? == What.Runs { line: .Some("false") }) }
+        assert(b.hears(n) { w => w is .Ran { .. } }? == What.Ran { code: .Some(1) })
+        b.type(n, "exit 3\r", 2)
+        assert(b.ends(n)? == .Exited(3))
+    }
+}
+
+test "what a client asks for is started, or refused with a reason" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let options = b"{\"terminal\":{\"argv\":[\"sh\",\"-c\",\"pwd; echo $N; kill -STOP $$; exit 2\"],\"cwd\":\"/usr\"}}"
+        let start = Start { flavor: COMMAND, options: owned(options), last: .Some("/nowhere"), env: [("N", "7")] }
+        let n = b.ts.make(settings("/bin/sh"), start, std.sys.Clock.now())?
+        b.sees("/usr\r\n7\r\n")?
+        for _ in 0..5 { b.round()? }
+        assert(b.ts.running() == 1)
+        b.ts.signal(n, signal_of("signal", b"{\"signal\":\"resume\"}")?, std.sys.Clock.now())?
+        assert(b.ends(n)? == .Exited(2))
+        let nothing = b.ts.make(settings("/bin/sh"), Start { flavor: COMMAND, options: std.bytes.Bytes.new() }, 0) ?? { 0 }
+        assert(nothing == 0)
+        for (method, args, why) in [("signal", "{\"signal\":\"kill\"}", "that signal is for the other method"), ("end", "{\"signal\":\"interrupt\"}", "that signal is for the other method"), ("end", "{\"signal\":\"x\"}", "there is no such signal")] {
+            std.test.assert_eq(method, (try signal_of(method, std.bytes.of_str(args).view_of())).err(), Option.Some(Refused { why: why.clone() }))
+        }
+    }
+}
+
+test "a shell says where it was meant to begin, and no more than that" {
+    std.test.assert_eq("", elsewhere("/not\x1bmine"), "phux: can't enter \"/not\\u{1b}mine\", so this shell began at home: ")
+}

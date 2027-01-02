@@ -1,0 +1,173 @@
+/// A server without sockets, disk or programs, for the tests of who may do what. Its store keeps everything at once.
+namespace phuxd
+
+priv const OURS: wire.SessionKey = wire.SessionKey { hi: 2, lo: 1 }
+
+pub struct Bench { pub h: Host, pub ours: wire.SessionKey = OURS, pub theirs: wire.SessionKey = OURS, pub asked: u64 = 0 }
+
+/// What a client was told.
+pub struct Told {
+    pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub results: Vec<str> = [], pub answered: Vec<server.Answered> = [], pub openers: Vec<Vec<str>> = [],
+    /// With how many blocks each has, who has a flavor, and the session for who names none.
+    pub creators: Vec<str> = [], pub flavors: Vec<str> = [], pub opens: Vec<str> = [],
+}
+
+priv fn shell_flavor() -> wire.FlavorRef fails { wire.Fault } { wire.FlavorRef { creator: wire.CreatorName.new("phux.terminal")?, flavor: wire.FlavorName.new("shell")? } }
+
+/// Two sessions, and somebody who makes terminals.
+priv fn new_bench(seed: str = "seed") -> Bench fails { wire.Fault, state.Refusal } {
+    let m = state.Model.new(wire.HostKey { hi: 9, lo: 9 }, wire.SessionKey { hi: 1, lo: 1 }, wire.Stamp { n: 1 })
+    let h = Host.new(m, wire.InstanceId { hi: 5, lo: 5 }, "here", "/home/me", std.crypto.sha256(std.bytes.of_str(seed)), 0)
+    h.knows_own(own_of_tests())
+    h.at = wire.Stamp { n: 1_000_000 }
+    let made = declaration()?
+    h.is_up(Maker { id: 1, name: made.name.clone(), declaration: made, generation: .Some(wire.CreatorGeneration { n: 1 }), line: [0; 32] })
+    let b = Bench { h }
+    b.ours = b.session("ours")?
+    b.theirs = b.session("theirs")?
+    b
+}
+
+/// There is an edge now, and that is what it says of who is paired. A file that may name a key is there too.
+pub fn Bench.says_paired(mut b: Bench, all: Option<Vec<Guest>>) { b.h.has_edge = true; b.h.key_files = ["/"]; b.h.may_have_keys = true; b.h.paired = all.clone() }
+
+/// The store has what it was given, or could not take it.
+pub fn Bench.store_says(mut b: Bench, is_kept: bool) { for one in b.h.take_jobs() { b.h.stored(one.number, if is_kept { .Done } else { .Failed(.Full("no room")) }) } }
+
+pub fn Bench.settle(mut b: Bench) {
+    while true {
+        for (number, what) in std.mem.take(mut b.h.edge.asks) { if what is .Everybody { b.h.everybody_is(number, WhoIsPaired { all: if b.h.paired is .Some(all) { .Some(Everybody { paired: all.clone() }) } else { .None } }) } }
+        let jobs = b.h.take_jobs()
+        if jobs.is_empty() { return }
+        for one in jobs {
+            let answer: store.Answer = if one.job is .Payload(_) { .Payload(.Some(store.Payload { options: json_of("{}") })) } else { .Done }
+            b.h.stored(one.number, answer)
+        }
+    }
+}
+
+pub fn Bench.does(mut b: Bench, op: wire.Op) fails { state.Refusal } {
+    let caller = state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }
+    b.h.change(caller, .Op(op.clone()), Beside {})?
+    b.settle()
+}
+
+pub fn Bench.session(mut b: Bench, name: str) -> wire.SessionKey fails { state.Refusal } {
+    b.does(.SessionCreate(wire.OpSessionCreate { name: name.clone(), lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] }))?
+    b.h.m.session_named(name) ?? OURS
+}
+
+priv fn new_shell() -> wire.NewBlock fails { wire.Fault } {
+    wire.NewBlock { made_by: shell_flavor()?, options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false }
+}
+
+/// A terminal in that session, whose program is still to begin.
+pub fn Bench.opens(mut b: Bench, session: wire.SessionKey, bound_to: Option<wire.BlockKey> = .None) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+    let was = b.h.m.blocks.keys_cloned()
+    let new = wire.NewBlock { bound_to, ..new_shell()? }
+    b.does(.TabOpen(wire.OpTabOpen { session, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } }))?
+    b.h.m.blocks.keys_cloned().find({ key => !was.contains(key) }) ?? wire.BlockKey { hi: 0, lo: 0 }
+}
+
+/// One whose program runs.
+pub fn Bench.block(mut b: Bench, session: wire.SessionKey, bound_to: Option<wire.BlockKey> = .None) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+    let key = b.opens(session, bound_to)?
+    b.h.change(b.h.makers[0].caller(), .RunStarted { block: key, run: b.run_of(key), generation: wire.CreatorGeneration { n: 1 }, proc: .None }, Beside {})?
+    b.settle()
+    key
+}
+
+pub fn Bench.run_of(b: Bench, key: wire.BlockKey) -> wire.RunId {
+    if b.h.m.blocks.get_cloned(key) is .Some(row) { if row.run is .Some(run) { return run.id } }
+    wire.RunId { n: 0 }
+}
+
+pub fn Bench.here(b: Bench, key: wire.BlockKey) -> wire.BlockRef { wire.BlockRef { host: b.h.m.host, block: key } }
+
+/// Whoever it is, the kernel says from where it connects.
+pub fn Bench.joins(mut b: Bench, name: str, peer: Peer) -> u32 {
+    b.h.join(client.Hello { client_name: name.clone(), major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch, legacy: [] }, peer)
+}
+
+pub fn Bench.owner(mut b: Bench) -> u32 { b.joins("owner", Peer {}) }
+
+/// Somebody with a grant.
+pub fn Bench.guest(mut b: Bench, clauses: Vec<state.Clause>) -> u32 {
+    let id = b.joins("guest", Peer {})
+    if b.h.at(id) is .Some(i) {
+        b.h.clients[i].viewer = edge.Viewer { rights: state.Rights { clauses: .Some(clauses.clone()) }, is_person: false }
+        b.h.clients[i].viewer.rights.follow(b.h.m)
+        b.h.clients[i].caller.actor.principal = .Credential("guest")
+    }
+    id
+}
+
+/// The program of this block asks.
+pub fn Bench.sits_in(mut b: Bench, client: u32, block: wire.BlockKey) {
+    if b.h.at(client) is .Some(i) { b.h.clients[i].caller.block = .Some(b.here(block)); b.h.clients[i].caller.evidence = .SameSession }
+}
+
+priv fn everywhere(verbs: Vec<wire.Verb>, held: Vec<wire.Verb> = []) -> state.Clause {
+    let all = verbs.clone()
+    all.append_cloned(held)
+    state.Clause { on: .Everything, verbs: all, held: held.clone() }
+}
+
+/// A new id, and the number of the request.
+pub fn Bench.next(mut b: Bench) -> (wire.OperationId, u32) { b.asked += 1; (wire.OperationId { hi: 77, lo: b.asked }, b.asked.to_u32()) }
+
+pub fn Bench.asks(mut b: Bench, client: u32, ask: wire.FromClient) { b.h.ask(client, ask.clone()); b.settle() }
+
+pub fn Bench.changes(mut b: Bench, client: u32, op: wire.Op) {
+    let (operation, request_id) = b.next()
+    b.asks(client, .Apply(client.Apply { request_id, operation, op: op.clone() }))
+}
+
+priv fn closes(target: wire.CloseTarget, undo_for_ms: u32 = 0) -> wire.Op { .Close(wire.OpClose { target, undo_for_ms, only_if_empty: false, force: false }) }
+
+pub fn Bench.calls(mut b: Bench, client: u32, to: wire.Target, method: str, args: wire.Opaque) {
+    let (operation, request_id) = b.next()
+    b.asks(client, .BlockCall(client.BlockCall { request_id, to: to.clone(), method: method.clone(), args: args.clone(), operation }))
+}
+
+pub fn Bench.decide(mut b: Bench, client: u32, id: str, approve: bool) {
+    b.calls(client, .Host, "host.approve", json_of("{\"id\":\"$id\",\"approve\":$approve}"))
+}
+
+pub fn Bench.waiting(b: Bench) -> Vec<Approval> { b.h.approvals.shown_now() }
+
+/// All that it was told since the last time.
+pub fn Bench.heard(mut b: Bench, client: u32) -> Told fails { wire.Fault } {
+    let (all, heard, at): (std.bytes.Bytes, Told, u64) = (std.bytes.Bytes.new(), Told {}, 0)
+    while true {
+        let was = all.len()
+        b.h.take_out(client, mut all, 0)
+        if all.len() == was { break }
+    }
+    while at < all.len() {
+        let end = at + 4 + std.bytes.load_u32_be(all.view_of(), at).to_u64()
+        let said = wire.ToClient.from_body(all.view_of()[at + 4], all.view_of()[at + 5..end])?
+        at = end
+        match said {
+            .Some(.Failed(no)) => heard.fails.push(no),
+            .Some(.AppliedOk(_)) | .Some(.Done(_)) => heard.done += 1,
+            .Some(.BlockResult(r)) => heard.results.push(std.text.from_utf8_lossy(r.result.bytes)),
+            .Some(.Answered(a)) => heard.answered.push(a),
+            .Some(.Creators(c)) => {
+                heard.openers.push([one.name.text() for one in c.list.creators if !one.opens.is_empty()])
+                heard.creators = ["${one.name.text()} ${one.blocks}" for one in c.list.creators]
+            },
+            .Some(.Flavors(f)) => heard.flavors = ["${one.made_by.creator.text()}/${one.made_by.flavor.text()}" for one in f.matches.flavors],
+            .Some(.HostViewed(v)) => heard.opens = [v.view.opens ?? ""],
+            _ => {},
+        }
+    }
+    heard
+}
+
+/// Why it was refused the last time. Empty: it was not.
+pub fn Bench.reason(mut b: Bench, client: u32) -> str fails { wire.Fault } {
+    let all = b.heard(client)?.fails
+    if all.is_empty() { return "" }
+    if all[all.len() - 1].refusal is .Some(no) { no.reason.clone() } else { "?" }
+}

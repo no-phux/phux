@@ -1,0 +1,231 @@
+/// Who is paired, here or not, for what depends on that: what a block runs that a key starts, and what a move gives to
+/// others. The edge reads the files anew for each such decision, and what it said before counts for none. While it can't
+/// say, only the owner does such things.
+namespace phuxd
+
+/// Everybody with a record that counts, and the links that start a block, used or not. Somebody can be in both.
+pub struct Everybody { pub paired: Vec<Guest> = [], pub starts: Vec<(str, wire.BlockKey)> = [] }
+
+/// The whole answer of the edge. Nothing in it is known where there is no edge that says it, or none in time.
+pub struct WhoIsPaired {
+    /// None: that can't be read, so nobody can say.
+    pub all: Option<Everybody> = .None,
+    /// Whether the owner's own devices come in by who they are on the tailnet. They are in no list.
+    pub tailnet_owner: Option<bool> = .None,
+}
+
+/// What goes on once the edge has said it.
+pub enum Decides {
+    Asks(u32, wire.FromClient),
+    Starts { block: wire.BlockKey, run: wire.RunId, stored: store.Answer },
+    Reviews { block: wire.BlockKey, review: Review, stored: store.Answer },
+    Reviewed(creator.Reviewed),
+    /// Counts for the devices that are away.
+    Posts,
+}
+
+pub struct Who {
+    /// For the decision that is made right now. None: it did not ask.
+    pub now: Option<WhoIsPaired> = .None,
+    priv waits: Vec<(u32, Decides)> = [],
+    /// Until when those of them wait that come back.
+    priv patient: Vec<Patient> = [],
+    /// The blocks that this server itself has run again, until they start.
+    pub comes_back: Vec<wire.BlockKey> = [],
+    /// What did not come back, as nobody could say who is paired. It does when somebody can.
+    priv left: Vec<(wire.BlockKey, wire.RunId)> = [],
+    /// Why it could not be read the last time.
+    pub why: str = "",
+    /// Runs that begin as their block was made, until their creator is told.
+    pub as_made: Vec<wire.RunId> = [],
+    /// It had its time to come, and the doors open without it.
+    pub opens: bool = false,
+    /// This server started, and has no answer of it yet.
+    pub starts: bool = false,
+    /// It missed the first one, and nobody waits for it again until it says something.
+    pub is_mute: bool = false,
+}
+
+/// One that waits longer than the rest, and whether its edge had the time of the rest once.
+@derive(Copy)
+priv struct Patient { number: u32, until: u64, had_time: bool = false }
+
+/// So long the edge has, also to come.
+priv const WHO_NS: u64 = 5_000_000_000
+/// So long a run that comes back waits for an edge that still has to come, or to come again: a computer that has just
+/// started is slow.
+priv const COMES_BACK_NS: u64 = 60_000_000_000
+priv const COMES_BACK: str = "It comes back with all that it had, once phux can read whether a key starts it."
+/// So long a server that starts lets nobody in, if only the edge is missing.
+pub const OPENS_NS: u64 = 1_500_000_000
+
+/// Whether somebody is asked first. Then this is done again when they said it.
+pub fn Host.asks_first(mut h: Host, what: Decides) -> bool {
+    if h.who.now is .Some(_) { return false }
+    // With no key and no link on the disk, none starts a block.
+    if !h.has_edge || !(what is .Asks(_, _)) && !h.may_have_keys { h.knowing(h.without_edge(), what); return true }
+    // Who comes back waits all the same: it would begin without what it had.
+    if h.who.is_mute && !h.comes_back(what) { h.knowing(WhoIsPaired {}, what); return true }
+    // An upgrade does not wait for the edge: the next server tries that again.
+    if h.upgrading.withholds && h.comes_back(what) { h.knowing(WhoIsPaired {}, what); return true }
+    h.calls.last += 1
+    let number = h.calls.last
+    h.who.waits.push((number, what.clone()))
+    if h.comes_back(what) { h.who.patient.push(Patient { number, until: h.now + COMES_BACK_NS }) }
+    h.edge.asks.push((number, .Everybody))
+    h.timer(WHO_NS, .Who(number))
+    true
+}
+
+/// The edge says something.
+pub fn Host.hears_who(mut h: Host) {
+    let was_mute = h.who.is_mute
+    h.who.starts = false
+    h.who.is_mute = false
+    if was_mute { h.tries_what_is_left() }
+}
+
+/// An edge is there, and can be asked.
+pub fn Host.edge_greets(mut h: Host) {
+    h.who.is_mute = false
+    h.tries_what_is_left()
+}
+
+/// Nobody comes without an edge. But a key on disk comes to the next server.
+priv fn Host.without_edge(h: Host) -> WhoIsPaired { WhoIsPaired { all: if h.may_have_keys { .None } else { .Some(Everybody {}) } } }
+
+/// Whether this is of a run that the server itself begins again.
+priv fn Host.comes_back(h: Host, what: Decides) -> bool {
+    match what { .Starts { block, .. } => h.who.comes_back.contains(block), .Reviews { review, .. } => review.is_of_server(), _ => false }
+}
+
+/// The edge went before it said that. What can wait asks the next one.
+pub fn Host.asks_again(mut h: Host, number: u32) -> bool {
+    let at = h.who.patient.find_index({ one => one.number == number && one.until > h.now }) ?? { return false }
+    h.who.patient[at].had_time = false
+    if !h.edge.asks.any({ one => one.0 == number }) { h.edge.asks.push((number, .Everybody)) }
+    true
+}
+
+/// It has not said it in time. One that still has to come was not asked yet.
+pub fn Host.who_is_late(mut h: Host, number: u32) {
+    h.who.is_mute = h.who.starts
+    let Option.Some(at) = (h.who.patient.find_index { one => one.number == number && one.until > h.now }) else { return h.everybody_is(number, WhoIsPaired {}) }
+    if !h.edge.asks.any({ one => one.0 == number }) {
+        if h.who.patient[at].had_time { return h.everybody_is(number, WhoIsPaired {}) }
+        h.who.patient[at].had_time = true
+    }
+    h.timer(WHO_NS, .Who(number))
+}
+
+/// Nobody can say whether a key starts this block, and it would begin as it was made. What its last run left would be
+/// written over, so it stays as it is until somebody can say it.
+pub fn Host.leaves_it(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
+    let name = if h.m.blocks.get_cloned(block) is .Some(row) { "@${row.alias.n}" } else { block.text() }
+    h.notes.push("$name does not run again yet: it can't be read whether a key starts it. What it had is kept. It runs again once phux-edge can read that, or when you run it again yourself")
+    h.who.left.push((block, run))
+    h.says_it_waits(block)
+}
+
+/// Who looks at it sees an end otherwise. The next run takes this away.
+priv fn Host.says_it_waits(mut h: Host, block: wire.BlockKey) {
+    let news = h.live.status(h.m, block, wire.Status { note: .Some(COMES_BACK) }, h.at)
+    h.announce(news)
+}
+
+/// It is known now, so that is not true any more, whatever comes of it.
+pub fn Host.waits_no_more(mut h: Host, block: wire.BlockKey) {
+    let .Some(now) = h.live.blocks.get_cloned(block) else { return }
+    if (now.status ?? wire.Status {}).note != Option.Some(COMES_BACK) { return }
+    let news = h.live.status(h.m, block, wire.Status {}, h.at)
+    h.announce(news)
+}
+
+/// An upgrade begins, so what comes back stays as it is until the next server.
+pub fn Host.leaves_for_next(mut h: Host) { for one in h.who.patient.clone() { h.everybody_is(one.number, WhoIsPaired {}) } }
+
+/// What the next server tries again.
+pub fn Who.left_over(w: Who) -> str { "[${std.text.join(["[${text_of(block)},${text_of(run)}]" for (block, run) in w.left], ",")}]" }
+
+/// What the server before this one left. Where nobody is to be asked, it is tried now.
+pub fn Host.knows_left(mut h: Host, all: [std.json.Value]) {
+    for one in all {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        let block = wire.part_from<wire.BlockKey>(items[0].encode()) ?? { continue }
+        h.who.left.push((block, wire.part_from<wire.RunId>(items[1].encode()) ?? { continue }))
+        h.says_it_waits(block)
+    }
+    if !h.has_edge || !h.may_have_keys { h.tries_what_is_left() }
+}
+
+/// Everybody is let in, whatever still waits for the edge.
+pub fn Host.opens_anyway(mut h: Host) {
+    h.who.opens = true
+    let waits: Vec<wire.BlockKey> = []
+    for one in h.who.waits { if one.1 is .Reviews { block, .. } { if h.comes_back(one.1) { waits.push(block) } } }
+    for block in waits { h.says_it_waits(block) }
+}
+
+/// Somebody can say it again, so what stayed behind is tried once more.
+pub fn Host.tries_what_is_left(mut h: Host) {
+    if h.upgrading.withholds { return }
+    for (block, run) in std.mem.take(mut h.who.left) { h.later(.AgainIfOver(block, run)) }
+}
+
+/// The edge said it, or it is not waited for any more.
+pub fn Host.everybody_is(mut h: Host, number: u32, said: WhoIsPaired) {
+    h.who.patient.retain { one => one.number != number }
+    let n = h.who.waits.find_index({ one => one.0 == number }) ?? { return }
+    let (_, what) = h.who.waits.remove(n) ?? { return }
+    h.edge.asks.retain { one => one.0 != number }
+    h.later(.Decides(said.clone(), what))
+}
+
+pub fn Host.knowing(mut h: Host, said: WhoIsPaired, what: Decides) {
+    h.who.now = .Some(said.clone())
+    match what {
+        .Asks(client, ask) => h.ask(client, ask.clone()),
+        .Starts { block, run, stored } => h.start_with(block, run, stored.clone()),
+        .Reviews { block, review, stored } => h.review_with(block, review, stored),
+        .Reviewed(seen) => h.reviewed(seen),
+        .Posts => h.posts(),
+    }
+    h.who.now = .None
+}
+
+/// All that the edge said for the decision that is made right now, after `asks_first`. Nothing is known for what did not
+/// ask.
+pub fn Host.who_is_paired(h: Host) -> WhoIsPaired { h.who.now.clone() ?? WhoIsPaired {} }
+
+/// None while that can't be read, and for what did not ask.
+pub fn Host.everybody(h: Host) -> Option<Everybody> { h.who_is_paired().all }
+
+/// Whether this client is heard no further: an answer that it waits for depends on who is paired.
+pub fn Host.holds_up(h: Host, client: u32) -> bool { h.who.waits.any { one => if one.1 is .Asks(of, _) { of == client } else { false } } }
+
+/// Whether this run begins once that is known.
+pub fn Host.begins_later(h: Host, key: wire.BlockKey, id: wire.RunId) -> bool {
+    h.who.waits.any { one => if one.1 is .Starts { block, run, .. } { block == key && run == id } else { false } }
+}
+
+/// Whether something waits for it.
+pub fn Host.asks_who(h: Host) -> bool { !h.who.waits.is_empty() }
+
+/// Whether nothing is still to be done that the next server would not know of.
+pub fn Host.is_done(h: Host) -> bool { !h.has_work() && !h.asks_who() }
+
+/// Whether what this client asks may depend on who is paired.
+pub fn Host.depends_on_who(h: Host, i: u64, ask: wire.FromClient) -> bool {
+    match ask {
+        .Apply(m) => {
+            let .RunAgain(op) = m.op else { return !h.clients[i].viewer.rights.is_owners }
+            // What somebody read counts only while no key starts it.
+            if (m.options.clone() ?? []).is_empty() { op.options_digest is .Some(_) || !h.clients[i].viewer.rights.is_owners } else { !h.clients[i].is_the_owner() }
+        },
+        // It does what somebody else asked, or says what a run would begin with.
+        .BlockCall(m) => m.to is .Host && m.method == "host.approve",
+        .BlockRead(m) => m.to is .Host && m.method == "host.review",
+        _ => false,
+    }
+}

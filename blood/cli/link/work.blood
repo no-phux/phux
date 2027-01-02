@@ -1,0 +1,171 @@
+/// Asking the work store, which has the letters and claims: the one here, or that of the hub which this computer joined. And
+/// what to tell a person when that did not work, in the words and codes that the Rust program has.
+namespace phux.work
+
+pub const SCHEMA: str = "phux.coord/v1"
+priv const USAGE: str = "run `phux mail --help` or `phux claim --help` for usage"
+priv const JOIN_AGAIN: str = "fix the [[uplink]] entry `phux host join` wrote, or join again"
+
+/// Why there is no answer. `fault` is `.None` when nobody could be asked.
+/// `is_lost` when the hub was asked and went away before it answered.
+pub struct Wrong { pub fault: Option<mail.Fault>, pub refusal: phux.Refusal, pub is_lost: bool = false }
+
+/// The answer of whoever has the store. Whatever may be asked again was asked again here: nobody who calls this repeats it.
+pub fn asks(request: mail.Request, patience: mail.Patience) -> mail.Reply needs { phux.Io } fails { Wrong } {
+    if has_hub()? { return at_hub_again(request, patience)? }
+    let own = phux.place.program() ?? { fail of_fault(.Keeper { message: "could not find this phux binary" }) }
+    let at = phux.keeper.endpoint()
+    let c = mail.Client { at, build: phux.keeper.build(), starts: .Some(mail.Starts { words: place.in_profile([own, phux.keeper.WORD]), log: "${place.folder(at.store)}/keeper.log" }) }
+    match try c.asks(request, patience) { .Ok(reply) => reply, .Err(why) => fail of_fault(why) }
+}
+
+/// For a wait that lasts `ms` at most. It is over sooner when `lifeline` closes, and then nothing was taken.
+pub fn waits(ms: u64, lifeline: Option<i32>) -> mail.Patience {
+    mail.Patience { reply: std.num.min(ms, mail.MOST_WAIT_MS) * phux.MS + mail.REPLY_NS, lifeline }
+}
+
+pub fn has_hub() -> bool needs { phux.Io } fails { Wrong } {
+    let c = config.load_file(config.config_path(), config.Limits {}) catch { why => fail unset("load hub config: ${why.text()}") }
+    let on: u64 = 0
+    for one in c.config.uplink { if one.enabled { on += 1 } }
+    if on > 1 { fail unset("multiple enabled uplinks; the host-wide mail/claims route is ambiguous") }
+    on == 1
+}
+
+priv fn unset(why: str) -> Wrong { Wrong { fault: .None, refusal: phux.refused("invalid_config", why, JOIN_AGAIN, 2) } }
+
+@derive(std.Json)
+priv struct AtHub { pub reply: Option<str>, pub error: Option<Failed> }
+@derive(std.Json)
+priv struct Failed { pub code: str, pub message: str, pub hint: str = "" }
+
+/// How long a wait that lost its hub looks for it: longer than an upgrade or a restart takes.
+priv const BACK_WITHIN: u64 = 60 * phux.SECOND
+/// The first one gives a hub that leaves time to go.
+priv const PAUSE: i32 = 500
+
+/// A wait changes nothing, so it is asked again when the hub went away, with the rest of its time. One that is over by then
+/// looks once more, for what came meanwhile.
+priv fn at_hub_again(request: mail.Request, patience: mail.Patience) -> mail.Reply needs { phux.Io } fails { Wrong } {
+    let (wants, how) = (request.clone(), patience)
+    let lost_at: Option<u64> = .None
+    loop {
+        let asked = std.sys.Clock.now()
+        let wrong = match try at_hub(wants.line(phux.keeper.build()), how) { .Ok(reply) => return reply, .Err(wrong) => wrong.clone() }
+        // What else was asked for may have been done.
+        let Option.Some(left) = wants.waits_ms() else { fail wrong }
+        let is_away = wrong.is_lost || lost_at is .Some(_) && wrong.fault is .Some(.NotAsked { .. })
+        if !is_away { fail wrong }
+        let now = std.sys.Clock.now()
+        if wrong.is_lost { lost_at = .Some(now); wrong.refusal.remedy = of_fault(.NotAsked { message: "" }).refusal.remedy }
+        if left == 0 || now - (lost_at ?? now) >= BACK_WITHIN { fail wrong }
+        if patience.lifeline is .Some(fd) {
+            if std.os.term_poll(fd, std.os.POLLIN, PAUSE) > 0 { fail of_fault(.Keeper { message: "the waiting caller exited; nothing was taken" }) }
+        } else { std.sys.Clock.sleep(std.time.nanos(PAUSE.to_u64() * phux.MS)) }
+        wants = wants.after((std.sys.Clock.now() - asked) / phux.MS)
+        how = waits(wants.waits_ms() ?? 0, patience.lifeline)
+    }
+}
+
+/// The command line has no network of its own, so `phux-edge` carries the line there.
+priv fn at_hub(line: str, patience: mail.Patience) -> mail.Reply needs { phux.Io } fails { Wrong } {
+    let text = carried(line, patience) catch { why => fail of_fault(.Keeper { message: why.text }) }
+    let said: Option<AtHub> = try std.json.decode<AtHub>(text.trim())
+    let .Some(s) = said else { fail of_fault(.Keeper { message: "phux-edge did not say what the hub answered" }) }
+    if s.error is .Some(e) { fail at_edge(e) }
+    let .Some(reply) = s.reply else { fail unset("phux-edge knows of no hub that this computer joined") }
+    match try mail.Reply.of(std.bytes.of_str(reply)) {
+        .Ok(.Fault(why)) => fail of_fault(why),
+        .Ok(reply) => reply,
+        .Err(why) => fail of_fault(why),
+    }
+}
+
+priv fn at_edge(e: Failed) -> Wrong {
+    if e.code == "invalid_config" { return Wrong { fault: .None, refusal: phux.refused(e.code, e.message, e.hint, 2) } }
+    if e.code == "hub_not_asked" { return of_fault(.NotAsked { message: e.message.clone() }) }
+    let out = of_fault(.Keeper { message: e.message.clone() })
+    out.refusal.message = e.message.clone()
+    out.refusal.remedy = e.hint.clone()
+    out.is_lost = e.code == "hub_lost"
+    out
+}
+
+priv const LOOKS: u64 = 200 * phux.MS
+/// How long the way there may take, beside the answer.
+priv const DIALS: u64 = 10 * phux.SECOND
+
+/// Its input stays open until there is an answer. Once it closes, the edge gives up and the hub hands out nothing.
+priv fn carried(line: str, patience: mail.Patience) -> str needs { phux.Io } fails { phux.Why } {
+    // A hook that says `PHUX_TIMEOUT=2` holds up its agent for as long as this takes.
+    let most = phux.link.patience() catch { no => fail phux.Why { text: no.message } }
+    let args: Vec<str> = ["mail-to-hub", "--within", "${patience.reply / phux.MS}"]
+    if most > 0 { args.append_cloned(["--dials", "${most / phux.MS}"]) }
+    let words = phux.there.edge_to(args) catch { no => fail phux.Why { text: no.message } }
+    let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let child = std.sys.spawn_io(std.sys.argv_command(words), how) catch { why => fail phux.Why { text: phux.line.in_words(why) } }
+    if (try child.write_all(std.bytes.of_str(line))) is .Err(why) { child.abort(); fail phux.Why { text: phux.line.in_words(why) } }
+    let out = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now().saturating_add(patience.reply).saturating_add(DIALS)
+    let is_wanted = true
+    loop {
+        match try child.read_stdout_within(mut out, LOOKS) {
+            .Ok(0) => break,
+            .Ok(_) => {},
+            .Err(why) => if !(why.kind is .TimedOut) || std.sys.Clock.now() > until { child.abort(); fail phux.Why { text: phux.line.in_words(why) } },
+        }
+        if out.len() > mail.MOST_LINE * 2 { child.abort(); fail phux.Why { text: "phux-edge says too much" } }
+        if is_wanted { if patience.lifeline is .Some(fd) { if has_closed(fd) { is_wanted = false; child.close_stdin() } } }
+    }
+    let _ = child.close_exit() ?? .Unknown
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn has_closed(fd: i32) -> bool needs { std.os.Libc } {
+    std.os.term_poll(fd, std.os.POLLIN, 0) > 0
+}
+
+/// What a person and a script read of a fault.
+pub fn of_fault(why: mail.Fault) -> Wrong {
+    let (code, exit, remedy): (str, u8, str) = match why {
+        .OperationConflict { .. } => ("mission_operation_conflict", 1, "inspect the original operation; use a new id only for a deliberately different write"),
+        .UnsupportedSchema { .. } => ("mission_unsupported_schema", 1, "a newer phux wrote this store; `phux update` gets the newest"),
+        .Busy => ("mission_busy", 1, "retry; if it persists, check `keeper.log` beside the work store"),
+        .Stale { .. } => ("mission_busy", 1, "restart the programs that still run the older phux, then retry; repeating this is safe"),
+        .Keeper { .. } | .BadRequest { .. } => ("mission_store", 1, "the write may have committed; reconcile state before retrying. For keyed writes, keep the original operation id and identical arguments; never blindly use a fresh id. Check keeper.log beside the work store"),
+        .NotAsked { .. } => ("mission_store", 1, "see that the hub runs, and with `phux workload list` there that it still knows this computer. An older phux 2.0 on the hub refuses mail and claims until it is updated"),
+        .NoClaim { .. } => ("claim_not_found", 1, "inspect `phux claim list`; acquire anew rather than renewing an expired receipt. If another address took it, such as the pane this agent has left, add `--as @N`"),
+        .NoMail { .. } => ("mail_not_found", 1, "check the id with `phux mail read --all`"),
+        .NotJoined { .. } => ("mail_not_joined", 1, "on the hub run `phux host ticket --mail-only NAME`, then on that machine `phux host join --mail-only -` with the code it prints"),
+        .InvalidOperationId { .. } | .InvalidText { .. } => ("usage_error", 2, USAGE),
+        .Store { .. } => ("mission_store", 1, "check permissions on the work store"),
+    }
+    let refusal = phux.refused(code, why.text(), remedy, exit)
+    refusal.schema = SCHEMA
+    Wrong { fault: .Some(why.clone()), refusal }
+}
+
+/// The same for `mail send`: a script reads whether the letter may be there, and by what it asks for it again.
+pub fn Wrong.of_send(w: Wrong, operation: str, is_json: bool) -> phux.Refusal {
+    let out = w.refusal.clone()
+    let .Some(why) = w.fault else { return out }
+    let is_open = why is .Keeper { .. } | .BadRequest { .. } | .Store { .. } | .OperationConflict { .. }
+    // Nobody has to look for a letter that was never there.
+    let is_settled = why is .NotAsked { .. } | .NotJoined { .. }
+    if !is_json && is_settled { return out }
+    if !is_json { out.remedy = "work-store operation id: ${operation}; keep it for reconciliation\n${out.remedy}"; return out }
+    out.of_work(operation, if is_open { "unknown" } else { "not_applied" })
+}
+
+/// What a letter is said as in the chat `block`. It is the same each time, so a letter that is sent again, also by the Rust
+/// program, is said there once.
+pub fn chat_operation(operation: str, block: str) -> wire.OperationId {
+    let both = std.bytes.of_str("${operation} ${block}")
+    wire.OperationId { hi: mixed(0xcbf29ce484222325, both).swap_bytes(), lo: mixed(0x84222325cbf29ce4, both).swap_bytes() }
+}
+
+priv fn mixed(seed: u64, bytes: [u8]) -> u64 {
+    let out = seed
+    for b in bytes { out = (out ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    out
+}

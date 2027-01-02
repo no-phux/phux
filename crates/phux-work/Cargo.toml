@@ -12,13 +12,18 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["store"]
+# The store itself and its keeper. Everybody else asks the keeper.
+store = ["dep:jiff", "dep:rusqlite"]
+
 [dependencies]
-jiff.workspace = true
+jiff = { workspace = true, optional = true }
 getrandom = "0.4"
 phux-config-core.workspace = true
 # `flock` for the exclusive writer lock and `poll` for the keeper's idle exit.
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "event"] }
-rusqlite.workspace = true
+rusqlite = { workspace = true, optional = true }
 # The coordination documents publish their own JSON Schemas (MCP output schemas).
 schemars = "1.2.3"
 serde.workspace = true

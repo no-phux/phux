@@ -1,0 +1,112 @@
+namespace mission
+
+priv const ALL: str = r#"See who does what for one goal, and what is done
+
+A mission is a session with a goal and a list of tasks. What each agent does is
+read from its pane at that moment, so nobody keeps it up to date. Without an
+action it shows the mission of this session, or all there are. The tasks go when
+the session is killed, and `phux kill` names them first.
+
+Usage: phux mission [-s SESSION] [-w] [ACTION] [ARGUMENT]...
+
+Actions:
+  new GOAL                 Give a session a goal
+  add TITLE                Add a task and print its number
+  show [N]                 Show a task: its brief, what was said, and its proof
+  start N [INTEGRATION]    Start an agent in a new tab and give it a task
+  take N                   Say that a pane does a task
+  say TEXT                 Say in one line how a task goes
+  done -- CHECK            Say that a task is done, and prove it
+  drop N                   Take a task off the list without doing it
+  reopen N                 Open a task again that was done or dropped
+  import [REPO]            Bring the tasks that phux 1.x kept on this computer
+  help ACTION              Say more of one of these
+
+Flags:
+  -s, --session <SESSION>  Its session. Default: this one, or the only one
+  -w, --watch              Keep showing it as it changes, until Ctrl-C. With
+                           `--json`, one document a line
+      --remote <HOST>      The missions of another computer
+      --json               Print JSON instead of text
+      --color <WHEN>       Colour: auto (default), always, never
+
+Exit status: 0 success; 1 refused, or a check that failed; 2 the command line
+was refused.
+
+Examples:
+    $ phux mission new "Ship the login page"
+    $ phux mission add "fix the redirect" -m "It loses the query."
+    $ phux mission start 1 claude-code
+    $ phux mission done -- just test"#
+
+priv const EACH: [(str, str); 11] = [
+    ("new", r#"Give a session a goal
+
+Usage: phux mission new [-s SESSION] GOAL
+
+Without `-s` it is the session that this is typed in, else the only one, if no
+other mission runs there. Said again it changes the goal and keeps the tasks."#),
+    ("add", r#"Add a task and print its number
+
+Usage: phux mission add [-m BRIEF] TITLE
+
+  TITLE                One line that names it
+  -m, --brief <TEXT>   The brief: all that whoever does it has to know. `-`
+                       reads it from stdin"#),
+    ("show", r#"Show a task: its brief, what was said, and its proof
+
+Usage: phux mission show [N]
+
+  N    The task's number. Default: the one that this pane does"#),
+    ("start", r#"Start an agent in a new tab and give it a task
+
+Usage: phux mission start [-c DIR] N [INTEGRATION] [-- EXTRA...]
+
+The agent is told to read the task with `phux mission show`; the brief is never
+on a command line.
+
+  N               The task's number
+  INTEGRATION     What to launch (from `phux launch --list`). Default: the only
+                  one there is
+  EXTRA           More arguments for the agent. What it is told comes after them
+  -c, --cwd <DIR> The folder it works in. Default: the current one"#),
+    ("take", r#"Say that a pane does a task
+
+Usage: phux mission take [--block TARGET] N
+
+  N                  The task's number
+  --block <TARGET>   That pane. Default: the one this is typed in"#),
+    ("say", r#"Say in one line how a task goes
+
+Usage: phux mission say [-t N] TEXT
+
+  TEXT             What works now, and what is next
+  -t, --task <N>   The task's number. Default: the one that this pane does"#),
+    ("done", r#"Say that a task is done, and prove it
+
+Usage: phux mission done [-t N] [-m TEXT] [-- CHECK...]
+
+Runs CHECK here. The task is done only if it ends with 0, and keeps the command,
+how long it took and the commit it ran on, and the pane it was typed in. Without
+a command it is done and not checked.
+
+  -t, --task <N>      The task's number. Default: the one that this pane does
+  -m, --note <TEXT>   One line about it"#),
+    ("drop", "Take a task off the list without doing it\n\nUsage: phux mission drop N"),
+    ("reopen", "Open a task again that was done or dropped\n\nUsage: phux mission reopen N"),
+    ("import", r#"Bring the tasks that phux 1.x kept on this computer
+
+Usage: phux mission import [REPO]
+
+Each comes once, however often this is said. What phux 1.x kept stays where it
+is, unchanged.
+
+  REPO   Only those of this repository, as phux 1.x named it: github.com/acme/web"#),
+    ("list", "Show the mission of this session, or all there are\n\nUsage: phux mission [-s SESSION] [-w]"),
+]
+
+pub fn help_of(command: str) -> str fails { No } {
+    if command.is_empty() { return ALL.clone() }
+    for (name, said) in EACH { if name == command { return said.clone() } }
+    fail misuse("`phux mission` has no action ${quoted(command)}", "")
+}

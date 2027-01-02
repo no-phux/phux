@@ -1,0 +1,162 @@
+/// Values that are written in more than one way.
+namespace config
+
+/// Parameterized action. Per-action argument validation lives in the
+/// dispatcher, not here.
+@derive(Setting)
+pub struct ParamAction {
+    /// The action name. Hooks spell it `kind`; both are accepted. An older
+    /// name (`new-window`) reads as the one it stands for (`new-tab`).
+    pub action: str,
+    @config.Setting(rest: true)
+    pub rest: Named<toml.Value> = Named { all: [] },
+}
+
+/// Long-form widget spec; options are validated per kind by
+/// [`crate::widget::validate`].
+@derive(Setting)
+pub struct WidgetSpec {
+    /// Widget kind (see `docs/reference/widgets.md`).
+    pub kind: str,
+    @config.Setting(rest: true)
+    pub rest: Named<toml.Value> = Named { all: [] },
+}
+
+/// A named cursor blink speed.
+@derive(Copy, std.Eq, Setting)
+pub enum BlinkSpeed {
+    /// When the program asks, at Ghostty's 600 ms.
+    Program,
+    /// Never, even when the program asks.
+    Off,
+    /// When the program asks, at 900 ms.
+    Slow,
+    /// When the program asks, at 600 ms.
+    Normal,
+    /// When the program asks, at 350 ms.
+    Fast,
+}
+
+/// `[rune] option-as-meta`: which Option keys send Meta.
+@derive(Copy, std.Eq, Setting)
+pub enum OptionAsMeta {
+    /// Both Option keys compose the layout's characters (å, ∑).
+    Off,
+    /// Both Option keys send Meta.
+    Both,
+    /// The left Option key sends Meta; the right one composes.
+    Left,
+    /// The right Option key sends Meta; the left one composes.
+    Right,
+}
+
+/// An action attached to a binding, hook, or status slot: a bare name or an
+/// inline table (`docs/config.md`).
+pub struct Action {
+    pub name: str,
+    /// In the order of their names. A bare name has none.
+    pub args: Option<Vec<toml.Entry>> = .None,
+}
+
+impl Setting for Action {
+    fn shape() -> Shape {
+        either("Action", "An action attached to a binding, hook, or status slot: a bare name or an\ninline table (`docs/config.md`).", [
+            (.Text, "`\"detach\"`. An older name (`new-window`) reads as the one it stands\nfor (`new-tab`)."),
+            (Setting.shape<ParamAction>(), "`{ action = \"new-pane\", direction = \"vertical\" }`."),
+        ])
+    }
+    fn start() -> Action { Action { name: "noop" } }
+    fn read(value: toml.Value) -> Action {
+        let .Table(entries) = value else { return Action { name: canonical_action(config.internal.said(value)) } }
+        let name = value.get_str("action") ?? (value.get_str("kind") ?? "")
+        Action { name: canonical_action(name), args: .Some([e.clone() for e in entries if e.key != "action" && e.key != "kind"]) }
+    }
+    fn write(value: Action) -> std.json.Value {
+        let .Some(args) = value.args else { return config.internal.text(value.name) }
+        let pairs: Vec<(str, std.json.Value)> = [("action", config.internal.text(value.name))]
+        for e in args { pairs.push((e.key.clone(), Setting.write(e.value))) }
+        config.internal.record(pairs)
+    }
+}
+
+pub fn Action.arg(a: Action, key: str) -> Option<toml.Value> {
+    for e in a.args? { if e.key == key { return .Some(e.value.clone()) } }
+    .None
+}
+
+/// A status-bar widget: a bare kind (`"session"`) or an inline table with
+/// `kind` plus options (`docs/status-bar.md#widget-kinds`).
+pub struct Widget { pub kind: str, pub options: Option<Vec<toml.Entry>> = .None }
+
+impl Setting for Widget {
+    fn shape() -> Shape {
+        either("Widget", "A status-bar widget: a bare kind (`\"session\"`) or an inline table with\n`kind` plus options (`docs/status-bar.md#widget-kinds`).", [
+            (.Text, "Shorthand for `{ kind = \"...\" }`."), (Setting.shape<WidgetSpec>(), "`kind` plus options."),
+        ])
+    }
+    fn start() -> Widget { Widget { kind: "" } }
+    fn read(value: toml.Value) -> Widget {
+        let .Table(entries) = value else { return Widget { kind: config.internal.said(value) } }
+        Widget { kind: value.get_str("kind") ?? "", options: .Some([e.clone() for e in entries if e.key != "kind"]) }
+    }
+    fn write(value: Widget) -> std.json.Value {
+        let .Some(options) = value.options else { return config.internal.text(value.kind) }
+        let pairs: Vec<(str, std.json.Value)> = [("kind", config.internal.text(value.kind))]
+        for e in options { pairs.push((e.key.clone(), Setting.write(e.value))) }
+        config.internal.record(pairs)
+    }
+}
+
+/// `font-family` as written: one string or a list.
+pub struct Families { pub all: str }
+
+impl Setting for Families {
+    fn shape() -> Shape { either("Families", "`font-family` as written: one string or a list.", [(.Text, ""), (.Many { of: [.Text] }, "")]) }
+    fn start() -> Families { Families { all: "" } }
+    fn read(value: toml.Value) -> Families { Families { all: if value is .Array(items) { std.text.join([config.internal.said(i) for i in items], ", ") } else { config.internal.said(value) } } }
+    fn write(value: Families) -> std.json.Value { config.internal.text(value.all) }
+}
+
+/// `[rune] cursor-blink`: a named speed, or a phase in milliseconds.
+@derive(Copy)
+pub enum CursorBlink { Speed(BlinkSpeed), Millis(u16) }
+
+impl Setting for CursorBlink {
+    fn shape() -> Shape {
+        either("CursorBlink", "`[rune] cursor-blink`: a named speed, or a phase in milliseconds.", [
+            (Setting.shape<BlinkSpeed>(), "`\"program\"`, `\"off\"`, `\"slow\"`, `\"normal\"` or `\"fast\"`."), (Setting.shape<u16>(), "Each phase, on or off, in milliseconds."),
+        ])
+    }
+    fn start() -> CursorBlink { .Speed(.Program) }
+    fn read(value: toml.Value) -> CursorBlink { if value is .Int(_) { .Millis(Setting.read<u16>(value)) } else { .Speed(Setting.read<BlinkSpeed>(value)) } }
+    fn write(value: CursorBlink) -> std.json.Value { match value { .Speed(speed) => Setting.write(speed), .Millis(n) => Setting.write(n) } }
+}
+
+/// `option-as-meta` as written: a choice, or the switch it used to be.
+@derive(Copy)
+pub struct OptionKeys { pub keys: OptionAsMeta }
+
+impl Setting for OptionKeys {
+    fn shape() -> Shape { either("OptionKeys", "`option-as-meta` as written: a choice, or the switch it used to be.", [(.Switch, ""), (Setting.shape<OptionAsMeta>(), "")]) }
+    fn start() -> OptionKeys { OptionKeys { keys: .Off } }
+    fn read(value: toml.Value) -> OptionKeys { OptionKeys { keys: if value is .Bool(on) { if on { .Both } else { .Off } } else { Setting.read<OptionAsMeta>(value) } } }
+    fn write(value: OptionKeys) -> std.json.Value { Setting.write(value.keys) }
+}
+
+/// `sound`: off, the system's alert sound, or a named or file sound.
+pub enum ActivitySound { On(bool), Named(str) }
+
+impl Setting for ActivitySound {
+    fn shape() -> Shape {
+        either("ActivitySound", "`sound`: off, the system's alert sound, or a named or file sound.", [
+            (.Switch, "`false` is silent; `true` plays the system's alert sound."), (.Text, "A macOS system sound's name, or a path to a sound file."),
+        ])
+    }
+    fn start() -> ActivitySound { .On(false) }
+    fn read(value: toml.Value) -> ActivitySound { if value is .Bool(on) { .On(on) } else { .Named(config.internal.said(value)) } }
+    fn write(value: ActivitySound) -> std.json.Value { match value { .On(on) => Setting.write(on), .Named(name) => Setting.write(name) } }
+}
+
+priv fn either(name: str, doc: str, of: Vec<(Shape, str)>) -> Shape {
+    .Either { name: name.clone(), doc: doc.clone(), of: [One { shape: shape.clone(), doc: about.clone() } for (shape, about) in of] }
+}

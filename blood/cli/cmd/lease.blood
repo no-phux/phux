@@ -1,0 +1,81 @@
+/// `phux take` and `phux give`: who alone may type into a block.
+namespace phux.lease
+
+/// Take exclusive input control of a pane for a while
+///
+/// While held, only your input reaches the pane: every connection of the principal you act as (on the owner socket,
+/// every local client) may type, and everyone else's keystrokes and `send-keys` are locked out. The lease outlives
+/// this command and holds until `--ttl` passes or `phux give`. To hold it only while attached, use `phux attach
+/// --take` or the `take-input` key.
+@derive(phux.Verb)
+@phux.Verb(name: "take", heading: "Agents", order: 69, examples: "phux take --ttl 10m @7\nphux take --ttl 300 @7", after: "See also: `phux give` hands control back, and `phux claim` reserves file paths rather than a pane.")
+pub struct Take {
+    /// Target selector (resolves to one pane).
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// How long to hold the lease before the server releases it. A bare number is seconds; 1s to 4294967s.
+    @phux.Verb(flag: "--ttl", value: "DURATION")
+    pub ttl: Ttl,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Held>,
+}
+
+/// Give back input control taken with `take`
+///
+/// Releases a lease you took with `phux take`. Someone else's lease (another principal's, or a `phux attach
+/// --take`) is refused, not released: release that with its `give-input` key or by detaching. A no-op if nobody
+/// holds the pane. TARGET is a selector.
+@derive(phux.Verb)
+@phux.Verb(name: "give", heading: "Agents", order: 70, examples: "phux give @7\nphux give --json @7", after: "See also: `phux take` takes control, and `phux claim` reserves file paths rather than a pane.")
+pub struct Give {
+    /// Target selector (resolves to one pane).
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Held>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Held {
+    pub schema_version: u32 = 1,
+    /// Its number here. Nothing for a block of another computer.
+    pub terminal_id: Option<u32>,
+    pub block: str,
+    pub held: bool,
+    pub ttl_secs: Option<u32>,
+}
+
+/// How long one is held, in whole seconds.
+@derive(Copy, Eq, Show)
+pub struct Ttl { pub secs: u32 }
+
+priv const LONGEST: u64 = 4294967
+
+impl cli.Value for Ttl {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Ttl fails { cli.ValueError } {
+        let typed = texts[texts.len() - 1].clone()
+        let ns = phux.duration(typed, phux.SECOND)?
+        if ns < phux.SECOND || ns > LONGEST * phux.SECOND { fail phux.unfit(typed, "must be between 1s and ${LONGEST}s") }
+        Ttl { secs: phux.Seconds { ns }.up().to_u32() }
+    }
+}
+
+/// It goes on when this command is gone.
+pub fn take(c: Take, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { claim(c.target, .Take, .Some(c.ttl.secs), mut out)? }
+pub fn give(c: Give, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { claim(c.target, .Release, .None, mut out)? }
+
+priv fn claim(target: str, claim: wire.Hold, secs: Option<u32>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of(mut out, target)?
+    let found = l.block(rest)?
+    let id = l.number()
+    try {
+        l.send(client.LeaseClaim { request_id: id, block: found.block, claim, for_ms: if secs is .Some(s) { .Some(s * 1000) } else { .None } })?
+        loop { if l.answer(id)? is .Done(d) && d.request_id == id { break } }
+    } catch { why => fail phux.link.refusal(why) }
+    if out.json { out.answer(Held { terminal_id: found.at.local(), block: found.block.block.text(), held: secs is .Some(_), ttl_secs: secs }) }
+    else if secs is .Some(s) { out.line("phux: took the wheel of ${target} (expires in ${s}s)") }
+    else { out.line("phux: released the wheel of ${target}") }
+    0
+}

@@ -1,0 +1,25 @@
+/// Which of all that is ready has its turn in a round of the loop. A program that writes without end is ready in each
+/// round, and to read and draw it takes longer than all else. So what somebody types and what comes back of it go
+/// first, in a round without the output of others.
+namespace phuxd
+
+@derive(Copy)
+pub enum Turn {
+    /// A client said something, or a program wrote for the first time since somebody typed there.
+    Typing,
+    /// Other programs wrote.
+    Output,
+    Other,
+}
+
+@derive(Copy)
+pub struct Turns { priv waited: bool = false }
+
+/// Whether programs wrote and nothing else happened, as in nearly each round while one writes without end.
+pub fn is_flood(ready: Vec<Turn>) -> bool { !ready.is_empty() && !ready.any({ one => !(one is .Output) }) }
+
+/// Whether output waits for the next round. It never waits twice, so nobody who types without end can hold it up.
+pub fn Turns.next(mut t: Turns, ready: Vec<Turn>) -> bool {
+    t.waited = !t.waited && ready.any({ one => one is .Typing }) && ready.any({ one => one is .Output })
+    t.waited
+}

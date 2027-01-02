@@ -1,0 +1,59 @@
+/// The commands under `Tabs and panes`.
+namespace phux
+
+@derive(Family)
+pub enum Panes {
+    Snapshot(phux.snapshot.Snapshot),
+    SendKeys(phux.send_keys.SendKeys),
+    Run(phux.run.Run),
+    Wait(phux.wait.Wait),
+    @Family(with: true) Tag(phux.tag.Tag),
+    Mv(phux.mv.Mv),
+    SwapPane(phux.swap_pane.SwapPane),
+    InsertPane(phux.insert_pane.InsertPane),
+    @Family(with: true) Slot(phux.slot.Slot),
+    Lock(phux.lock.Lock),
+    Unlock(phux.lock.Unlock),
+    Reopen(phux.reopen.Reopen),
+    Spawn(phux.spawn.Spawn),
+    Upload(phux.upload.Upload),
+    Paste(phux.paste.Paste),
+    Resize(phux.resize.Resize),
+    OpenUrl(phux.open_url.OpenUrl),
+    @Family(with: true) Clipboard(phux.clipboard.Clipboard),
+    Show(phux.show.Show),
+    Search(phux.search.Search),
+    Watch(phux.watch.Watch),
+    On(phux.on.On),
+    @Family(with: true) Git(phux.git.Git),
+    @Family(with: true) Data(phux.data.Data),
+}
+
+pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io, terminal.Sys } fails { Refusal } {
+    match c {
+        .Snapshot(one) => phux.snapshot.run(one, mut out)?,
+        .SendKeys(one) => phux.send_keys.run(one, mut out)?,
+        .Run(one) => phux.run.go(one, mut out)?,
+        .Wait(one) => phux.wait.run(one, mut out)?,
+        .Tag(one) => phux.tag.run(one, mut out)?,
+        .Mv(one) => phux.mv.run(one, mut out)?,
+        .SwapPane(one) => phux.swap_pane.run(one, mut out)?,
+        .InsertPane(one) => phux.insert_pane.run(one, mut out)?,
+        .Slot(one) => phux.slot.run(one, mut out)?,
+        .Lock(one) => phux.lock.lock(one, mut out)?,
+        .Unlock(one) => phux.lock.unlock(one, mut out)?,
+        .Reopen(one) => phux.reopen.run(one, mut out)?,
+        .Spawn(one) => phux.spawn.run(one, mut out)?,
+        .Upload(one) => phux.upload.run(one, mut out)?,
+        .Paste(one) => phux.paste.run(one, mut out)?,
+        .Resize(one) => phux.resize.run(one, mut out)?,
+        .OpenUrl(one) => phux.open_url.run(one, mut out)?,
+        .Clipboard(one) => phux.clipboard.run(one, mut out)?,
+        .Show(one) => phux.show.run(one, mut out)?,
+        .Search(one) => phux.search.run(one, mut out)?,
+        .Watch(one) => phux.watch.run(one, mut out)?,
+        .On(one) => phux.on.run(one, mut out)?,
+        .Git(one) => phux.git.run(one, mut out)?,
+        .Data(one) => phux.data.run(one, mut out)?,
+    }
+}

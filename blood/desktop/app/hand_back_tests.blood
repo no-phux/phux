@@ -1,0 +1,26 @@
+/// Android's Back in the phone layout.
+namespace desk.app
+
+test "the system's back takes the steps of the swipe and asks for the computers only from the sessions" {
+    for (wide, high) in [(393.0f32, 852.0f32), (951.0f32, 669.0f32)] {
+        let s = held(wide, high)?
+        s.app.hand = .Some(desk.base.Hand { safe: BARS, far: true })
+        s.app.windows[0].to_front()
+        s.does("settings")?
+        s.app.told(0, .Settings(.Section { first: 0 }))
+        s.did = true
+        let _ = s.turn(2)?
+        assert [o.what.clone() for o in s.app.windows[0].facts.over] == ["sheet", "section"]
+        s.does("back-out")?
+        assert [o.what.clone() for o in s.app.windows[0].facts.over] == ["sheet"]
+        s.does("back-out")?
+        assert s.app.windows[0].facts.over.is_empty() && !s.app.pair_requested
+        if s.app.windows[0].facts.compact() {
+            assert s.app.windows[0].facts.focus is .Some(_)
+            s.does("back-out")?
+            assert s.app.windows[0].covers_panes() && !s.app.pair_requested
+        }
+        s.does("back-out")?
+        assert s.app.pair_requested && s.app.windows[0].facts.list is .Some(_)
+    }
+}

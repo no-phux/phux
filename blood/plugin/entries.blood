@@ -1,0 +1,232 @@
+/// What a `phux-plugin.toml` may say. Each part is read as it is written here, and `read.blood` checks what a type
+/// can not say.
+namespace plugin
+
+/// The whole file.
+@derive(config.Setting)
+pub struct Package {
+    /// The one name that no other plugin has, such as `com.example.board`.
+    pub id: str,
+    pub name: str,
+    pub version: str,
+    /// Oldest phux version the manifest targets.
+    @config.Setting(key: "min_phux_version")
+    pub min_phux_version: str,
+    /// The newest form this manifest has parts for: `1`, the default, or a newer one, whose parts an older phux
+    /// leaves out instead of refusing the plugin.
+    pub manifest: Option<u32> = .None,
+    /// The Lua API revision the plugin's Lua was written for, as Rex's `rex_api`. phux refuses a plugin that needs a
+    /// newer one.
+    @config.Setting(key: "rex_api")
+    pub rex_api: Option<u32> = .None,
+    pub description: Option<str> = .None,
+    /// The word that this plugin brings to `phux`: with `board`, `phux board show` runs the action `show`.
+    pub command: Option<str> = .None,
+    /// The action that the word runs by itself, and with options behind it.
+    @config.Setting(key: "command_default")
+    pub command_default: Option<str> = .None,
+    pub platforms: Option<Vec<Platform>> = .None,
+    pub build: Vec<Build> = [],
+    pub agents: Vec<Agent> = [],
+    pub actions: Vec<Action> = [],
+    pub events: Vec<Event> = [],
+    pub panes: Vec<Pane> = [],
+    pub links: Vec<LinkHandler> = [],
+    pub profiles: Vec<Profile> = [],
+    /// What `profiles` was called before.
+    pub workspaces: Vec<Profile> = [],
+    pub widgets: Vec<Widget> = [],
+    pub sidebar: Vec<Sidebar> = [],
+    pub themes: Vec<Theme> = [],
+    /// Programs that the server keeps running.
+    pub startup: Vec<Startup> = [],
+    /// Programs that make tiles. The server starts one when a tile of it is asked for.
+    pub creators: Vec<Creator> = [],
+    /// What it keeps with a session. The question before a session ends names it.
+    pub keeps: Vec<Keep> = [],
+    /// Programs that read the conversations of agents. The server starts one while someone looks at a conversation.
+    pub talks: Vec<Talk> = [],
+    /// In-app UI for the desktop app: scripts in a confined engine with only the capabilities listed.
+    pub ui: Option<Ui> = .None,
+    /// Lua event scripts the server keeps running, and what they may reach.
+    pub lua: Option<Lua> = .None,
+}
+
+/// The JSON Schema of `phux-plugin.toml`, for editors: docs/spec/plugin.schema.json.
+pub fn json_schema() -> str { config.schema_of<Package>("PluginManifest", []) }
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Platform { Linux, Macos, Windows }
+
+/// Whether a list of platforms has this computer. Without a list, every one is meant.
+pub fn allowed_here(platforms: Option<Vec<Platform>>) -> bool {
+    let all = platforms ?? { return true }
+    let here: Platform = match std.os.target() { .MacOs => .Macos, .Windows => .Windows, _ => .Linux }
+    all.contains(here)
+}
+
+/// A step that makes the plugin ready after it was fetched.
+@derive(config.Setting)
+pub struct Build {
+    pub platforms: Option<Vec<Platform>> = .None,
+    /// The program and its words. There is no shell.
+    pub command: Vec<str>,
+}
+
+/// An agent that the plugin knows, with what holds while nobody says more.
+@derive(config.Setting)
+pub struct Agent {
+    pub id: str,
+    pub label: str,
+    pub description: Option<str> = .None,
+    pub state: AgentState = .Unknown,
+    pub attention: Attention = .Normal,
+    pub contexts: Vec<str> = [],
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum AgentState {
+    /// State cannot be determined yet.
+    Unknown,
+    /// Agent is available and not actively working.
+    Idle,
+    /// Agent is currently doing work.
+    Working,
+    /// Agent is waiting for human input or otherwise blocked.
+    Blocked,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Attention { None, Low, Normal, High }
+
+/// Something that a person can run: from a key, from the palette, or by its name.
+@derive(config.Setting)
+pub struct Action {
+    pub id: str,
+    pub title: str,
+    pub description: Option<str> = .None,
+    pub contexts: Vec<str> = [],
+    pub platforms: Option<Vec<Platform>> = .None,
+    pub command: Vec<str>,
+    /// Keys after the prefix, such as `g s`. What the person bound wins.
+    pub keys: Option<str> = .None,
+    /// A chord for every client, such as `ctrl+alt+f`.
+    pub shortcut: Option<str> = .None,
+    pub protocol: Protocol = .Legacy,
+    /// What it asks of the client that runs it. Only with `stdio-v1`.
+    pub capabilities: Vec<Capability> = [],
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Protocol {
+    /// Ordinary command with captured output.
+    Legacy,
+    /// Bounded newline-delimited JSON dialogue.
+    @config.Setting(key: "stdio-v1")
+    StdioV1,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Capability {
+    /// Searchable selection on the invoking client.
+    @config.Setting(key: "client.pick") ClientPick,
+    /// Text input on the invoking client.
+    @config.Setting(key: "client.input") ClientInput,
+    /// Captured-session pane facts.
+    @config.Setting(key: "panes.read") PanesRead,
+    /// Authorized path search on the captured pane's host and cwd.
+    @config.Setting(key: "paths.read") PathsRead,
+    /// Client-local focus.
+    @config.Setting(key: "panes.focus") PanesFocus,
+    /// Client-local arrangement resize.
+    @config.Setting(key: "panes.resize") PanesResize,
+    /// Open a manifest-declared pane.
+    @config.Setting(key: "panes.open") PanesOpen,
+    /// Close invocation-owned presentation.
+    @config.Setting(key: "panes.close") PanesClose,
+    /// Paste through ordinary untrusted-input admission.
+    @config.Setting(key: "panes.paste") PanesPaste,
+    /// Client-local notice.
+    @config.Setting(key: "client.notify") ClientNotify,
+}
+
+/// A program that the server runs when something happens.
+@derive(config.Setting)
+pub struct Event {
+    pub id: str,
+    pub title: str,
+    pub description: Option<str> = .None,
+    /// One of `config.HOOK_EVENTS`.
+    pub on: str,
+    pub platforms: Option<Vec<Platform>> = .None,
+    pub command: Vec<str>,
+}
+
+/// A program that a person opens beside what they see.
+@derive(config.Setting)
+pub struct Pane {
+    pub id: str,
+    pub title: str,
+    pub description: Option<str> = .None,
+    pub platforms: Option<Vec<Platform>> = .None,
+    pub placement: Placement = .Overlay,
+    pub command: Vec<str>,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Placement {
+    /// Floating over the others, in no tab. It closes when its program ends.
+    Overlay,
+    /// Beside the one in front.
+    Split,
+    /// In a tab of its own.
+    Tab,
+    /// Alone on the screen.
+    Zoomed,
+}
+
+/// What opens a link that somebody clicks.
+@derive(config.Setting)
+pub struct LinkHandler {
+    pub id: str,
+    pub title: str,
+    pub description: Option<str> = .None,
+    pub contexts: Vec<str> = [],
+    pub schemes: Vec<str> = [],
+    /// Whole links, with `*` for anything.
+    pub patterns: Vec<str> = [],
+    pub platforms: Option<Vec<Platform>> = .None,
+    @config.Setting(key: "run_on")
+    pub run_on: RunOn = .Client,
+    pub command: Vec<str>,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum RunOn {
+    /// On the machine that clicked, with the pane's host as context.
+    Client,
+    /// In a split beside the pane, on the machine that runs it.
+    PaneHost,
+}
+
+/// Parts of the plugin that belong together.
+@derive(config.Setting)
+pub struct Profile {
+    pub id: str,
+    pub title: str,
+    pub description: Option<str> = .None,
+    pub contexts: Vec<str> = [],
+    pub agents: Vec<str> = [],
+    pub actions: Vec<str> = [],
+    pub events: Vec<str> = [],
+    pub panes: Vec<ProfilePane> = [],
+}
+
+@derive(config.Setting)
+pub struct ProfilePane {
+    pub id: str,
+    /// The `id` of one of `panes`.
+    pub pane: str,
+    pub role: str,
+    pub description: Option<str> = .None,
+}

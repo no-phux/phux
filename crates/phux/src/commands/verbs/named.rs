@@ -14,6 +14,7 @@ pub(super) async fn ask(socket: &Path) -> Result<Server, Refusal> {
         link: connect(socket).await?,
         json: false,
         socket: socket.to_owned(),
+        waits: false,
     })
 }
 

@@ -81,6 +81,10 @@ pub fn phux_command(home: &Path, socket: &Path) -> Command {
         .env("PHUX_SOCKET", socket)
         .env("PHUX_REC_MARK_DIR", home.join("marks"))
         .current_dir(home);
+    // `just server-judge --late`: what many clients ask at once takes its time.
+    if std::env::var_os("PHUX_TEST_STORE_WAIT_MS").is_some() {
+        command.env("PHUX_TIMEOUT", "90");
+    }
     command
 }
 

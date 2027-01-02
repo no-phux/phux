@@ -5,17 +5,10 @@ use std::io::Read as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use phux_config::{AuditReads, KeepAwake};
-use phux_resource::creator::Creator;
-use phux_server::hub::SatelliteSource;
-use phux_server::server::{
-    Config, JUDGES_WITHIN, Listen, Programs, SOCKET, Settings, Start, serve,
-};
+use phux_edge::place::SOCKET;
 use tempfile::TempDir;
-use tokio_util::sync::CancellationToken;
 
 use crate::person::configure;
 
@@ -39,8 +32,16 @@ pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Opt
     }
 }
 
+/// What a server runs as, for a test that puts another program in its place.
+pub fn serving() -> PathBuf {
+    crate::runner::serving(crate::runner::phux_bin().as_ref())
+}
+
 /// Where cargo built one of the programs.
 pub fn built(name: &str) -> OsString {
+    if name == "phux" {
+        return crate::runner::phux_bin().into();
+    }
     let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
     let binary = names.iter().find_map(std::env::var_os);
     binary.expect("cargo says where it built it")
@@ -56,7 +57,7 @@ pub fn program(home: &Path) -> Command {
     program_at(&built("phux"), home)
 }
 
-fn program_at(at: &OsStr, home: &Path) -> Command {
+pub fn program_at(at: &OsStr, home: &Path) -> Command {
     let mut command = Command::new(at);
     command
         .env_clear()
@@ -81,6 +82,14 @@ fn program_at(at: &OsStr, home: &Path) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    command
+}
+
+/// The same for a released phux, which keeps its things where a development build
+/// has them.
+pub fn released_at(at: &Path, home: &Path) -> Command {
+    let mut command = program_at(at.as_os_str(), home);
+    command.env("PHUX_PROFILE", "dev");
     command
 }
 
@@ -140,13 +149,22 @@ impl Server {
         Self { home, child }
     }
 
+    /// One as in [`released_at`].
+    pub fn released(home: TempDir, program: &Path) -> Self {
+        let child = Self::starts(home.path(), released_at(program, home.path()));
+        Self { home, child }
+    }
+
     fn start(home: &Path, by: Option<&Path>) -> Child {
-        let socket = home.join(AT).join(SOCKET);
-        drop(std::fs::remove_file(&socket));
         let built = built("phux");
         let by = by.map_or(built.as_os_str(), Path::as_os_str);
+        Self::starts(home, program_at(by, home))
+    }
+
+    fn starts(home: &Path, mut command: Command) -> Child {
+        let socket = home.join(AT).join(SOCKET);
+        drop(std::fs::remove_file(&socket));
         std::fs::create_dir_all(home.join("tmp")).unwrap();
-        let mut command = program_at(by, home);
         let child = command.stderr(Stdio::inherit()).spawn().unwrap();
         // The file is there a moment before anyone listens.
         until("a socket", || UnixStream::connect(&socket).ok());
@@ -256,50 +274,13 @@ pub fn runs(pid: u32) -> bool {
     !stat.is_empty() && !stat.starts_with('Z')
 }
 
-/// The server in this thread, with one more creator.
-pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges_within: Duration) {
-    let config = Config {
-        creators: vec![more],
-        judges_within,
-        ..plain(dir, stop)
-    };
-    in_this_thread(serve(config)).unwrap();
-}
-
-/// What the server runs in.
+/// Runs `work`, and all that it starts, in this thread.
 pub fn in_this_thread<T>(work: impl Future<Output = T>) -> T {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     tokio::task::LocalSet::new().block_on(&runtime, work)
-}
-
-/// A server that runs nothing beside it and knows no other computer.
-pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
-    let mut theirs = phux_config::Config::default();
-    theirs.defaults.shell = Some("/bin/sh".to_owned());
-    theirs.defaults.keep_awake = KeepAwake::Off;
-    Config {
-        dir,
-        name: "here".to_owned(),
-        engine: Arc::new(phux_terminal::TerminalEngine),
-        settings: Settings::fixed(&theirs),
-        creators: Vec::new(),
-        programs: Programs::new(),
-        interpreter: None,
-        judges_within: JUDGES_WITHIN,
-        plugins: None,
-        linked: SatelliteSource::new(|| Ok(Vec::new())),
-        ssh: "ssh".into(),
-        listen: Listen::default(),
-        uplinks: None,
-        work_store: None,
-        stop,
-        again: None,
-        start: Start::default(),
-        audit_reads: AuditReads::Summary,
-    }
 }
 
 /// Send a signal to a program that a test started and has not waited for.

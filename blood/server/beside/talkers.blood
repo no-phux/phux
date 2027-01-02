@@ -1,0 +1,217 @@
+/// The programs of plugins that read what an agent and a person said, and pass on what a person says to it. One runs for
+/// each conversation that somebody looks at. What it writes is another program's word: it is held to lines of a length,
+/// and to so much in a second.
+namespace phuxd
+
+/// Who reads the conversations of one kind of agent.
+@derive(Eq)
+pub struct Talker {
+    /// The agent, by the name that its sessions have.
+    pub provider: str,
+    pub argv: Vec<str>,
+    /// Variables that it gets as the agent has them.
+    pub env: Vec<str> = [],
+    /// What else than reading it can do.
+    pub can: Vec<str> = [],
+    pub owner: Owner,
+    /// Of the whole manifest, as in `Lasting`.
+    pub print: str,
+}
+
+/// One conversation to read. Whoever asks gives it a number, and hears of it by that.
+pub struct Reads {
+    pub number: u64,
+    pub about: agents.SessionAbout,
+    /// Where the agent runs, and those of its variables that the program gets.
+    pub cwd: str,
+    pub env: Vec<(str, str)> = [],
+}
+
+priv const LONGEST_SAID: u64 = 1024 * 1024
+/// More than this in a second waits.
+priv const SAYS_IN_A_SECOND: u64 = 8 * 1024 * 1024
+/// So long it may read nothing of what it is told.
+priv const TALK_TAKES_NS: u64 = 2 * SECOND
+priv const TALK_ENDS_NS: u64 = SECOND
+
+pub linear struct TalkRun {
+    number: u64,
+    /// The program, in `Runs`.
+    n: u64,
+    by: Talker,
+    talk: agents.Talk,
+    input: std.os.Fd,
+    out: std.os.Fd,
+    rx: std.bytes.Bytes,
+    tx: std.bytes.Bytes,
+    /// Since when it takes nothing of what is there for it.
+    waits_since: Option<u64> = .None,
+    /// What it wrote since `counts_from`.
+    wrote: u64 = 0,
+    counts_from: u64,
+    /// What the poll was asked for.
+    is_read: bool = true,
+    is_written: bool = false,
+    said_something: bool = false,
+    has_ended: bool = false,
+}
+
+pub fn TalkRun.close(move r: TalkRun, mut runs: Runs) needs { Keeps } {
+    if r.is_read { runs.forget(r.out.borrow()) }
+    if r.is_written { runs.forget(r.input.borrow()) }
+    let TalkRun { input, out, .. } = move r
+    std.os.close_quiet(move input)
+    std.os.close_quiet(move out)
+}
+
+/// Takes what it wrote, no more than it may in a second.
+priv fn TalkRun.read(mut r: TalkRun, now: u64) needs { Keeps } {
+    if now >= r.counts_from + SECOND { r.counts_from = now; r.wrote = 0 }
+    while !r.has_ended && r.wrote < SAYS_IN_A_SECOND && r.rx.len() <= LONGEST_SAID {
+        match try r.rx.read_from_fd_upto(r.out, READS) {
+            .Ok(n) => { r.has_ended = n == 0; r.wrote += n },
+            .Err(e) => { r.has_ended = e.code != std.os.EAGAIN && e.code != std.os.EINTR; return },
+        }
+    }
+}
+
+/// Hears the whole lines of it.
+priv fn TalkRun.hear(mut r: TalkRun, now: u64) fails { agents.TalkOver } {
+    while true {
+        let end = std.bytes.find_byte(r.rx.view_of(), 0, r.rx.len(), '\n')
+        if end >= LONGEST_SAID { fail agents.TalkOver { why: agents.TALK_TOO_LONG } }
+        if end == r.rx.len() { return }
+        let line = r.rx.view_of()[..end].to_vec()
+        r.rx.consume(end + 1)
+        r.said_something = true
+        r.talk.hears(line, now)?
+    }
+}
+
+priv fn TalkRun.write(mut r: TalkRun, now: u64) needs { Keeps } fails { agents.TalkOver } {
+    for line in std.mem.take(mut r.talk.lines) { r.tx.push_str(line); r.tx.push_byte('\n') }
+    while !r.tx.is_empty() {
+        let n = std.os.Libc.write(r.input.borrow().raw_fd(), r.tx.view_of()[..std.num.min(r.tx.len(), READS)]) ?? { break }
+        if n <= 0 { break }
+        r.tx.consume(n.to_u64())
+        r.waits_since = .None
+    }
+    if r.tx.is_empty() { r.waits_since = .None; return }
+    let since = r.waits_since ?? now
+    r.waits_since = .Some(since)
+    if now >= since + TALK_TAKES_NS { fail agents.TalkOver { why: agents.TALK_TOO_SLOW } }
+}
+
+/// What it says and what it is told, until nothing is left for now.
+priv fn TalkRun.step(mut r: TalkRun, now: u64) needs { Keeps } fails { agents.TalkOver } {
+    r.read(now)
+    r.hear(now)?
+    r.talk.step(now)?
+    r.write(now)?
+    // One that said nothing at all may never have begun: how it ended says that.
+    if r.has_ended && r.said_something { fail agents.TalkOver { why: agents.TALK_ENDED } }
+}
+
+priv fn TalkRun.until(r: TalkRun) -> Option<u64> {
+    let at = r.talk.until()
+    if r.waits_since is .Some(since) { at = .Some(std.num.min(at ?? NEVER, since + TALK_TAKES_NS)) }
+    if !r.has_ended && r.wrote >= SAYS_IN_A_SECOND { at = .Some(std.num.min(at ?? NEVER, r.counts_from + SECOND)) }
+    at
+}
+
+/// Asks the poll for what it waits for now.
+priv fn TalkRun.watch(mut r: TalkRun, mut runs: Runs) needs { Keeps } {
+    let (reads, writes) = (!r.has_ended && r.wrote < SAYS_IN_A_SECOND, !r.tx.is_empty())
+    if reads != r.is_read { if reads { runs.watch(r.out.borrow(), r.n, 1, .Readable) } else { runs.forget(r.out.borrow()) }; r.is_read = reads }
+    if writes != r.is_written { if writes { runs.watch(r.input.borrow(), r.n, 3, .Writable) } else { runs.forget(r.input.borrow()) }; r.is_written = writes }
+}
+
+// ---- What the keeper does with them ----
+
+pub fn Keeper.begin_talk(mut k: Keeper, what: Reads, now: u64) needs { Keeps } {
+    let .Some(by) = k.plan.talkers.find { t => t.provider == what.about.provider } else { return k.talk_never_began(what, agents.TALK_TURNED_OFF) }
+    let begun = try {
+        let errand = k.errand(.Some(by.owner.clone()), by.argv, what.env)?
+        k.runs.start_spoken(errand) catch { no => fail refused(reason_not(no)) }
+    }
+    match move begun {
+        .Ok(all) => {
+            let (n, input, out) = move all
+            k.readings.push(TalkRun { number: what.number, n, by, talk: agents.Talk.new(what.about, what.cwd, VERSION, now), input, out, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new(), counts_from: now })
+            k.runs.goes(n)
+        },
+        .Err(no) => {
+            k.note("${by.owner.id}: the program that reads conversations can't be started: ${no.why}")
+            k.talk_never_began(what, agents.TALK_CANT_START)
+        },
+    }
+}
+
+priv fn Keeper.talk_never_began(mut k: Keeper, what: Reads, why: str) {
+    let talk = agents.Talk.new(what.about, what.cwd, VERSION, 0)
+    talk.ends(agents.TalkOver { why: why.clone() })
+    k.says.push(.TalkSays(what.number, move talk.news))
+    k.says.push(.TalkOver(what.number))
+}
+
+priv fn Keeper.reading(k: Keeper, number: u64) -> Option<u64> { k.readings.find_index { r => r.number == number } }
+
+pub fn Keeper.talk_wants(mut k: Keeper, number: u64, wish: agents.TalkWish) { if k.reading(number) is .Some(i) { k.readings[i].talk.wants(wish) } }
+
+pub fn Keeper.talk_was_taken(mut k: Keeper, number: u64) { if k.reading(number) is .Some(i) { k.readings[i].talk.taken() } }
+
+/// Nobody looks any more, or it is to end for another reason, which those who look are told.
+pub fn Keeper.end_talk(mut k: Keeper, number: u64, why: Option<str>, now: u64) needs { Keeps } {
+    let i = k.reading(number) ?? { return }
+    let is_told = why is .Some(_)
+    k.ends_reading(i, agents.TalkOver { why: why.clone() ?? "" }, is_told, now)
+}
+
+priv fn Keeper.ends_reading(mut k: Keeper, i: u64, over: agents.TalkOver, is_told: bool, now: u64) needs { Keeps } {
+    let r = k.readings.remove(i) ?? { return }
+    if is_told {
+        r.talk.ends(over)
+        k.says.push(.TalkSays(r.number, std.mem.take(mut r.talk.news)))
+        k.says.push(.TalkOver(r.number))
+    }
+    k.runs.stop(r.n, TALK_ENDS_NS, now)
+    (move r).close(mut k.runs)
+}
+
+/// Those of plugins that are gone or are others now end. Who looks is told so.
+pub fn Keeper.keep_talkers(mut k: Keeper, now: u64) needs { Keeps } {
+    for number in [r.number for r in k.readings if !k.plan.talkers.contains(r.by)] { k.end_talk(number, .Some(agents.TALK_TURNED_OFF), now) }
+    k.says.push(.Talkers(k.plan.talkers.clone()))
+}
+
+pub fn Keeper.end_talks(mut k: Keeper, now: u64) needs { Keeps } {
+    for number in [r.number for r in k.readings] { k.end_talk(number, .Some(agents.TALK_ENDED), now) }
+}
+
+/// A program has ended. Whether it was one of these.
+pub fn Keeper.talker_over(mut k: Keeper, one: Over, now: u64) -> bool needs { Keeps } {
+    let .Some(i) = (k.readings.find_index { r => r.n == one.n }) else { return false }
+    k.readings[i].has_ended = true
+    // What it wrote last may still be there.
+    if (try k.readings[i].step(now)) is .Err(over) { k.ends_reading(i, over, true, now) }
+    else { k.ends_reading(i, agents.TalkOver { why: if one.how is .Err(_) { agents.TALK_CANT_START } else { agents.TALK_ENDED } }, true, now) }
+    true
+}
+
+pub fn Keeper.step_talks(mut k: Keeper, now: u64) needs { Keeps } {
+    let i: u64 = 0
+    while i < k.readings.len() {
+        let went = try k.readings[i].step(now)
+        let news = std.mem.take(mut k.readings[i].talk.news)
+        if !news.is_empty() { k.says.push(.TalkSays(k.readings[i].number, move news)) }
+        if went is .Err(over) { k.ends_reading(i, over, true, now); continue }
+        k.readings[i].watch(mut k.runs)
+        i += 1
+    }
+}
+
+pub fn Keeper.talks_until(k: Keeper) -> u64 {
+    let at = NEVER
+    for r in k.readings { at = std.num.min(at, r.until() ?? NEVER) }
+    at
+}

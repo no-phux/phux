@@ -1,0 +1,172 @@
+/// `phux agent start`: types the line that starts an agent into a shell that waits for one, and waits until it is seen.
+namespace phux.agents
+
+/// Start an agent inside an existing shell pane, and return when it is ready for input
+///
+/// The layout-free sibling of `phux launch`: it creates, splits, and moves nothing, and types the same launch command
+/// into the pane's shell as one acknowledged batch. Ready is the first detector publication after submit, not
+/// `state == idle`; `--json` reports which rule matched. A `--kind` with no detection manifest is refused up front.
+@derive(phux.Verb)
+@phux.Verb(name: "start", order: 200, tool: "acts", tool_name: "phux_agent_start", schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Start an agent inside an existing shell pane without creating, splitting, or moving layout, then wait for the first detector publication proving readiness. The kind must have a detection manifest. force skips the shell-at-prompt precondition but does not weaken readiness; a timeout means the command was typed but readiness was not observed.")
+pub struct Start {
+    /// Human-facing agent name to bind to the pane. Must match `^[a-z][a-z0-9_-]{0,31}$`.
+    @phux.Verb(tool: "name")
+    pub name: str,
+    /// Detection-manifest kind the started agent must identify as (`claude`, `codex`, ...). `phux agent explain --file`
+    /// lists the loaded roster.
+    @phux.Verb(flag: "--kind", value: "KIND", tool: "kind")
+    pub kind: str,
+    /// Existing pane to start into. Never created, split, or moved.
+    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", tool: "target")
+    pub target: str,
+    /// Launch integration id. Defaults to the unique enabled integration whose `[agent_identity] kind` matches `--kind`
+    /// (so `--kind claude` resolves `claude-code`), else the kind slug itself; two claimants are refused by name.
+    @phux.Verb(flag: "--integration", value: "ID", tool: "integration",
+        says: "Launch integration id. Defaults to the unique enabled integration whose `[agent_identity] kind` matches `kind` (so `--kind claude` resolves `claude-code`), else the kind slug itself; two claimants are refused by name.")
+    pub integration: Option<str>,
+    /// Give up waiting for readiness after this long and exit 124. A bare number is seconds. The command was still
+    /// typed.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":1,"maximum":3600}"#,
+        says: "Readiness deadline in seconds. Default 60; bounded to 1..=3600.")
+    pub timeout: Option<phux.Seconds>,
+    /// Submit and return without claiming readiness (exit 0, `ready: false`).
+    @phux.Verb(flag: "--no-wait")
+    pub no_wait: bool,
+    /// Skip the available-shell precondition. Types the launch command into the pane whatever is running there.
+    @phux.Verb(flag: "--force", tool: "force")
+    pub force: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Started>,
+    /// Extra arguments appended to the integration's launch command.
+    @phux.Verb(greedy: true, tool: "args")
+    pub args: Vec<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Started {
+    pub schema_version: u32 = 1,
+    pub terminal: str,
+    pub name: str,
+    pub kind: str,
+    pub integration: str,
+    pub started: bool = true,
+    pub ready: bool = false,
+    @std.Json(omit_empty: true)
+    pub state: Option<str> = .None,
+    /// `at-prompt`, or `skipped` with `--force`.
+    @std.Json(omit_empty: true)
+    pub shell_check: Option<str> = .None,
+    pub readiness: Option<Took> = .None,
+}
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Took { pub latency_ms: u64 }
+
+/// How long an agent may take to come up, in seconds, and how much is typed into a shell at most.
+priv const COMES_WITHIN: u64 = 60
+priv const LONGEST_LINE: u64 = 4096
+
+/// What is typed, and of what it shall be seen.
+priv struct Plan { kind: str, integration: str, cwd: str, line: str }
+
+pub fn start(c: Start, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let p = planned(c)?
+    let (l, target) = phux.link.of_here(mut out, c.target, phux.agent.STARTS_HERE)?
+    let of = l.block(target)?
+    let at = of.at.text()
+    if !phux.screen.has_one(mut l, of)? { fail phux.screen.no_lines(of.at) }
+    let others = all(mut l)?
+    l.watch(of.session)?
+    is_free(others, of.block.block, c.name)?
+    let here = l.current()?
+    let b = phux.link.view_of(here, of.block.block)
+    if b is .Some(v) && v.status is .Some(st) && st.directory is .Some(dir) && dir != p.cwd {
+        fail phux.refused("agent_cwd_mismatch", "${p.integration} is to run in ${p.cwd}, and ${at} is in ${dir}",
+            "run this from that directory, or use `phux launch`, which opens a block of its own", 2)
+    }
+    if !c.force { reads_lines(at, phux.shell.found(mut l, of, SHELL_WITHIN)?)? }
+
+    let had: Option<str> = if b is .Some(v) { v.block.name.clone() } else { .None }
+    l.done(.BlockRename(wire.OpBlockRename { block: of.block.block, name: .Some(c.name.clone()) }), here)?
+    let began = std.sys.Clock.now()
+    if (try l.type_in(of, phux.keys.events([p.line.clone(), "Enter"]), .None)) is .Err(no) {
+        let may_be_there = no.code == "outcome_unknown" || no.code == "server_disconnected" || no.code == "timeout"
+        if !may_be_there { l.done(.BlockRename(wire.OpBlockRename { block: of.block.block, name: had }), here)? }
+        fail no
+    }
+    let told = Started { terminal: at.clone(), name: c.name.clone(), kind: p.kind.clone(), integration: p.integration.clone() }
+    if c.no_wait {
+        if out.json { out.answer(told) } else { out.created(at, "${at}\t${c.name}\t${p.kind}\tsubmitted") }
+        return 0
+    }
+    let limit = if c.timeout is .Some(t) { t.ns } else { COMES_WITHIN * phux.SECOND }
+    let state = seen_there(mut l, of, p, began + limit)?
+    let ms = (std.sys.Clock.now() - began) / phux.MS
+    if !out.json { out.created(at, "${at}\t${c.name}\t${p.kind}\t${state}\tready in ${ms}ms"); return 0 }
+    told.ready = true
+    told.state = .Some(state)
+    told.shell_check = .Some(if c.force { "skipped" } else { "at-prompt" })
+    told.readiness = .Some(Took { latency_ms: ms })
+    out.answer(told)
+    0
+}
+
+/// All that can be wrong before anything is typed or asked.
+priv fn planned(c: Start) -> Plan needs { phux.Io } fails { phux.Refusal } {
+    if !is_addressable(c.name) {
+        fail phux.refused("invalid_agent_name", "'${c.name}' is not an addressable agent name",
+            "names this verb binds must match ^[a-z][a-z0-9_-]{0,31}$ so `%${c.name}` can address the pane afterwards; `phux agent set` accepts any non-empty name", 2)
+    }
+    let kind = known_kind(c)?
+    let here = std.sys.cwd() ?? { fail phux.refused("internal_error", "could not read the current directory", "run from a directory that exists", 1) }
+    let found = phux.launch.all() catch { why => fail no_integration(c.integration ?? kind, why) }
+    let l = phux.launch.of_kind(found, c.integration, plugin.LaunchAsk { integration: kind.clone(), extra: c.args.clone(), cwd: here }) catch {
+        phux.launch.NoKind.Ambiguous(some) => fail phux.refused("ambiguous_integration", "kind '${kind}' is claimed by more than one enabled integration: ${std.text.join(some, ", ")}", "pass `--integration ID` to say which one starts this agent", 2),
+        phux.launch.NoKind.Unresolved { integration, why } => fail no_integration(integration, why),
+    }
+    let talk = phux.launch.talk_for(l) catch { why => fail phux.refused("unknown_integration", "could not prepare agent session for '${l.integration}': ${why.message}", "check the integration's `[session_identity]` block", 1) }
+    let (argv, set): (Vec<str>, Option<phux.Assignment>) = match talk { .Some(t) => (t.argv.clone(), .Some(t.variable.clone())), .None => (l.argv.clone(), .None) }
+    Plan { kind, integration: l.integration.clone(), cwd: l.cwd.clone(), line: starting_line(l.integration, argv, set)? }
+}
+
+priv fn known_kind(c: Start) -> str needs { phux.Io } fails { phux.Refusal } {
+    let all = kinds()
+    if c.no_wait { return kind_of(all, c.kind) ?? c.kind.clone() }
+    if all.is_empty() {
+        fail phux.refused("agent_detection_unavailable", "no agent detection manifests are loaded, so readiness can never be observed",
+            "PHUX_AGENT_DETECT=0 disables detection entirely, and a platform with no process introspection never identifies an agent; use `phux launch` / `phux spawn`, which make no readiness promise, or `phux agent start --no-wait`", 2)
+    }
+    kind_of(all, c.kind) ?? { fail phux.refused("unsupported_agent_kind", "no detection manifest for kind '${c.kind}', so this verb has no readiness contract to enforce",
+        "loaded kinds: ${std.text.join([k.kind.clone() for k in all], ", ")}; add one under $$PHUX_AGENT_RULES_DIR, or use `--no-wait` to submit without a readiness claim (`phux launch` and `phux spawn` make none either)", 2) }
+}
+
+priv fn no_integration(name: str, why: plugin.NoLaunch) -> phux.Refusal {
+    phux.refused("unknown_integration", "could not resolve integration '${name}': ${why.text()}",
+        "`phux launch --list` enumerates launchable integrations; pass `--integration ID`, or declare `[agent_identity] kind` in the template so `--kind` resolves it by itself", 2)
+}
+
+/// One line for a shell with every word in quotes, so that nothing in it is a command of its own. `env` sets the
+/// variable in every shell, fish too.
+pub fn starting_line(integration: str, argv: Vec<str>, set: Option<phux.Assignment>) -> str fails { phux.Refusal } {
+    if argv.is_empty() { fail unfit_line("integration '${integration}' resolved to an empty launch command", "the template's `[launch] command` must name a program") }
+    let words: Vec<str> = []
+    for i in 0..argv.len() { if plugin.has_control(argv[i]) { fail with_control(integration, i, argv[i]) } }
+    if set is .Some(v) {
+        if !plugin.is_shell_name(v.key) { fail unfit_line("integration '${integration}' would export '${v.key}', which is not a shell identifier", "environment names must match [A-Za-z_][A-Za-z0-9_]*") }
+        if plugin.has_control(v.value) { fail with_control(integration, 0, "${v.key}=<value>") }
+        words.push("env")
+        words.push(phux.shell_quoted("${v.key}=${v.value}"))
+    }
+    for a in argv { words.push(phux.shell_quoted(a)) }
+    let line = std.text.join(words, " ")
+    if line.len() > LONGEST_LINE { fail unfit_line("integration '${integration}' resolves to a ${line.len()}-byte command line, over the ${LONGEST_LINE}-byte limit", "shorten the template's argv or the trailing `-- ARGS`") }
+    line
+}
+
+priv fn with_control(integration: str, i: u64, word: str) -> phux.Refusal {
+    unfit_line("integration '${integration}' argv element ${i} ('${word}') carries a control character and cannot be typed as one shell word",
+        "a newline in a typed command line is a second command; fix the template, or use `phux launch`, which spawns argv directly and needs no shell")
+}
+
+priv fn unfit_line(message: str, remedy: str) -> phux.Refusal { phux.refused("invalid_launch_argv", message, remedy, 2) }

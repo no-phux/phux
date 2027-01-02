@@ -15,6 +15,11 @@ on:
         required: false
         type: string
         default: ""
+      from-version:
+        description: A release that is out, not the newest, from which it is updated too.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   actions: read
@@ -73,6 +78,18 @@ jobs:
         run: bash packaging/blood-desktop/stable-update.sh dist "$RUNNER_TEMP/from"
         env:
           UNSIGNED: ${{ inputs.unsigned }}
+      - name: Update from an older release
+        if: ${{ !cancelled() && inputs.from-version != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ inputs.from-version }}
+          UNSIGNED: ${{ inputs.unsigned }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/older"
+          (cd "$RUNNER_TEMP/older" && "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber -R "$GITHUB_REPOSITORY" "v$VERSION" --pattern "phux-*v$VERSION-$TARGET.tar.gz*")
+          bash packaging/blood-desktop/stable-update.sh dist "$RUNNER_TEMP/older"
       - name: Get the builds of an earlier run
         if: inputs.from-run != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

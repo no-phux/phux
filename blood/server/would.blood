@@ -1,0 +1,163 @@
+/// What a request would do, found out without doing it, and said in words for the person who decides. Names are quoted:
+/// whoever asks may have chosen them.
+namespace phuxd
+
+pub struct Would { pub reach: state.Reach, pub says: str, pub sent: Option<str> }
+
+/// So many are named, and more are counted.
+priv const NAMED: u64 = 3
+
+/// With the rights that the client has at this moment. Nothing changes.
+pub fn Host.would(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading>) -> Would fails { edge.No } {
+    if ask is .Apply(m) { return h.would_apply(i, m, runs)? }
+    h.may_send(i, ask)?
+    let reach = state.Reach.new()
+    match ask {
+        .BlockCall(m) => h.would_call(i, m)?,
+        .SendInput(m) => h.would_send(i, m.block, "Send input to", readable(m.input)?)?,
+        .AskAnswer(m) => h.would_send(i, m.block, "Answer the question of", terminal.plain_message(wire.as_json(m.reply)))?,
+        .DetachClients(m) => {
+            if m.session is .Some(session) { reach.sessions.insert(session) }
+            Would { says: h.with_things("Make all other clients leave", reach), reach, sent: .None }
+        },
+        _ => fail not_found("that"),
+    }
+}
+
+/// Nobody says yes to what they can't read.
+priv fn readable(value: wire.Opaque) -> str fails { edge.No } {
+    terminal.said(value.format, value.bytes) ?? {
+        fail edge.No.new(.InvalidCommand, "unreadable", "the owner has to read all of it before a yes, and this ${terminal.quoted(value.format)} is no text; what comes as text or JSON can be approved")
+    }
+}
+
+priv fn Host.would_send(h: Host, i: u64, to: wire.BlockRef, does: str, sent: str) -> Would fails { edge.No } {
+    let reach = state.Reach.new()
+    reach.block(h.m, h.seen_block(i, to)?.key)
+    Would { says: h.with_things(does, reach), reach, sent: .Some(sent.clone()) }
+}
+
+priv fn Host.would_call(h: Host, i: u64, ask: client.BlockCall) -> Would fails { edge.No } {
+    let reach = state.Reach.new()
+    let name = terminal.quoted(ask.method)
+    let says = match ask.to {
+        .Host => "Use $name of this computer",
+        .Creator(of) => "Use $name of ${terminal.quoted(of.text())}",
+        .Block(at) => { reach.block(h.m, h.seen_block(i, at)?.key); "Use $name on" },
+    }
+    says = h.with_things(says, reach)
+    let spec = h.method_of(ask.to, ask.method)?
+    if h.lacks_on(i, spec.need, h.judged_on(ask.to, spec), "use ${spec.name} here") is .Some(no) { fail no }
+    // What came with it says something else, if whoever asks likes.
+    if h.named_by(i, spec, ask.args)? is .Some(named) {
+        says = "$says with ${h.block_called(named.block)}"
+        reach.block(h.m, named.block)
+    }
+    Would { reach, says, sent: .Some(readable(ask.args)?) }
+}
+
+priv fn Host.would_apply(mut h: Host, i: u64, ask: client.Apply, runs: Option<Reading>) -> Would fails { edge.No } {
+    let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
+    let asked = edge.Asked { op: under_its_name(ask.op, h.starts.own), options: ask.options.clone() ?? [] }
+    h.may_bring(i, asked.op, asked.options)?
+    if runs is .Some(read) { if ask.op is .RunAgain(op) { if op.options_digest is .Some(_) { asked.options = [read.said.options.clone()] } } }
+    h.choose(i, mut asked, ask.operation)
+    edge.check(asked, h.m, caller, viewer)?
+    let change: state.Ask = .Op(asked.op.clone())
+    let given = h.given(caller, viewer.rights, change)
+    if runs is .Some(read) { given.runs = .Some(wire.Digest { bytes: std.crypto.sha256(read.said.options.bytes) }) }
+    let trial = h.m.clone()
+    let done = trial.apply(ask.operation, change, move given, caller) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }
+    let reach = state.reach_of(h.m, done.deltas)
+    let sent: Vec<str> = []
+    if runs is .Some(read) { sent.push(what_runs(read.said.summary)) } else {
+        for options in asked.options { sent.push(readable(options)?) }
+        sent.push(terminal.plain_message(wire.as_json(asked.op)))
+    }
+    Would { says: h.says_change(asked.op, reach), reach, sent: .Some(std.text.join(sent, "\n")) }
+}
+
+/// What a start runs, a line for each thing.
+priv fn what_runs(said: wire.StartSummary) -> str {
+    let all: Vec<str> = []
+    if !said.argv.is_empty() { all.push(terminal.as_command(said.argv)) }
+    if said.directory is .Some(folder) { all.push("in ${terminal.as_argument(folder)}") }
+    if !said.env_names.is_empty() { all.push("with ${terminal.as_command(said.env_names)} in its environment") }
+    if said.note is .Some(note) { all.push(terminal.as_argument(note)) }
+    if said.whole is .Some(whole) { all.push(terminal.plain_message(whole)) }
+    if all.is_empty() { "what it was made with, which it does not say" } else { std.text.join(all, "\n") }
+}
+
+// ---- Words ----
+
+/// What it reaches, as a grant would name it.
+pub fn subjects(reach: state.Reach) -> Vec<str> {
+    let all: Vec<str> = []
+    reach.sessions.for_each { key => all.push("session:${key.text()}") }
+    for key in reach.blocks.keys_cloned() { all.push("resource:${key.text()}") }
+    if all.is_empty() { all.push("global") }
+    all
+}
+
+priv fn Host.session_called(h: Host, key: wire.SessionKey) -> str {
+    if h.m.sessions.get_view(key) is .Some(row) { "session ${terminal.quoted(row.name)}" } else { "a session" }
+}
+
+priv fn Host.tab_called(h: Host, key: wire.TabKey) -> str {
+    let Option.Some(tab) = h.m.tabs.get_cloned(key) else { return "a tab" }
+    let session = h.session_called(tab.session)
+    if tab.name is .Some(name) { "tab ${terminal.quoted(name)} of $session" } else { "a tab of $session" }
+}
+
+pub fn Host.block_called(h: Host, key: wire.BlockKey) -> str {
+    let Option.Some(row) = h.m.blocks.get_cloned(key) else { return "what is gone" }
+    let session = h.session_called(row.session)
+    let title = row.name.clone()
+    if title is .None { if h.live.blocks.get_cloned(key) is .Some(now) { if now.status is .Some(status) { title = status.title.clone() } } }
+    if title is .Some(name) { "${terminal.quoted(name)} (@${row.alias.n}) in $session" } else { "@${row.alias.n} in $session" }
+}
+
+priv fn Host.blocks_called(h: Host, keys: Vec<wire.BlockKey>) -> str {
+    if keys.len() > NAMED { return "${keys.len()} blocks" }
+    std.text.join([h.block_called(key) for key in keys], ", ")
+}
+
+priv fn Host.with_things(h: Host, does: str, reach: state.Reach) -> str {
+    let things: Vec<str> = []
+    reach.sessions.for_each { key => things.push(h.session_called(key)) }
+    let blocks = h.blocks_called(reach.blocks.keys_cloned())
+    if !blocks.is_empty() { things.push(blocks) }
+    if things.is_empty() { does.clone() } else { "$does ${std.text.join(things, ", ")}" }
+}
+
+/// What a close takes with it.
+priv fn Host.closes(h: Host, target: wire.CloseTarget, reach: state.Reach) -> str {
+    let what = match target { .Session(key) => h.session_called(key), .Tab(key) => h.tab_called(key), .Block(key) => h.block_called(key) }
+    let others = reach.blocks.keys_cloned().filter { key => target != .Block(key) }
+    if others.is_empty() { what } else { "$what with ${h.blocks_called(others)}" }
+}
+
+priv fn to_name(name: Option<str>) -> str { if name is .Some(one) { "to ${terminal.quoted(one)}" } else { "to nothing" } }
+
+priv fn Host.says_change(h: Host, op: wire.Op, reach: state.Reach) -> str {
+    match op {
+        .SessionCreate(o) => "Make session ${terminal.quoted(o.name)}",
+        .SessionEnsure(o) => "Make session ${terminal.quoted(o.name)}",
+        .SessionRename(o) => "Rename ${h.session_called(o.session)} to ${terminal.quoted(o.name)}",
+        .TabOpen(o) => "Open a tab in ${h.session_called(o.session)}",
+        .TabRename(o) => "Rename ${h.tab_called(o.tab)} ${to_name(o.name)}",
+        .TabMove(o) => "Move ${h.tab_called(o.tab)} to ${h.session_called(o.to)}",
+        .Open(_) => "Open something new",
+        .Place(o) => "Move ${h.block_called(o.block)}",
+        .BlockRename(o) => "Rename ${h.block_called(o.block)} ${to_name(o.name)}",
+        .Close(o) => "Close ${h.closes(o.target, reach)}",
+        .UndoClose(_) => {
+            let all: Vec<str> = []
+            reach.undone.for_each { key => if h.m.closes.get_cloned(key) is .Some(close) { all.push(h.closes(close.target, reach)) } }
+            "Undo the close of ${std.text.join(all, ", ")}"
+        },
+        .StopRun(o) => "Stop ${h.block_called(o.block)}",
+        .RunAgain(o) => "Run ${h.block_called(o.block)} again",
+        _ => h.with_things("Change", reach),
+    }
+}

@@ -58,7 +58,7 @@ phux-design.workspace = true
 # `phux agent surface standing` exits once `phux update` replaced its binary.
 phux-resource.workspace = true
 # `phux mail` and `phux claim`: the work store's keeper and client.
-phux-work.workspace = true
+phux-work = { workspace = true, features = ["store"] }
 phux-plugin.workspace = true
 phux-lua.workspace = true
 # `phux mcp`, which `phux-mcp` also starts.
@@ -117,8 +117,6 @@ phux-pairing = { workspace = true, features = ["testing"] }
 phux-old-server.workspace = true
 # The stores of published 1.x servers.
 phux-frozen = { workspace = true, features = ["sqlite"] }
-# `testing`: the scripted `FnPolicy` HELLO engine for the live-server tests.
-phux-server = { path = "../phux-server", default-features = false, features = ["testing"] }
 # Creators to ask and to be asked, for the server's tests.
 phux-creator-kit = { path = "../phux-creator-kit" }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }

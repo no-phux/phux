@@ -25,8 +25,8 @@ pub(crate) struct StatusArgs {
 #[usage(
     about = "Download and install a phux release",
     long_about = "Download and install a phux release\n\n\
-            Updates phux on the selected channel, and on `blood` the Phux Blood app \
-            that was installed with it. No other desktop app is touched. \
+            Updates phux on the selected channel, and the desktop app \
+            that was installed with it. The desktop app before that one is put aside. \
             Downloads the release archive for this platform, verifies its \
             published checksum, replaces the binaries atomically, and asks a \
             running server to re-exec so live panes survive. Use `phux version` \
@@ -54,8 +54,8 @@ pub(crate) struct UpdateArgs {
     about = "Show or switch the release channel",
     long_about = "Show or switch the release channel\n\n\
             Bare `phux channel` reports the rail this install follows and what \
-            is published there. `phux channel next` follows green `main`; \
-            `phux channel blood` has the newest of phux, with its desktop app; \
+            is published there. `phux channel next` (also `blood`) follows green \
+            `main` and has the newest of phux, with its desktop app; \
             `phux channel latest` (also `stable`) the numbered releases. \
             Switching persists the choice and updates as `phux update \
             --channel` does.",

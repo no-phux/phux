@@ -1,0 +1,15 @@
+/// The settings of phux: where the files are, how they join, what each key may hold, and how one is written.
+Package {
+    name: "config"
+    version: "0.1.0"
+    deps: [
+        Dep {
+            name: "toml"
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/toml" }
+            caps: []
+        }
+    ]
+    caps: [.Fs, .Env, .Process]
+    ffi: Ffi {}
+    test_caps: [.Fs, .Env, .Clock, .Process]
+}

@@ -69,7 +69,7 @@ fn a_qr_mints_only_when_it_can_carry_a_dialable_link() {
     assert!(!hidden_out.contains("token="));
     let mode = std::fs::metadata(&secret).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
-    let store = phux_server::auth::TokenStore::load(&tokens).unwrap();
+    let store = phux_edge::auth::TokenStore::load(&tokens).unwrap();
     let admitted = store
         .authenticate(&bearer(token))
         .expect("secret must admit");

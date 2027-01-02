@@ -7,7 +7,8 @@ nav: Coming from the old desktop app
 # Coming from the old desktop app
 
 Start the new desktop app and work on. It finds what you had, and changes
-none of the old files, so you can go back to the old app at any time.
+none of the old files. The old app itself does not work with phux 2.0 and is
+[put aside](./install-options.md#desktop-app).
 
 The first start says how much came along. **Settings › General › From the old app**
 lists each thing, and what did not come along.

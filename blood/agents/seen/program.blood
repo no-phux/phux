@@ -1,0 +1,174 @@
+/// Who has a terminal, as the system shows it: the words that the program was started with.
+namespace agents
+
+/// What runs the programs of others. Then the words after it say who it is.
+priv const RUNNERS: [str; 14] = ["node", "nodejs", "bun", "deno", "python", "python3", "sh", "bash", "zsh", "fish", "env", "npx", "uv", "uvx"]
+priv const SHELLS: [str; 4] = ["sh", "bash", "zsh", "fish"]
+priv const SCRIPTS: [str; 9] = [".sh", ".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".tsx", ".jsx"]
+priv const ENDINGS: [str; 5] = [".js", ".mjs", ".cjs", ".py", ".ts"]
+priv const LONGEST_SCRIPT: u64 = 64
+
+/// The process group in front, as it was read.
+pub struct Group {
+    pub pgid: i32,
+    /// What tells its leader from a later process with that number.
+    pub started: Option<u64> = .None,
+    pub argv: Vec<str>,
+    /// When it began, in seconds since 1970.
+    pub since: Option<u64> = .None,
+    /// Something of this terminal runs in another group.
+    pub background: bool = false,
+}
+
+priv fn has(all: [str], one: str) -> bool { for it in all { if it == one { return true } }; false }
+
+pub fn base_name(arg: str) -> str { arg[(arg.rfind("/") ?? { return arg.clone() }) + 1..].clone() }
+
+/// The name without the dash that a login shell has before it.
+priv fn leader_of(arg: str) -> str {
+    let name = base_name(arg)
+    while name.starts_with("-") { name = name[1..].clone() }
+    name
+}
+
+priv fn is_runner(arg: str) -> bool { has(RUNNERS, leader_of(arg)) }
+
+priv fn without_ending(name: str) -> str {
+    for ending in ENDINGS { if name.ends_with(ending) { return name[..name.len() - ending.len()].clone() } }
+    name.clone()
+}
+
+/// The program of this name or path, if it is known. A path counts with each of its folders.
+priv fn Book.program_at(b: Book, arg: str) -> Option<str> {
+    if b.kind_of(without_ending(base_name(arg))) is .Some(kind) { return .Some(kind) }
+    if !arg.contains("/") || has_blank(arg) { return .None }
+    for part in arg.split("/") { if !part.is_empty() { if b.kind_of(without_ending(part)) is .Some(kind) { return .Some(kind) } } }
+    .None
+}
+
+priv fn has_blank(text: str) -> bool { text.split_whitespace().len() != 1 || text.trim().len() != text.len() }
+
+/// Which program that is known these words start.
+pub fn Book.kind_in(b: Book, argv: Vec<str>) -> Option<str> {
+    if argv.is_empty() { return .None }
+    if b.program_at(argv[0]) is .Some(kind) { return .Some(kind) }
+    if !is_runner(argv[0]) { return .None }
+    for arg in argv[1..] { if !arg.starts_with("-") { if b.program_at(arg) is .Some(kind) { return .Some(kind) } } }
+    .None
+}
+
+/// The same, where a mistake would type into a console: who only may be it is nobody.
+pub fn Book.surely_in(b: Book, argv: Vec<str>) -> Option<str> {
+    if argv.is_empty() { return .None }
+    if !is_runner(argv[0]) { return b.kind_of(without_ending(base_name(argv[0]))) }
+    let is_shell = has(SHELLS, leader_of(argv[0]))
+    for flag in argv[1..] {
+        if !flag.starts_with("-") { break }
+        if is_shell || !flag.starts_with("--") || flag == "--interactive" { return .None }
+    }
+    let named: Vec<str> = [base_name(argv[0])]
+    named.append_cloned(argv[1..].to_vec())
+    b.kind_in(named)
+}
+
+/// Whether it is a shell that somebody types into.
+pub fn is_shell_to_type_in(argv: Vec<str>) -> bool {
+    if argv.is_empty() { return false }
+    if !has(SHELLS, leader_of(argv[0])) { return false }
+    argv[1..].to_vec().all { arg => if arg.starts_with("--") { !arg.starts_with("--command") } else { arg.starts_with("-") && !arg.contains("c") } }
+}
+
+// ---- The script that it runs ----
+
+@derive(Copy)
+priv enum After { Script, Value, Unsure, Operand, Nothing }
+
+priv fn runs_words(leader: str, flag: str) -> bool {
+    if flag.starts_with("--") { return ["command", "eval", "print"].to_vec().any { word => flag[2..].starts_with(word) } }
+    if has(SHELLS, leader) || leader.starts_with("python") { flag.contains("c") } else { flag.contains("e") || flag.contains("p") }
+}
+
+priv fn after_python(flag: str) -> After {
+    let i = flag.len()
+    for one in ["W", "X", "m"] { i = std.num.min(i, flag.find(one) ?? i) }
+    if i == flag.len() { return .Script }
+    let is_last = i + 1 == flag.len()
+    if flag[i..].starts_with("m") { return if is_last { .Operand } else { .Nothing } }
+    if is_last { .Value } else { .Script }
+}
+
+priv fn after_flag(leader: str, flag: str) -> After {
+    if flag == "-" || runs_words(leader, flag) { return .Nothing }
+    if flag == "--" { return .Operand }
+    if flag.starts_with("--") { return .Unsure }
+    match leader {
+        "sh" | "bash" | "zsh" => if flag.contains("s") { .Nothing } else if flag.contains("o") || flag.contains("O") { .Value } else { .Script },
+        "python" | "python3" => after_python(flag),
+        _ => .Unsure,
+    }
+}
+
+/// The name of the script that a runner runs, if that can be told.
+pub fn script_in(argv: Vec<str>) -> Option<str> {
+    if argv.is_empty() { return .None }
+    let leader = leader_of(argv[0])
+    if !has(RUNNERS, leader) || leader == "env" { return .None }
+    let (at, unsure): (u64, bool) = (1, false)
+    if has(["bun", "deno", "uv"], leader) && at < argv.len() && argv[at] == "run" { at += 1 }
+    while at < argv.len() {
+        let flag = argv[at].clone()
+        if !(flag.starts_with("-") || flag.starts_with("+")) { break }
+        at += 1
+        match after_flag(leader, flag) {
+            .Script => {},
+            .Value => { at += 1 },
+            .Unsure => { unsure = true },
+            .Operand => { unsure = false; break },
+            .Nothing => return .None,
+        }
+    }
+    if at >= argv.len() { return .None }
+    let name = base_name(argv[at])
+    let is_script = !unsure || SCRIPTS.to_vec().any { ending => name.ends_with(ending) }
+    let is_plain = !name.is_empty() && name.len() <= LONGEST_SCRIPT && only(name, is_plain) == name
+    if is_script && is_plain && !argv[at].contains("://") { .Some(name) } else { .None }
+}
+
+// ---- As it is told ----
+
+/// Who has the terminal, as clients read it in the block's status.
+@derive(Eq, std.Json)
+pub struct Occupant {
+    pub foreground: str = "",
+    pub is_pane_shell: bool = false,
+    pub background: bool = false,
+    /// It reads a password, or whole lines.
+    pub password: bool = false,
+    pub line_mode: bool = false,
+    /// What the program wants to be shown with.
+    @std.Json(omit_empty) pub icon: Option<str> = .None,
+    @std.Json(omit_empty) pub script: Option<str> = .None,
+    @std.Json(omit_empty) pub since: Option<u64> = .None,
+    /// The last command that the shell ran, and how it ended.
+    @std.Json(omit_empty) pub command: Option<str> = .None,
+    @std.Json(omit_empty) pub exit: Option<i32> = .None,
+    /// Of the checkout that its folder is in.
+    @std.Json(omit_empty) pub branch: Option<str> = .None,
+}
+
+/// Who it is. `child` is the program that the terminal was made for.
+pub fn occupant_of(g: Group, child: i32, kind: Option<str>) -> Occupant {
+    if g.argv.is_empty() { return Occupant { background: g.background } }
+    let leader = leader_of(g.argv[0])
+    let is_pane_shell = child == g.pgid && is_shell_to_type_in(g.argv)
+    let name = if kind is .Some(known) { if has(RUNNERS, leader) { known.clone() } else { leader } } else { leader }
+    let script: Option<str> = if kind is .None && !is_pane_shell { script_in(g.argv) } else { .None }
+    Occupant { foreground: as_line(name) ?? "", is_pane_shell, background: g.background, script, since: if is_pane_shell { .None } else { g.since } }
+}
+
+/// The text on one line, as short as a status may have it.
+pub fn as_line(text: str) -> Option<str> {
+    let line = only(text, is_plain)
+    line = line[..line.floor_char_boundary(LONGEST_LINE)].clone()
+    if line.is_empty() { .None } else { .Some(line) }
+}

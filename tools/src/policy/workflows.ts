@@ -67,18 +67,20 @@ function format(pattern: string, ...args: unknown[]): string {
   return pattern.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)]));
 }
 
+const startsWith = (text: string, start: string): boolean => text.startsWith(start);
+
 /**
  * Evaluate one workflow expression, with or without its `${{ }}`, against
  * `context`. Not a general GitHub interpreter: the workflows deliberately keep
  * their expressions JS-compatible, so this only rewrites hyphenated input
- * names (`inputs.linux-only`) into bracket lookups and supplies `format`.
+ * names (`inputs.linux-only`) into bracket lookups and supplies `format` and `startsWith`.
  */
 export function evaluate(value: unknown, context: Table): unknown {
   if (typeof value !== "string") return value;
   const expression = value
     .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
     .replace(/\binputs\.(\w+(?:-\w+)+)/g, 'inputs["$1"]');
-  const result: unknown = runInNewContext(expression, { format, ...context });
+  const result: unknown = runInNewContext(expression, { format, startsWith, ...context });
   return result;
 }
 

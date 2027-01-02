@@ -1,0 +1,47 @@
+/// What is known of an agent, and what was asked and done there, as one server process leaves it for the next. The
+/// server in Rust writes and reads the same.
+namespace agents
+
+/// Each under its name, as JSON.
+pub fn Seat.written(s: Seat) -> Vec<(str, str)> {
+    [
+        ("detail", std.json.encode(s.d)), ("question", s.question.written()),
+        ("prompted", match s.prompted { .No => "\"no\"", .Yes => "\"yes\"", .Answered => "\"answered\"" }),
+        ("calls", "[${std.text.join([d.written() for d in s.done], ",")}]"),
+    ]
+}
+
+priv fn Done.written(d: Done) -> str {
+    let became = match d.result { .Ok(at) => "{\"Ok\":${if at is .Some(one) { std.json.encode(one) } else { "null" }}}", .Err(why) => "{\"Err\":{\"refused\":{\"why\":${std.json.encode(why)}}}}" }
+    "[${wire.as_json(d.operation)},$became]"
+}
+
+priv fn done_from(one: std.json.Value) -> Option<Done> {
+    let .List { items } = one else { return .None }
+    if items.len() != 2 { return .None }
+    let operation = wire.part_from<wire.OperationId>(items[0].encode()) ?? { return .None }
+    if items[1].get_view("Ok").cloned() is .Some(at) { return .Some(Done { operation, result: .Ok(if (try std.json.decode<AskRef>(at.encode())) is .Ok(one) { .Some(one) } else { .None }) }) }
+    let no = items[1].get_view("Err").cloned()?
+    .Some(Done { operation, result: .Err(word_in(no, "why") ?? "it was refused") })
+}
+
+/// Under that name, one level down.
+pub fn word_in(no: std.json.Value, name: str) -> Option<str> {
+    let .Object { values, .. } = no else { return .None }
+    for i in 0..values.len() { if values[i].get_view(name).cloned() is .Some(text) { return .Some(std.json.decode<str>(text.encode()) ?? { return .None }) } }
+    .None
+}
+
+/// The seat that another process had: `note` has what it wrote under a name. What its title asks was told there
+/// already, and what a hook said stands until the screen says something else.
+pub fn Seat.goes_on(note: str -> Option<std.json.Value>, title: str, pace: Pace, now: Now) -> Seat {
+    let s = Seat { question: question_from(note("question") ?? std.json.Value.Null, now), title: title.clone(), ..Seat.new(pace, now) }
+    if note("detail") is .Some(text) { s.d = std.json.decode<Detail>(text.encode()) ?? Detail {} }
+    if s.d.occupant is .Some(o) { s.has_command = o.command is .Some(_) && o.exit is .None }
+    // What it was found to do is in its status, which whoever has the terminal writes.
+    if note("status") is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { if was.activity is .Known(does) { s.does = does } } }
+    if note("prompted") is .Some(text) { s.prompted = match text.encode() { "\"yes\"" => .Yes, "\"answered\"" => .Answered, _ => .No } }
+    if note("calls") is .Some(.List { items }) { for i in 0..items.len() { if s.done.len() < MOST_CALLS { if done_from(items[i]) is .Some(one) { s.done.push(one) } } } }
+    if s.d.agent is .Some(_) { s.finder.goes_on(match s.does { .NeedsYou => .Some(.Blocked), .Done => .Some(.Done), _ => .None }, now.ns) }
+    s
+}

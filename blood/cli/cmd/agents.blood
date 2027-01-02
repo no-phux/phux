@@ -1,0 +1,43 @@
+/// The commands under `Agents`.
+namespace phux
+
+@derive(Family)
+pub enum Agents {
+    @Family(with: true) Agent(phux.agent.Agent),
+    Launch(phux.launch.Launch),
+    Ask(phux.ask.Ask),
+    Signal(phux.signal.Send),
+    @Family(with: true) Chat(phux.chat.Chat),
+    @Family(with: true) Mail(phux.letters.Mail),
+    @Family(with: true) Claim(phux.claim.Claim),
+    Approvals(phux.approvals.Approvals),
+    Take(phux.lease.Take),
+    Give(phux.lease.Give),
+    Pick(phux.pick.Pick),
+    Notify(phux.notify.Notify),
+    NotifyMode(phux.notify_mode.NotifyMode),
+    Seen(phux.seen.Seen),
+    Approve(phux.approvals.Approve),
+    Deny(phux.approvals.Deny),
+}
+
+pub fn Agents.run(c: Agents, mut out: Out) -> u8 needs { Shows, terminal.Sys } fails { Refusal } {
+    match c {
+        .Agent(one) => phux.agent.run(one, mut out)?,
+        .Launch(one) => phux.launch.run(one, mut out)?,
+        .Ask(one) => phux.ask.run(one, mut out)?,
+        .Signal(one) => phux.signal.run(one, mut out)?,
+        .Chat(one) => phux.chat.run(one, mut out)?,
+        .Mail(one) => phux.letters.run(one, mut out)?,
+        .Claim(one) => phux.claim.run(one, mut out)?,
+        .Approvals(one) => phux.approvals.list(one, mut out)?,
+        .Take(one) => phux.lease.take(one, mut out)?,
+        .Give(one) => phux.lease.give(one, mut out)?,
+        .Pick(one) => phux.pick.run(one, mut out)?,
+        .Notify(one) => phux.notify.run(one, mut out)?,
+        .NotifyMode(one) => phux.notify_mode.run(one, mut out)?,
+        .Seen(one) => phux.seen.run(one, mut out)?,
+        .Approve(one) => phux.approvals.approve(one, mut out)?,
+        .Deny(one) => phux.approvals.deny(one, mut out)?,
+    }
+}

@@ -129,7 +129,12 @@ impl Bridge {
         if !self.answered && !matches!(error, AttachError::Disconnected) {
             return Some(Ending::NeverAttached(error));
         }
-        tracing::info!(%error, "lost the server connection");
+        if relayed.answered {
+            tracing::info!(%error, "lost the server connection");
+        } else {
+            // A wait asks twice a second until the server is back.
+            tracing::debug!(%error, "the server is still away");
+        }
         last.map(|last| Ending::Over(Lost::of(last, error)))
     }
 

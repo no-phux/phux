@@ -1,0 +1,97 @@
+# Every command that takes HOST/@N, with one here. A test runs each and reads
+# what it says about that pane; another fails when a command is not here.
+# A and B are panes of the other computer, and E is one whose program has ended.
+agent answer --json --id 1 A
+agent app run --pane A no-such-program
+agent clear --json A
+agent emit --json --type note A
+agent explain --json A
+agent log --json A
+agent native-command --json --activation 1 --operation-id 1 --intent compact A
+agent page click --json A 1 1
+agent page copy --json A
+agent page drag --json A 1 1 2 2
+agent page key --json A Enter
+agent page navigate --json A https://example.invalid
+agent page paste --json A x
+agent page scroll --json A 1 1
+agent page type --json A x
+agent prompt --json --timeout 1 A hello
+agent questions A
+agent report-state --json A working
+agent send-keys --json A Enter
+agent session close --json A
+agent session open --json --provider x A
+agent set --json --name helper A
+agent show --json A
+agent surface snapshot --json A
+agent tree click --json A
+agent tree follow --json --until x --timeout 1 A
+agent tree snapshot --json A
+agent wait --json --timeout 1 A
+ask --json --wait --timeout 1 A ready?
+chat add --json plan A
+chat add --json A B
+chat read --json A
+chat remove --json A B
+chat send --json -m hi A
+cp --json --pane A /no/such-file box:/x
+forward A
+git branches --json A
+git diff --json A x
+git log --json A
+git pr --json A
+git show --json A HEAD
+git status --json A
+give --json A
+insert-pane --json A B
+kill --json A
+kill --json --yes A
+lock --json A
+ls --json A
+mission --json --session A
+mission take --json --block A 1
+mv --json A B
+notify --json --pane A done
+notify-mode --json A off
+on --target A spawned -- true
+pane link --json A
+paste --json A x
+project link --json A x
+project unlink --json A
+rec --json --duration 1 -o out.cast A
+relaunch --json A
+relaunch --json E
+rename --json A named
+resize --json A 90x25
+resource methods --json A
+resource show --json A
+resource wait --json --timeout 1 A
+resource wait --json --timeout 1 E
+rm --json --yes A
+rm --json --yes E
+run --json A true
+seen --json A
+send-keys --json A x
+send-keys --json E x
+show --json --session A no-such-file
+show --json --target A no-such-file
+signal --json --yes A interrupt
+slot add --json --to A B
+slot next --json A
+slot out --json A
+slot prev --json A
+snapshot --json A
+snapshot --json --out screen A
+spawn --json --session A -- /bin/cat
+spawn --json --target A -- /bin/cat
+spawn --json --target A -- no-such-program
+swap-pane --json A B
+tag add --json A x
+tag ls --json A
+tag rm --json A x
+take --json --ttl 5m A
+unlock --json A
+upload --json --timeout 5 A no-such-file
+wait --json --until x --timeout 1 A
+watch --json --until exited --timeout 1 A

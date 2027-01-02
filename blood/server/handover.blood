@@ -1,0 +1,224 @@
+/// What one server process leaves for the next, in a file: its descriptors, the terminals that run, and what it knew of
+/// its clients that is in no record. The server in Rust writes the same, and what it has besides is passed over.
+namespace phuxd
+
+priv const PICTURES: str = "phux2 handover/1\n"
+/// Here the engines are first, and after the start is where the rest begins.
+priv const ENGINES: str = "phux2 handover/2\n"
+
+/// One run that goes on. What ended has no descriptor.
+pub struct GoesOn {
+    pub creator: str,
+    pub block: wire.BlockKey,
+    pub run: wire.RunId,
+    pub carried: terminal.Carried,
+    pub fd: Option<i32> = .None,
+    /// What is in the file beside it, if it says so.
+    pub engine: Option<std.bytes.Bytes> = .None,
+    /// How it was started, as JSON. The server in Rust has to have that.
+    pub start: Option<str> = .None,
+}
+
+/// What is read of such a file.
+pub struct Before { pub listener: i32, pub lock: Option<i32> = .None, pub runs: Vec<GoesOn>, pub memory: std.json.Value }
+
+priv fn text_of<T: wire.Part>(x: T) -> str {
+    let out = std.bytes.Bytes.new()
+    wire.put_part(x, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn GoesOn.line(g: GoesOn) -> str {
+    let fds = if g.fd is .Some(fd) { "[$fd]" } else { "[]" }
+    let start = g.start ?? "{\"block\":{\"block\":${text_of(g.block)}},\"run\":${text_of(g.run)}}"
+    "{\"creator\":${std.json.encode(g.creator)},\"start\":$start,\"format\":${std.json.encode(g.carried.format)},\"bytes\":${g.carried.bytes.len()},\"fds\":$fds}"
+}
+
+/// What it was started with.
+pub fn GoesOn.options(g: GoesOn) -> Option<wire.Opaque> {
+    let start = std.json.Value.parse(g.start.clone()?) ?? { return .None }
+    let options = start.get_view("options")?
+    .Some(wire.Opaque { format: word(options, "format")?, bytes: std.enc.base64_decode_vec(word(options, "bytes")?, .Standard) ?? { return .None } })
+}
+
+/// How a run was started, as the server in Rust writes it. Its options are needed there: a program that the person named
+/// in `scrollback-exclude` is known by them.
+pub fn started_so(at: wire.BlockRef, alias: wire.Alias, run: wire.RunId, made_by: wire.FlavorRef, options: wire.Opaque) -> str {
+    let by = if contributed(made_by) is .Some(one) { text_of(one) } else { "null" }
+    let body = std.json.encode(std.enc.base64_str(options.bytes, .Standard))
+    "{\"block\":${text_of(at)},\"alias\":${text_of(alias)},\"run\":${text_of(run)},\"flavor\":${text_of(base_of(made_by))},\"contributed\":$by,\"options\":{\"format\":${std.json.encode(options.format)},\"bytes\":$body}}"
+}
+
+/// The file without its end, which is the memory. `drawn`: there is a picture of each terminal, and no engine.
+pub fn written_for_next(listener: i32, lock: i32, runs: [GoesOn], drawn: bool = false) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str(if drawn { PICTURES } else { ENGINES })
+    // All engines are with their runs.
+    if !drawn { out.push_u64_le(ENGINES.len() + 8) }
+    out.push_str("{\"listener\":$listener,\"store_lock\":$lock,\"runs\":[${std.text.join([g.line() for g in runs], ",")}],\"tries\":[]}\n")
+    for g in runs { out.push_bytes(g.carried.bytes.view_of()) }
+    out
+}
+
+@derive(std.Json)
+priv struct LineRead { creator: str, format: str, bytes: u64, fds: Vec<i32> = [] }
+@derive(std.Json, Copy)
+priv struct TriesRead { bytes: u64 }
+
+priv fn damaged_file(why: str) -> Refused { refused("what the server before left can't be read: $why") }
+
+priv fn piece(all: [u8], at: u64, len: u64) -> std.bytes.Bytes fails { Refused } {
+    if at > all.len() || len > all.len() - at { fail damaged_file("it is cut short") }
+    terminal.owned(all[at..at + len])
+}
+
+/// Where the line of JSON begins.
+priv fn start_of(all: [u8]) -> u64 fails { Refused } {
+    let len = PICTURES.len()
+    let kind = std.text.from_utf8_lossy(piece(all, 0, len)?.view_of())
+    if kind == PICTURES { return len }
+    if kind != ENGINES { fail damaged_file("it is of another kind") }
+    std.bytes.load_u64_le(piece(all, len, 8)?.view_of(), 0)
+}
+
+priv fn number_in(v: std.json.Value, name: str) -> Option<i32> { .Some(std.num.parse_i32((v.get_view(name).cloned()?).encode()) ?? { return .None }) }
+
+pub fn read_before(all: [u8]) -> Before fails { Refused } {
+    let from = start_of(all)?
+    if from > all.len() { fail damaged_file("it is cut short") }
+    let end = std.bytes.find_byte(all, from, all.len(), '\n')
+    if end == all.len() { fail damaged_file("it is cut short") }
+    let head = std.json.Value.parse(std.text.from_utf8_lossy(all[from..end])) ?? { fail damaged_file("its start is no JSON") }
+    let listener = number_in(head, "listener") ?? { fail damaged_file("it has no door") }
+    let (at, runs): (u64, Vec<GoesOn>) = (end + 1, [])
+    for one in entries(head, "runs") {
+        let line = std.json.decode<LineRead>(one.encode()) ?? { fail damaged_file("a run has no name") }
+        let (block, run) = run_named(one)?
+        let carried = terminal.Carried { format: line.format.clone(), bytes: piece(all, at, line.bytes)? }
+        at += line.bytes
+        let engine: Option<std.bytes.Bytes> = .None
+        if carried.stored() is .Some(place) { engine = .Some(piece(all, place.0, place.1)?) }
+        runs.push(GoesOn { creator: line.creator.clone(), block, run, carried: move carried, fd: if line.fds.is_empty() { Option<i32>.None } else { .Some(line.fds[0]) }, engine: move engine, start: if one.get_view("start") is .Some(start) { .Some(start.encode()) } else { .None } })
+    }
+    for one in entries(head, "tries") {
+        let len = (std.json.decode<TriesRead>(one.encode()) ?? { fail damaged_file("a part has no length") }).bytes
+        if len > all.len() - at { fail damaged_file("it is cut short") }
+        at += len
+    }
+    let memory = if at == all.len() { std.json.Value.Null } else { std.json.Value.parse(std.text.from_utf8_lossy(all[at..])) ?? { fail damaged_file("its end is no JSON") } }
+    Before { listener, lock: number_in(head, "store_lock"), runs, memory }
+}
+
+priv fn run_named(line: std.json.Value) -> (wire.BlockKey, wire.RunId) fails { Refused } {
+    let start = line.get_view("start").cloned() ?? { fail damaged_file("a run has no start") }
+    let block = (start.get_view("block").cloned() ?? { fail damaged_file("a run has no block") }).get_view("block").cloned() ?? { fail damaged_file("a run has no block") }
+    let run = start.get_view("run").cloned() ?? { fail damaged_file("a run has no number") }
+    let key = wire.part_from<wire.BlockKey>(block.encode()) ?? { fail damaged_file("a run has no block") }
+    (key, wire.part_from<wire.RunId>(run.encode()) ?? { fail damaged_file("a run has no number") })
+}
+
+/// What is in there, if this program can go on with all of it.
+pub fn can_go_on(all: [u8]) -> Before fails { Refused } {
+    let before = read_before(all)?
+    builds(before)?
+    before
+}
+
+/// Builds every screen and reads every log once.
+pub fn builds(before: Before) fails { Refused } {
+    for one in before.runs { one.builds()? }
+}
+
+pub fn GoesOn.builds(one: GoesOn) fails { Refused } {
+    if one.creator == SESSIONS { let _ = log_carried(one.carried, MOST_RECORDS) catch { why => fail damaged_file(why.why) }; return }
+    if one.creator == SHARES { let _ = share_carried(one) catch { why => fail damaged_file(why.why) }; return }
+    // Any other has its records besides, as a chat of the server in Rust has its file, and starts again from them.
+    if one.creator != terminal.NAME { return }
+    let _ = terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
+}
+
+// ---- What is in no record ----
+
+/// `NotTaken` as `not_taken`, which is how the server in Rust writes it. An enum says its own name before that.
+pub fn snake(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(name[if name.contains(".") { (name.rfind(".") ?? 0) + 1 } else { 0 }..]) {
+        if b >= 'A' && b <= 'Z' { if out.len() > 0 { out.push_byte('_') }; out.push_byte(b + 32) } else { out.push_byte(b) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// A size as the server in Rust writes it: how dense it is stands in it.
+@derive(std.Json, Copy)
+priv struct Scaled { scale: Option<u16> = .None }
+priv fn Drawn.text(d: Drawn) -> str {
+    let size = text_of(d.size)
+    if d.scale is .Some(scale) { "${size[..size.len() - 1]},\"scale\":$scale}" } else { size }
+}
+
+/// What was typed while nobody could take it.
+pub struct TypedInput { pub block: wire.BlockKey, pub act: wire.Act, pub format: str, pub bytes: Vec<u8> }
+
+pub fn TypedInput.text(t: TypedInput) -> str {
+    let body = std.json.encode(std.enc.base64_str(t.bytes, .Standard))
+    "{\"block\":${text_of(t.block)},\"input\":{\"format\":${std.json.encode(t.format)},\"body\":$body,\"act\":\"${snake("${t.act}")}\"}}"
+}
+
+pub fn typed_of(one: std.json.Value) -> Option<TypedInput> {
+    let (key, input) = (one.get_view("block").cloned()?, one.get_view("input").cloned()?)
+    let said = word(input, "act")?
+    let act = [wire.Act.Typed, .Pasted, .Pointer, .Focus, .Program].find({ a => snake("$a") == said })?
+    let block = wire.part_from<wire.BlockKey>(key.encode()) ?? { return .None }
+    let bytes = std.enc.base64_decode_vec(word(input, "body")?, .Standard) ?? { return .None }
+    .Some(TypedInput { block, act, format: word(input, "format")?, bytes })
+}
+
+/// All that the next server has to know besides the records. `back` is the program that it can go back to, as JSON.
+pub fn Host.memory(h: Host, typed: [TypedInput], back: str = "null") -> str {
+    let sizes: Vec<str> = []
+    h.sizes.each_kept({ block, drawn => sizes.push("[${text_of(block)},${drawn.text()}]") })
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"typing\":[${std.text.join(h.typing_texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"begins\":[${std.text.join(["[${text_of(one.0)},${text_of(one.1)}]" for one in h.begins_next()], ",")}],\"settings\":${h.rules.left()},\"awake\":${h.awake.for_next()},\"hooks\":${h.ears.for_next()},\"allowed\":${std.json.encode(h.allowed)},\"log\":${h.log.left()},\"left\":${h.who.left_over()},\"back\":$back}"
+}
+
+/// The programs that the process before this one started. Nobody starts another one beside them.
+pub fn Host.knows_programs(mut h: Host, memory: std.json.Value) {
+    if memory.get_view("log") is .Some(left) { h.log.goes_on(left) }
+    h.knows_left(entries(memory, "left"))
+    for (name, pid) in makers_in(memory) { h.knows_running(name, pid) }
+}
+
+/// The creators that go along, and their processes.
+pub fn makers_in(memory: std.json.Value) -> Vec<(wire.CreatorName, i32)> {
+    let out: Vec<(wire.CreatorName, i32)> = []
+    for one in entries(memory, "makers") {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        out.push((wire.part_from<wire.CreatorName>(items[0].encode()) ?? { continue }, std.num.parse_i32(items[1].encode()) ?? { continue }))
+    }
+    out
+}
+
+/// Knows it again, before there is a client.
+pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
+    for one in entries(memory, "sent") { h.sent.know(one) }
+    for one in entries(memory, "typing") { h.gone.know(one) }
+    for one in entries(memory, "judged") { h.answers.know(one) }
+    for one in entries(memory, "leases") { h.leases_again(one) }
+    for one in entries(memory, "sizes") {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        let block = wire.part_from<wire.BlockKey>(items[0].encode()) ?? { continue }
+        let size = wire.Size { extra: [], ..wire.part_from<wire.Size>(items[1].encode()) ?? { continue } }
+        let scale = (std.json.decode<Scaled>(items[1].encode()) ?? { continue }).scale
+        if fits(size, scale, size.unit) { h.sizes.goes_back(block, Drawn { size, scale }) }
+    }
+    if word(memory, "awake") is .Some(name) { h.awake_as(name) }
+    if word(memory, "allowed") is .Some(said) { h.allowed = machine.known_words(said) }
+    h.types_again([t for one in entries(memory, "typed") if typed_of(one) is .Some(t)])
+}
+
+pub fn Host.types_again(mut h: Host, typed: [TypedInput]) {
+    for one in typed {
+        if h.tell_input(one.block, one.act, one.format, one.bytes, h.fresh_operation(), .None, .None) is .None { h.notes.push("something that was typed during the upgrade is lost") }
+    }
+}

@@ -1,0 +1,379 @@
+/// Terminals as a creator of blocks. Only this file and its neighbor `screens.blood` know what a terminal is: they turn
+/// what the server tells a creator into steps of blood/terminal, and what happens there into what a creator says.
+namespace phuxd
+
+priv const SCREEN: str = "screen"
+priv const NOTIFY: str = "notify"
+priv const COMMAND_STARTED: str = "command_started"
+priv const COMMAND_FINISHED: str = "command_finished"
+priv const NOTIFY_BODY: str = "terminal.notify/1"
+priv const COMMAND_BODY: str = "terminal.command/1"
+/// The version of what creators and the server say to each other.
+pub const CONTRACT: u16 = 1
+/// What it puts out is passed on in pieces that fit in any message.
+priv const PIECE: u64 = 65536
+
+/// What a step of the terminals takes.
+pub bundle Shelled = { terminal.Runs, std.sys.Fs, std.sys.Clock, Bsd }
+
+// ---- What they declare ----
+
+priv fn method(name: str, effect: wire.Effect, verb: wire.Verb, timeout_ms: u32) -> wire.MethodSpec {
+    let repeat: wire.Repeat = if effect == .Read { .Safe } else { .Once }
+    wire.MethodSpec { name: name.clone(), effect: .Known(effect), need: needs(verb), repeat: .Known(repeat), timeout_ms }
+}
+
+priv fn flavor(name: str, title: str) -> wire.Flavor fails { wire.Fault } {
+    let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), wire.MethodSpec { drives: true, ..method("clipboard", .Write, .Input, 10_000) }, method(PORTS, .Read, .Observe, 10_000)].to_vec()
+    methods.append_move(asking_methods())
+    wire.Flavor {
+        name: wire.FlavorName.new(name)?, title: title.clone(), options_format: terminal.OPTIONS,
+        outputs: [wire.OutputSpec { name: SCREEN, delivery: .Known(.Stream), formats: [terminal.OUTPUT], watch: needs(.Observe) }],
+        input: ["terminal.bytes/1", "terminal.event/1", "terminal.events/1", "terminal.colors/1"],
+        methods,
+        events: [wire.EventSpec { name: name.clone(), need: needs(.Observe) } for name in [BELL, NOTIFY, COMMAND_STARTED, COMMAND_FINISHED]],
+        size: .Known(.Cells), uses_ssh_keys: true, knows_reader: true,
+        facts: wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: true, can_run_again: true, controllable: true, ends_with: .Server, holds_server: true },
+    }
+}
+
+pub fn declaration() -> wire.Declaration fails { wire.Fault } {
+    wire.Declaration {
+        name: wire.CreatorName.new(terminal.NAME)?, version: VERSION, contract: CONTRACT, takes_flavors: true,
+        flavors: [flavor(terminal.SHELL, "Terminal")?, flavor(terminal.COMMAND, "Command")?],
+    }
+}
+
+/// The folder that these options begin in, if they are for a terminal.
+pub fn folder_in(options: wire.Opaque) -> Option<str> {
+    if options.format != terminal.OPTIONS { return .None }
+    (terminal.read_options(options.bytes) ?? { return .None }).cwd
+}
+
+// ---- Their runs ----
+
+priv struct Shell {
+    /// Its number in `Terminals`.
+    n: u64,
+    block: wire.BlockKey,
+    run: wire.RunId,
+    generation: wire.CreatorGeneration,
+    /// The last piece of its output.
+    seq: u64 = 0,
+    size: terminal.Size,
+    is_watched: bool = false,
+    folder: Option<str>,
+    owed: Owed = Owed {},
+    /// The one that its program said last, and whether there was output since the system was asked.
+    said_folder: Option<str> = .None,
+    may_have_moved: bool = false,
+    /// Of the checkout that it is in.
+    branch_is: BranchRead = .Known,
+    /// What the next run of it will know.
+    leaves: Leaves,
+    is_over: bool = false,
+    /// The agent in it, and what is asked there.
+    seat: agents.Seat,
+    /// When it is looked at next, and whether there was output since the last time.
+    looks_at: u64 = 0,
+    is_new: bool = true,
+    was_looked_at: bool = false,
+    title: Option<str> = .None,
+    /// Signals and clipboards that went to its program.
+    sent: Vec<Once> = [],
+    /// It says something that a person should see, so it rings once it runs.
+    rings: bool = false,
+    /// It can go to the next server, or why not. None while that is not known.
+    goes: Option<Result<(), str>> = .None,
+}
+
+/// An input that it did not say anything about yet, and the question that it answers.
+priv struct Ticket { n: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, operation: wire.OperationId, answers: Option<wire.AskId> = .None }
+
+pub linear struct Shells {
+    pub ts: terminal.Terminals,
+    priv all: Vec<Shell>,
+    priv tickets: Vec<Ticket>,
+    priv numbered: u64,
+    priv settings: terminal.Settings,
+    priv says: Vec<wire.FromCreator>,
+    /// The time of this round of the loop.
+    pub clock: agents.Now,
+    priv book: agents.Book,
+    priv pace: agents.Pace,
+    priv finds: Finds = Finds {},
+    priv talks: Talks = Talks {},
+    /// What is kept on the disk, if anything is.
+    pub lines: Option<Lines> = .None,
+    /// Programs that have begun, for who gives each its place. The loop takes them out.
+    pub begun: Vec<wire.ProcIdentity> = [],
+}
+
+pub fn Shells.new(base: u64, move settings: terminal.Settings, clock: agents.Now, move book: agents.Book) -> Shells {
+    let pace = pace_from(settings.env)
+    settings.drops.append_move(book.scrubs())
+    Shells { ts: terminal.Terminals.new(base, settings.kept), all: [], tickets: [], numbered: 0, settings, says: [], clock, book, pace }
+}
+
+pub fn Shells.close(move s: Shells, mut poll: std.sys.Poller) needs { Shelled } {
+    let Shells { ts, .. } = move s
+    (move ts).close(mut poll)
+}
+
+/// What is started from now on meets these.
+pub fn Shells.follows(mut s: Shells, rules: Rules) needs { std.sys.Fs, std.sys.Env } {
+    rules.panes(mut s.settings)
+    s.ts.kept = s.settings.kept
+}
+
+pub fn Shells.shell(s: Shells) -> str { s.settings.shell.clone() }
+
+pub fn Shells.take_says(mut s: Shells) -> Vec<wire.FromCreator> { std.mem.take(mut s.says) }
+
+pub fn Shells.at(s: Shells, block: wire.BlockKey, run: wire.RunId) -> Option<u64> { s.all.find_index { one => one.block == block && one.run == run } }
+
+/// What ended takes no room once its block is gone or runs something else.
+pub fn Shells.keep_only(mut s: Shells, is_there: (wire.BlockKey, wire.RunId) -> bool) {
+    let gone = s.all.filter { one => one.is_over && !is_there(one.block, one.run) }
+    for one in gone { s.forgets_reads(one.n); s.ts.forget(one.n) }
+    s.all.retain { one => !(one.is_over && !is_there(one.block, one.run)) }
+}
+
+/// The server tells it something. `alias` is the number that people know the block by, and `up` what
+/// the client sent up that looks at it. With `as_made` a run shows nothing of those before it.
+pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now: u64, up: Option<Vec<u8>> = .None, as_made: bool = false) needs { Shelled } {
+    match what {
+        .Start(m) => s.start(m, alias, now, as_made),
+        .Stop(m) => if s.at(m.block, m.run) is .Some(i) {
+            if m.within_ms == Option.Some(0) { s.ts.signal(s.all[i].n, std.sys.SIGKILL, now) ?? {} }
+            s.ts.stop(s.all[i].n, now)
+        },
+        .BlockInput(m) => s.input(m, now),
+        .BlockResize(m) => if s.at(m.block, m.run) is .Some(i) { s.resize(i, m.size) },
+        .OutputWatched(m) => if s.at(m.block, m.run) is .Some(i) { s.all[i].is_watched = m.watched },
+        .View(m) => s.view(m, up),
+        .MethodRead(m) => s.answer(m.request_id, m.generation, m.block, m.run, agents.Call { method: m.method.clone(), args: m.args.clone() }, now),
+        .MethodCall(m) => {
+            let by_server = m.by == state.Caller.server().attribution()
+            s.answer(m.request_id, m.generation, m.block, m.run, agents.Call { method: m.method.clone(), args: m.args.clone(), operation: .Some(m.operation), by_server }, now)
+        },
+        .AnswerGiven(m) => s.answered(m),
+        .Review(m) => s.review(m),
+        _ => {},
+    }
+}
+
+priv fn cells(size: wire.Size) -> terminal.Size {
+    let (w, h): (u16, u16) = size.cell ?? (0, 0)
+    terminal.Size.of(size.width, size.height, if w == 0 { 8 } else { w }, if h == 0 { 16 } else { h })
+}
+
+/// The first, if there is one.
+pub fn either<T: std.Clone>(one: Option<T>, other: Option<T>) -> Option<T> { if one is .Some(_) { one.clone() } else { other.clone() } }
+
+pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u64, as_made: bool = false) needs { Shelled } {
+    let size = if m.size is .Some(size) { cells(size) } else { terminal.UNSEEN }
+    let env: Vec<(str, str)> = []
+    if alias is .Some(n) { env = [("PHUX_TERMINAL_ID", "$n"), ("PHUX_TERMINAL_SERVER", s.settings.socket.clone())] }
+    let saved = saved_from(m.saved)
+    let secret = secret_of(s.settings, m.block, m.run)
+    if secret != "" { env.push(("OSC7577_TOKEN", secret.clone())) }
+    let last = either(saved.directory, m.directory)
+    let start = terminal.Start { flavor: m.flavor.text(), options: terminal.owned(m.options.bytes), size, last: last.clone(), env }
+    let folder = either(last, either(folder_in(m.options), s.settings.env.get("HOME")))
+    let no = creator.StartFailed { generation: m.generation, block: m.block, run: m.run, stage: "options", message: "" }
+    let made = try { s.ts.make(s.settings, start, now)? } catch {
+        terminal.Refused { why } => { s.says.push(.StartFailed(creator.StartFailed { message: why, ..no })); return },
+        terminal.NotStarted { stage, errno } => { s.says.push(.StartFailed(creator.StartFailed { stage, errno: .Some(errno), message: "its program can not be started", ..no })); return },
+    }
+    if std.mem.take(mut s.lines) is .Some(l) {
+        l.runs(m.block, m.options)
+        if !as_made { s.ts.seed(made, l.seed(m.block, size.rows.to_u64())) }
+        s.lines = .Some(l)
+    }
+    let ended = agents.lost_line(saved.asked)
+    if ended is .Some(line) { s.ts.seed(made, line) }
+    let seat = agents.Seat.new(s.pace, s.clock)
+    seat.question = agents.Question.after(saved.asked, s.clock.at)
+    s.all.push(Shell { n: made, owed: Owed { since: .Some((s.clock.ns, s.clock.ns)) }, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), rings: ended is .Some(_), seat })
+}
+
+pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
+    let now = cells(size)
+    if s.all[i].size == now { return }
+    s.names_readers()
+    s.ts.resize(s.all[i].n, now, s.clock.ns) ?? { return }
+    s.all[i].size = now
+    s.hear()
+}
+
+pub fn Shells.input(mut s: Shells, m: creator.BlockInput, now: u64) needs { Shelled } {
+    let ticket: Option<u64> = .None
+    if m.operation is .Some(operation) {
+        s.numbered += 1
+        ticket = .Some(s.numbered)
+        s.tickets.push(Ticket { n: s.numbered, block: m.block, run: m.run, generation: m.generation, operation })
+    }
+    let n: u64 = 0
+    if s.at(m.block, m.run) is .Some(i) {
+        n = s.all[i].n
+        if m.for_reader is .Some(_) { s.names_reader(i) }
+        if !s.all[i].is_over { s.heed(i, m) }
+    }
+    let by_person = m.act == .Typed || m.act == .Pasted
+    let quiet_ns = (m.quiet_ms ?? 0).to_u64() * 1_000_000
+    s.ts.input(n, terminal.Input { format: m.format.clone(), body: terminal.owned(m.bytes), ticket, by_person, quiet_ns, reader: m.for_reader.clone() }, now)
+}
+
+// ---- What happens in them ----
+
+/// Passes on what happened since the last time.
+pub fn Shells.hear(mut s: Shells) needs { Shelled } {
+    for one in s.ts.take_news() {
+        if one.what is .Typed { ticket, verdict } { s.typed(ticket, verdict); continue }
+        if (s.all.find_index { o => o.n == one.n }) is .Some(i) { s.hear_one(i, one.what) }
+    }
+}
+
+pub fn Shells.typed(mut s: Shells, ticket: u64, verdict: terminal.Verdict) {
+    let .Some(at) = (s.tickets.find_index { t => t.n == ticket }) else { return }
+    let t = s.tickets.remove(at) ?? { return }
+    if t.answers is .Some(ask) {
+        let (said, why): (wire.Verdict, Option<str>) = match verdict { .Taken => (.Taken, .None), .Unknown => (.Unknown, .None), _ => (.Refused, .Some("the program does not read what is typed")) }
+        s.says.push(.AnswerTaken(creator.AnswerTaken { generation: t.generation, block: t.block, run: t.run, ask, operation: t.operation, verdict: said, why }))
+        return
+    }
+    let (said, why): (wire.InputVerdict, Option<str>) = match verdict {
+        .Taken => (.Taken, .None),
+        .NotTaken => (.NotTaken, .None),
+        .Unknown => (.Unknown, .None),
+        .Refused { why } => (.Refused, .Some(why.clone())),
+        .NoReader { name } => (.NoReader, .Some(name.clone())),
+    }
+    s.says.push(.InputTaken(creator.InputTaken { generation: t.generation, block: t.block, run: t.run, operation: t.operation, verdict: said, why }))
+}
+
+pub fn Shells.event(mut s: Shells, i: u64, name: str, format: str, text: str) {
+    let one = s.all[i].clone()
+    let body = wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(text) }
+    s.says.push(.Reported(creator.Reported { generation: one.generation, block: one.block, run: one.run, name: name.clone(), body: .Some(body) }))
+}
+
+pub fn Shells.put_out(mut s: Shells, i: u64, bytes: [u8]) {
+    let from: u64 = 0
+    while from < bytes.len() {
+        let to = std.num.min(from + PIECE, bytes.len())
+        s.all[i].seq += 1
+        let one = s.all[i].clone()
+        s.says.push(.StreamOutput(creator.StreamOutput { generation: one.generation, block: one.block, run: one.run, output: SCREEN, seq: one.seq, bytes: bytes[from..to].to_vec() }))
+        from = to
+    }
+}
+
+priv fn outcome_of(how: terminal.Outcome) -> wire.Outcome {
+    match how {
+        .Exited(code) => .Exited(wire.OutcomeExited { code }),
+        .Signaled(signal) => .Signaled(wire.OutcomeSignaled { signal }),
+        .Unobserved => .Unobserved,
+    }
+}
+
+pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shelled } {
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    match what {
+        .Started => {
+            let proc: Option<wire.ProcIdentity> = if s.ts.processes(s.all[i].n) is .Some(p) { identity_of(p.0) } else { .None }
+            if proc is .Some(one) { s.begun.push(one.clone()) }
+            s.says.push(.Started(creator.Started { generation, block, run, proc }))
+            s.status(i)
+            if std.mem.take(mut s.all[i].rings) { s.event(i, BELL, BELL, "") }
+        },
+        .NotStarted { stage, errno, why } => {
+            s.all[i].is_over = true
+            s.says.push(.StartFailed(creator.StartFailed { generation, block, run, stage: stage.clone(), errno: .Some(errno), message: why.clone() }))
+        },
+        .Output(bytes) => {
+            s.put_out(i, bytes)
+            s.all[i].is_new = true
+            s.all[i].may_have_moved = true
+            s.all[i].owed.touch(s.clock.ns)
+            if s.all[i].was_looked_at { s.hear_modes(i); s.tells(i) } else { s.all[i].was_looked_at = true; s.all[i].looks_at = 0 }
+        },
+        .Redrawn => s.cut(i, .None, .Some(.Resized)),
+        .Changed => { s.hear_words(i); s.status(i); s.keep(i) },
+        .CanGo => { s.all[i].goes = .Some(.Ok(())) },
+        .Stays { why } => { s.all[i].goes = .Some(.Err(why.clone())) },
+        .Bell => s.event(i, BELL, BELL, ""),
+        .Note { title, body } => if agents.plain_note(agents.Note { title: title.clone(), body: .Some(body.clone()) }) is .Some(note) {
+            if s.settings.notes { s.event(i, NOTIFY, NOTIFY_BODY, std.json.encode(note)) }
+        },
+        .Runs { line } => {
+            s.all[i].seat.runs(line)
+            s.event(i, COMMAND_STARTED, COMMAND_BODY, "")
+            s.looks_soon(i)
+        },
+        .Icon { icon } => { s.all[i].seat.wears(icon); s.tells(i) },
+        .Resumes { body } => s.hears_resume(i, body),
+        .Token(token) => s.hears_token(i, token),
+        .Ran { code } => {
+            let commands = s.all[i].seat.ran(code)
+            s.all[i].branch_is = s.all[i].branch_is.again()
+            s.event(i, COMMAND_FINISHED, COMMAND_BODY, std.json.encode(commands))
+            s.looks_soon(i)
+        },
+        .Ended { how, .. } => {
+            s.all[i].seat.end()
+            s.tells(i)
+            s.cut(i, .None, .Some(.Final))
+            s.keep(i, true)
+            s.all[i].owed.at_once()
+            s.all[i].is_over = true
+            s.says.push(.Ended(creator.Ended { generation, block, run, outcome: .Known(outcome_of(how)) }))
+        },
+        _ => {},
+    }
+}
+
+/// Another program may have the terminal now.
+priv fn Shells.looks_soon(mut s: Shells, i: u64) needs { Shelled } { s.all[i].looks_at = 0; s.tells(i) }
+
+/// A folder as a program says it: `file://computer/folder`, with what is not plain as `%20`.
+pub fn folder_of(said: [u8]) -> Option<str> {
+    let text = std.text.from_utf8_lossy(said)
+    let path = if text.starts_with("file://") { text[7 + (text[7..].find("/") ?? { return .None })..].clone() } else { text }
+    if !path.starts_with("/") { return .None }
+    let (out, i, bytes) = (std.bytes.Bytes.new(), 0u64, std.bytes.of_str(path))
+    while i < bytes.len() {
+        if bytes[i] == '%' && i + 2 < bytes.len() { if (try std.enc.hex_decode_vec(std.text.from_utf8_lossy(bytes[i + 1..i + 3]))) is .Ok(one) { out.push_bytes(one); i += 3; continue } }
+        out.push_bytes(bytes[i..i + 1])
+        i += 1
+    }
+    .Some(std.text.from_utf8_lossy(out.view_of()))
+}
+
+priv fn Shells.is_in(mut s: Shells, i: u64, folder: str) {
+    if s.all[i].folder != Option.Some(folder.clone()) { s.all[i].branch_is = s.all[i].branch_is.again() }
+    s.all[i].folder = .Some(folder.clone())
+    s.all[i].leaves.now.directory = .Some(folder.clone())
+}
+
+/// Not every shell says where it is. The system is asked once it has put something out.
+pub fn Shells.finds_folder(mut s: Shells, i: u64, child: i32) needs { Shelled } {
+    if !std.mem.replace(mut s.all[i].may_have_moved, false) { return }
+    let folder = folder_in_use(child) ?? { return }
+    if folder.len() > LONGEST_PATH || s.all[i].folder == Option.Some(folder.clone()) { return }
+    s.is_in(i, folder)
+    s.status(i)
+    s.keep(i)
+}
+
+pub fn Shells.status(mut s: Shells, i: u64) {
+    let .Some(about) = s.ts.about(s.all[i].n) else { return }
+    let says = folder_of(about.folder.view_of())
+    if says != s.all[i].said_folder { s.all[i].said_folder = says.clone(); if says is .Some(now) { s.is_in(i, now) } }
+    // What is a question is told of by itself, and the work keeps its name meanwhile.
+    if !about.title.starts_with("phux-ask") { s.all[i].title = if about.title.is_empty() { .None } else { agents.as_line(about.title) } }
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    let status = wire.Status { title: s.all[i].title.clone(), directory: s.all[i].folder.clone(), ..s.all[i].seat.status(s.book) }
+    s.says.push(.StatusChanged(creator.StatusChanged { generation, block, run, status }))
+}

@@ -1,0 +1,172 @@
+/// Which tab goes to which session: that of the repository most of it is in.
+///
+/// A tab stays whole. A block that is in no repository, or that another computer runs, counts for where it is, and so
+/// does one that is at home.
+namespace phux.sorting
+
+/// A session, with its tabs in order.
+pub struct Place {
+    pub key: wire.SessionKey,
+    pub name: str,
+    pub is_intake: bool,
+    /// The repository it was made for.
+    pub repository: Option<wire.Repository>,
+    pub tabs: Vec<Tab>,
+}
+
+pub struct Tab {
+    pub key: wire.TabKey,
+    /// Something in it is bound to something in another tab, and the server never parts the two.
+    pub is_held: bool,
+    pub blocks: Vec<Seen>,
+}
+
+/// A block of a tab, and the repository its folder is in or why there is none.
+pub struct Seen { pub label: str, pub of: Result<wire.Repository, str> }
+
+pub struct Plan {
+    /// A session for each of these.
+    pub creates: Vec<Create>,
+    pub moves: Vec<Move>,
+    pub renames: Vec<Rename>,
+    pub stays: Vec<Stay>,
+}
+
+pub struct Create { pub name: str, pub of: wire.Repository }
+
+pub struct Move {
+    pub tab: wire.TabKey,
+    pub blocks: Vec<str>,
+    pub from: str,
+    pub to: str,
+    /// How many of the blocks are in the repository.
+    pub belong: u64,
+    pub checkout: str,
+    /// The session, when there is one already.
+    pub there: Option<wire.SessionKey>,
+}
+
+pub struct Rename { pub session: wire.SessionKey, pub from: str, pub to: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Stay { pub blocks: Vec<str>, pub session: str, pub why: str }
+
+/// The session of a repository, or the name of the one to make.
+priv struct Home { id: str, key: Option<wire.SessionKey>, name: str }
+
+/// The session of each repository, and the names that are taken.
+priv struct Homes { all: Vec<Home>, taken: Vec<str> }
+
+pub fn Plan.is_empty(p: Plan) -> bool { p.moves.is_empty() && p.renames.is_empty() }
+
+/// Where all goes that is in the session `only`, or in any.
+pub fn plan(places: Vec<Place>, only: Option<str>) -> Plan {
+    let p = Plan { creates: [], moves: [], renames: [], stays: [] }
+    let homes = homes_of(places)
+    for place in places {
+        if !is_meant(place, only) { continue }
+        if homes.adopt(place) is .Some(to) { p.renames.push(Rename { session: place.key, from: place.name.clone(), to }) }
+    }
+    for place in places { if is_meant(place, only) { for tab in place.tabs { p.settle(mut homes, place, tab) } } }
+    p
+}
+
+priv fn is_meant(place: Place, only: Option<str>) -> bool { only is .None || only == .Some(place.name.clone()) }
+
+priv fn Plan.settle(mut p: Plan, mut homes: Homes, place: Place, tab: Tab) {
+    let abroad: Vec<wire.Repository> = []
+    for b in tab.blocks { if b.of is .Ok(of) { if !homes.has(place, of) { abroad.push(of.clone()) } } }
+    let labels = [b.label.clone() for b in tab.blocks]
+    if abroad.is_empty() {
+        for b in tab.blocks { if b.of is .Err(why) { p.stays.push(Stay { blocks: [b.label.clone()], session: place.name.clone(), why: why.clone() }) } }
+        return
+    }
+    let .Some((to, belong)) = most(abroad, tab.blocks.len()) else {
+        p.stays.push(Stay { blocks: labels, session: place.name.clone(), why: "a tab stays whole, and no repository has most of it" })
+        return
+    }
+    if tab.is_held {
+        p.stays.push(Stay { blocks: labels, session: place.name.clone(), why: "something in its tab is bound to something in another" })
+        return
+    }
+    let home = homes.home(to, mut p.creates)
+    p.moves.push(Move { tab: tab.key, blocks: labels, from: place.name.clone(), to: home.name.clone(), belong, checkout: to.checkout.clone(), there: home.key })
+}
+
+/// The repository that has more of `total` blocks than any other place, where `abroad` are those that are not at home.
+/// The rest of them stays.
+priv fn most(abroad: Vec<wire.Repository>, total: u64) -> Option<(wire.Repository, u64)> {
+    let best: Option<(wire.Repository, u64)> = .None
+    let is_alone = true
+    for of in abroad {
+        let count: u64 = 0
+        for other in abroad { if other.id == of.id { count += 1 } }
+        if best is .Some((had, votes)) {
+            if had.id == of.id || count < votes { continue }
+            is_alone = count > votes
+        }
+        best = .Some((of.clone(), count))
+    }
+    let .Some((of, votes)) = best else { return .None }
+    if is_alone && votes > total - abroad.len() { .Some((of.clone(), votes)) } else { .None }
+}
+
+priv fn homes_of(places: Vec<Place>) -> Homes {
+    let homes = Homes { all: [], taken: [p.name.clone() for p in places] }
+    for p in places { if !p.is_intake { if p.repository is .Some(of) { homes.settle(p, of) } } }
+    // One that has the name of a repository, and something of it.
+    for p in places {
+        if p.is_intake || p.repository is .Some(_) { continue }
+        for of in p.repositories() { if of.name == p.name { homes.settle(p, of); break } }
+    }
+    homes
+}
+
+priv fn Homes.settle(mut h: Homes, place: Place, of: wire.Repository) {
+    if h.at(of.id) is .None { h.all.push(Home { id: of.id.clone(), key: .Some(place.key), name: place.name.clone() }) }
+}
+
+priv fn Homes.at(h: Homes, id: str) -> Option<Home> {
+    for one in h.all { if one.id == id { return .Some(one.clone()) } }
+    .None
+}
+
+/// Whether what is of this repository is where it belongs.
+priv fn Homes.has(h: Homes, place: Place, of: wire.Repository) -> bool {
+    if place.repository is .Some(own) { if own.id == of.id { return true } }
+    if h.at(of.id) is .Some(home) { home.key == .Some(place.key) } else { false }
+}
+
+priv fn Place.repositories(p: Place) -> Vec<wire.Repository> {
+    let out: Vec<wire.Repository> = []
+    for tab in p.tabs { for b in tab.blocks { if b.of is .Ok(of) { out.push(of.clone()) } } }
+    out
+}
+
+/// A session with no more than a number for a name, and all of it in one repository that has no session, becomes that
+/// one's. Gives its new name.
+priv fn Homes.adopt(mut h: Homes, place: Place) -> Option<str> {
+    if place.is_intake || place.repository is .Some(_) || !place.name.is_empty() && !phux.is_digits(place.name) { return .None }
+    let all = place.repositories()
+    let count: u64 = 0
+    for tab in place.tabs { count += tab.blocks.len() }
+    if all.is_empty() || all.len() != count { return .None }
+    let first = all[0].clone()
+    if !all.all({ of => of.id == first.id }) || h.at(first.id) is .Some(_) || h.taken.contains(first.name) { return .None }
+    h.taken.push(first.name.clone())
+    h.all.push(Home { id: first.id.clone(), key: .Some(place.key), name: first.name.clone() })
+    .Some(first.name.clone())
+}
+
+/// The session of a repository, which is one to make if there is none.
+priv fn Homes.home(mut h: Homes, of: wire.Repository, mut creates: Vec<Create>) -> Home {
+    if h.at(of.id) is .Some(home) { return home }
+    let name = of.name.clone()
+    let number: u64 = 2
+    while h.taken.contains(name) { name = "${of.name}-${number}"; number += 1 }
+    h.taken.push(name.clone())
+    let home = Home { id: of.id.clone(), key: .None, name: name.clone() }
+    h.all.push(home.clone())
+    creates.push(Create { name, of: of.clone() })
+    home
+}

@@ -1,0 +1,313 @@
+/// The program that holds one screen. Whoever holds all tiles starts it, tells it what is done there, and asks it for pictures.
+/// It is the same file of phux, and ends with them.
+namespace window
+
+/// What it is told at the start.
+priv struct Told { flavor: str, options: str, size: Size, socket: str, alias: Option<str>, directory: Option<str>, ssh_keys: Option<str> }
+
+priv fn Told.read(home: str) -> Told needs { Io } fails { Gone } {
+    let text = std.sys.Fs.read_regular_bounded("$home/$START", 2 * tile.LARGEST) catch { why => fail gone("nobody said what to start: $why") }
+    // The environment of a program is in it, and nobody needs that on the disk.
+    std.sys.Fs.remove("$home/$START") catch { why => fail gone("what to start can't be taken off the disk: $why") }
+    let v = std.json.Value.parse_bytes(text.view_of()) catch { _ => fail gone("nobody said what to start") }
+    if (tile.count_of(v, "speaks") ?? 0) != SPEAKS { fail gone("phux was updated meanwhile. Close the other programs and screens that are tiles on this computer, wait a minute, and open this again") }
+    let size = if v.get_view("size") is .Some(s) { Size.read(s) } else { Size { width: 1280, height: 800 } }
+    Told { flavor: tile.word(v, "flavor") ?? "", options: tile.word(v, "options") ?? "{}", size, socket: tile.word(v, "socket") ?? "", alias: tile.word(v, "alias"), directory: tile.word(v, "directory"), ssh_keys: tile.word(v, "ssh_keys") }
+}
+
+/// Ends the group of this program once whoever holds all tiles is gone. This program hears that too, but not while it stands
+/// still. To open the pipe to read waits while nobody writes, and they may be gone by then, so it is open both ways first.
+/// The system tells a group with something that stands still to hang up once they are gone, and that must not end the shell.
+priv const ENDS_WITH_THEM: str = "trap '' HUP; exec 3<>\"$$1\" 4<\"$$1\" 3>&-; read -r _ <&4; kill -KILL 0"
+
+/// Holds the screen whose files are in `home`, until it is over.
+pub fn hold(home: str) needs { Io, std.tasks.Tasks } {
+    // Whoever reads what is copied here may be gone.
+    terminal.ignores(std.os.SIGPIPE)
+    if !loads() { cannot("this macOS lacks what phux needs to show a screen. It has to be 14.4 or newer"); return }
+    let guard = starts(["/bin/sh", "-c", ENDS_WITH_THEM, "sh", "$home/${tile.ALIVE}"], with([], []), .None, home, false) catch { no => { cannot(no.why); return } }
+    let (woken, wakes) = terminal.pipe() ?? { ends(move guard); return }
+    let easel = Easel { jobs: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), wakes: wakes.borrow().raw_fd() }
+    let eyes = Eyes { wishes: std.sync.Channel.unbounded(), sights: std.sync.Channel.unbounded(), wakes: wakes.borrow().raw_fd() }
+    let hands = Hands { does: std.sync.Channel.unbounded() }
+    let beside = Beside { desktop: desktop(), errands: std.sync.Channel.unbounded(), did: std.sync.Channel.unbounded(), wakes: wakes.borrow().raw_fd() }
+    scope {
+        let painter = fork { easel.works() }
+        let reader = fork { beside.works() }
+        // Only a Mac wants something of these two.
+        let looker = fork { eyes.works() }
+        let doer = fork { hands.works() }
+        holds(home, Around { easel, beside, eyes, hands, woken }) catch { no => { cannot(no.why) } }
+        easel.jobs.close()
+        beside.errands.close()
+        eyes.wishes.close()
+        hands.does.close()
+        painter.join()
+        reader.join()
+        looker.join()
+        doer.join()
+    }
+    easel.close()
+    beside.close()
+    eyes.close()
+    hands.close()
+    std.os.close_quiet(move woken)
+    std.os.close_quiet(move wakes)
+    ends(move guard)
+}
+
+/// Its threads, and where they say that something is done.
+@derive(Copy)
+priv struct Around { easel: view Easel, beside: view Beside, eyes: view Eyes, hands: view Hands, woken: view std.os.Fd }
+
+/// Says why there is no screen, and ends with all that was started here.
+pub fn cannot(why: str) needs { Io } {
+    let out = std.bytes.Bytes.new()
+    put_text(mut out, CANNOT, why)
+    says_last(move out)
+    ends_all()
+}
+
+/// Waits a moment for whoever takes its time, and no longer.
+priv fn says_last(move over: std.bytes.Bytes) needs { Io } {
+    let by = std.sys.Clock.now() + 2000 * tile.MS
+    while !over.is_empty() && std.sys.Clock.now() < by {
+        writes(mut over)
+        if !over.is_empty() { let _ = ready([(1, std.os.POLLOUT)], 100) }
+    }
+}
+
+/// Writes to whoever holds all tiles what there is room for. Its end of the pipe is the one that does not wait.
+priv fn writes(mut out: std.bytes.Bytes) needs { Io } {
+    // A pipe takes this much at once if it says that it takes any.
+    while !out.is_empty() && ready([(1, std.os.POLLOUT)], 0)[0] {
+        let n = std.os.Libc.write(1, out.view_of()[..std.num.min(out.len(), 4096)]) ?? { ends_all(); return }
+        out.consume(n.to_u64())
+    }
+}
+
+/// What is done until it is over, and then it says how that was, and ends.
+priv fn holds(home: str, a: Around) needs { Io } fails { Gone } {
+    let told = Told.read(home)?
+    let h = if is_mac() { joins_mac(home, told, a)? } else if told.flavor == APP { begins_app(home, told)? } else { joins_theirs(home, told)? }
+    put(mut h.v.out, STARTED, [])
+    h.v.tells()
+    let how = try h.lives(a)
+    if how is .Err(no) { std.sys.Stdio.eprintln("a screen is gone: ${no.why}") }
+    let outcome = match how { .Ok(outcome) => outcome, .Err(_) => Over.Finished(h.ends_at != tile.NEVER) }
+    h.v.lets_go() ?? {}
+    h.v.screen.flush() ?? {}
+    if h.v.is_theirs { h.notice.closes(a.beside); a.beside.is_quiet() }
+    let out = std.mem.replace(mut h.v.out, std.bytes.Bytes.new())
+    match outcome {
+        .Finished(ok) => put(mut out, OVER, if ok { [1u8].to_vec() } else { Vec<u8>.new() }),
+        .Code(code) => { let body = std.bytes.Bytes.new(); number(mut body, code.to_u32()); put(mut out, OVER, body.view_of()) },
+    }
+    if !h.app.is_empty() { h.app[0].p.leaves() }
+    says_last(move out)
+    ends_all()
+    (move h).close()
+}
+
+/// How it is over: whether as somebody wanted, or with what its program ended with.
+@derive(Copy)
+pub enum Over { Finished(bool), Code(u8) }
+
+pub linear struct Holder {
+    v: View,
+    /// None for a screen of a person.
+    app: Vec<App> = [],
+    /// What was started on a Mac.
+    started: Vec<Started> = [],
+    priv rx: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// When all of it ends, whatever it does.
+    ends_at: u64 = tile.NEVER,
+    priv notice: Notice = Notice {},
+}
+
+priv fn begins_app(home: str, told: Told) -> Holder needs { Io } fails { Gone } {
+    let options = Options.read(wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(told.options) }) catch { no => fail gone(no.why) }
+    let p = Private.start(home)?
+    let (screen, changes) = begins(p, home, told) catch { no => { cannot(no.why); (move p).close(); fail no } }
+    let more: Vec<(str, str)> = p.env.clone()
+    more.push(("PHUX_SOCKET", told.socket.clone()))
+    if told.alias is .Some(alias) { more.push(("PHUX_TERMINAL_ID", alias.clone())) }
+    if told.ssh_keys is .Some(at) { more.push(("SSH_AUTH_SOCK", at.clone())) }
+    p.env = more.clone()
+    for (name, value) in options.env { more.push((name.clone(), value.clone())) }
+    let program: Vec<std.sys.IoChild> = []
+    if !options.argv.is_empty() {
+        let cwd: Option<str> = if options.cwd is .Some(at) { .Some(at.clone()) } else { told.directory.clone() }
+        match move (try starts(options.argv, with(more, []), cwd, home, false)) {
+            .Ok(child) => program.push(move child),
+            .Err(no) => { cannot(no.why); for one in move program { ends(move one) }; (move changes).close(); (move screen).close(); (move p).close(); fail no },
+        }
+    }
+    let name = if options.argv.is_empty() { "Screen" } else { last_of(options.argv[0].split("/")) }
+    let over: Option<std.os.Fd> = if program.is_empty() { .None } else { terminal.watched(program[0].pid().to_i32()) }
+    let app: Vec<App> = []
+    app.push(App { p, changes, program: move program, ends: move over, name: name.clone() })
+    Holder { v: View { screen: of_wayland(move screen), size: told.size, title: name }, app: move app }
+}
+
+priv fn last_of(all: Vec<str>) -> str { all[all.len() - 1].clone() }
+
+priv fn begins(p: Private, home: str, told: Told) -> (Screen, Link) needs { Io } fails { Gone } {
+    resize(p.socket, told.size)?
+    let changes = changes(p.socket)?
+    let screen = Screen.join(p.wayland, home, .None, Keyboard.new().keymap()) catch { no => { (move changes).close(); fail no } }
+    (screen, changes)
+}
+
+pub fn Holder.close(move h: Holder) needs { Io } {
+    let Holder { v, app, started, .. } = move h
+    for one in move app { (move one).close() }
+    for one in move started { (move one).close() }
+    (move v).close()
+}
+
+/// Waits for what comes next, and does it, until it is over.
+priv fn Holder.lives(mut h: Holder, a: Around) -> Over needs { Io } fails { Gone } {
+    loop {
+        let now = std.sys.Clock.now()
+        if h.ends_at <= now { return .Finished(true) }
+        if h.ends_at != tile.NEVER && !h.started.is_empty() { if !terminal.runs(h.started[0].pid) { return .Finished(true) } }
+        if !h.app.is_empty() { if h.app[0].is_over(now) is .Some(over) { return over } }
+        h.v.copies_on(now)
+        h.v.screen.sends_on()
+        h.v.takes(a.easel)
+        if h.notice.ends <= now { h.notice.closes(a.beside) }
+        h.v.steps(now)
+        h.v.screen.flush()?
+        writes(mut h.v.out)
+        let at = std.num.min(std.num.min(h.ends_at, h.notice.ends), h.v.due(now))
+        if !h.app.is_empty() { at = std.num.min(at, h.app[0].due(now)) }
+        if h.ends_at != tile.NEVER { at = std.num.min(at, now + ENDS_EVERY) }
+        let heard = h.waits(a.woken, if at <= now { 1 } else { std.num.min((at - now) / tile.MS + 1, 60_000) })
+        if heard[0] { h.is_told(a)? }
+        if heard[1] { h.v.screen.hears()? }
+        if heard[2] { h.is_done(a)? }
+        if heard[4] || heard[5] || !h.app.is_empty() { h.app_changed(heard[4])? }
+    }
+}
+
+/// Which of these have something: what it is told, its screen, its pictures, what it says itself, and its windows.
+priv fn Holder.waits(h: Holder, woken: std.os.Fd, ms: u64) -> Vec<bool> needs { Io } {
+    let all: Vec<(i32, i16)> = [(0, std.os.POLLIN), (h.v.screen.fd(), h.v.screen.waits()), (woken.borrow().raw_fd(), std.os.POLLIN), (if h.v.out.is_empty() { -1 } else { 1 }, std.os.POLLOUT)]
+    let (changes, ends): (i32, i32) = if h.app.is_empty() { (-1, -1) } else { h.app[0].fds() }
+    all.push((changes, std.os.POLLIN))
+    all.push((ends, std.os.POLLIN))
+    for one in h.v.copying { all.push((one.from, std.os.POLLIN)) }
+    for one in h.v.screen.sendings() { all.push((one, std.os.POLLOUT)) }
+    ready(all, ms)
+}
+
+/// Goes on with what the threads did.
+priv fn Holder.is_done(mut h: Holder, a: Around) needs { Io } fails { Gone } {
+    let bell = std.bytes.Bytes.new()
+    let _ = bell.read_from_fd_upto(a.woken, 4096) ?? 0
+    loop {
+        match a.eyes.sights.try_recv() {
+            .Ok(.Saw(one)) => h.v.screen.came(one),
+            .Ok(.Lost(why)) => fail gone(why),
+            .Err(_) => break,
+        }
+    }
+    loop { match a.easel.done.try_recv() { .Ok(one) => h.v.drew(one)?, .Err(_) => break } }
+    loop {
+        match a.beside.did.try_recv() {
+            .Ok(.Said(call, said)) => h.v.answers(ANSWER, call, std.bytes.of_str(said)),
+            .Ok(.Failed(call, why)) => h.v.answers(FAILED, call, std.bytes.of_str(why)),
+            .Ok(.Click(call, x, y)) => { h.v.clicks_on(x, y)?; h.v.answers(ANSWER, call, std.bytes.of_str("{}")) },
+            .Ok(.Closed) => {},
+            .Err(_) => return,
+        }
+    }
+}
+
+/// Hears whoever holds all tiles.
+priv fn Holder.is_told(mut h: Holder, a: Around) needs { Io } fails { Gone } {
+    let room: Vec<u8> = Vec.filled(65536, 0)
+    let n = std.os.Libc.read(0, mut room) ?? 0
+    // It is gone, and so is the tile.
+    if n <= 0 { ends_all(); return }
+    h.rx.push_bytes(room[..n.to_u64()])
+    loop { if taken(mut h.rx) is .Some((what, body)) { h.does(a, what, body)? } else { return } }
+}
+
+priv fn Holder.does(mut h: Holder, a: Around, what: u8, body: Vec<u8>) needs { Io } fails { Gone } {
+    match what {
+        INPUT => { if h.v.is_theirs { h.notice.says(a.beside, USED_THERE, std.sys.Clock.now()) }; h.v.input(body)? },
+        CALL => if number_of(body) is .Some(call) { h.is_called(a, call, body[8..]) },
+        SIZE => h.is_sized(body)?,
+        FILM => if body.len() == 2 { h.v.films(body[0] != 0, body[1]) },
+        SEEN => { if h.v.is_theirs { h.notice.says(a.beside, SEEN_THERE, std.sys.Clock.now()) }; h.v.is_watched = true },
+        RESTS => { h.v.is_watched = false; h.v.wants = false; h.v.lets_go()? },
+        ENDS => h.is_ending((number_at(body, 0) ?? 0).to_u64())?,
+        THERE => h.v.says(THERE, []),
+        _ => {},
+    }
+}
+
+priv fn Holder.is_sized(mut h: Holder, body: [u8]) needs { Io } fails { Gone } {
+    if h.v.is_theirs { return }
+    let v = std.json.Value.parse_bytes(body) ?? { return }
+    let size = Size.read(v)
+    if size == h.v.size { return }
+    h.v.is_sized(size)
+    if !h.app.is_empty() { resize(h.app[0].p.socket, size)? }
+}
+
+priv fn Holder.is_ending(mut h: Holder, within_ms: u64) needs { Io } fails { Gone } {
+    let now = std.sys.Clock.now()
+    h.ends_at = std.num.min(h.ends_at, now + within_ms * tile.MS)
+    if !h.started.is_empty() { h.started[0].quits(); return }
+    if h.app.is_empty() { h.ends_at = now; return }
+    // Nobody there to be asked.
+    if h.app[0].windows == 0 { h.ends_at = now }
+    if h.ends_at > now { closes(h.app[0].p.socket)? }
+}
+
+priv fn Holder.is_called(mut h: Holder, a: Around, call: u64, body: [u8]) needs { Io } {
+    let v = std.json.Value.parse_bytes(body) ?? { return }
+    let (method, args) = (tile.word(v, "method") ?? "", std.json.Value.parse(tile.word(v, "args") ?? "{}") ?? .Null)
+    let (what, why) = match try h.called(a, call, method, args) { .Ok(_) => return, .Err(.Refused(why)) => (REFUSED, why.clone()), .Err(.Failed(why)) => (FAILED, why.clone()) }
+    h.v.answers(what, call, std.bytes.of_str(why))
+}
+
+priv fn Holder.called(mut h: Holder, a: Around, call: u64, method: str, args: std.json.Value) needs { Io } fails { Not } {
+    if h.v.screen.is_mac() && method != "copy" && method != "tree" && method != "look" { may_act() catch { no => fail .Refused(no.why) } }
+    if !h.app.is_empty() {
+        if method == "env" {
+            let env = ["${q(k)}:${q(v)}" for (k, v) in h.app[0].p.env if !k.starts_with("PHUX_")]
+            h.v.answers(ANSWER, call, std.bytes.of_str("{\"env\":{${std.text.join(env, ",")}}}"))
+            return
+        }
+        // That takes a while, and the film goes on.
+        let of = Reads.OfBus { socket: h.app[0].p.socket.clone(), bus: h.app[0].p.address.clone(), dense: Dense { scale: h.v.size.scale, every: h.v.every } }
+        if a.reads(call, method, args, of) { return }
+    } else if method != "tree" { h.notice.says(a.beside, if method == "look" { SEEN_THERE } else { USED_THERE }, std.sys.Clock.now()) }
+    if h.v.screen.is_mac() {
+        let target = h.v.screen.mac[0].target
+        if target.pid() != 0 { if a.reads(call, method, args, .OfMac(target, part(h.v.size.width, h.v.every))) { return } }
+    }
+    h.v.called(call, method, args)?
+}
+
+/// Whether that is about what programs say they show, which takes a while.
+priv fn Around.reads(a: Around, call: u64, method: str, args: std.json.Value, of: Reads) -> bool {
+    if method == "tree" { let _ = a.beside.errands.send(.Tree(call, of.clone())); return true }
+    if method != "click" { return false }
+    let .Some(id) = tile.word(args, "node") else { return false }
+    let _ = a.beside.errands.send(.Press(call, of.clone(), id))
+    true
+}
+
+/// Goes on with what its windows do.
+priv fn Holder.app_changed(mut h: Holder, is_told: bool) needs { Io } fails { Gone } {
+    if h.app.is_empty() { return }
+    if is_told { h.app[0].windows_change()? }
+    if !h.app[0].peeks() && !is_told { return }
+    h.v.title = tile.status_line(h.app[0].looks()?) ?? ""
+    h.v.tells()
+}

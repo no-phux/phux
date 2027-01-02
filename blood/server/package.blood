@@ -1,0 +1,22 @@
+/// The server of phux, which the program `phux` (../cli) is for `phux server`.
+Package {
+    name: "phuxd"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "inside", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
+        Dep { name: "wire", caps: [] }
+        Dep { name: "words", caps: [] }
+        Dep { name: "agents", caps: [] }
+        Dep { name: "shipped", caps: [] }
+        Dep { name: "config", caps: [.Fs, .Env, .Process] }
+        Dep { name: "plugin", caps: [.Fs, .Env, .Process], allow_ffi: true }
+        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/toml" }, caps: [] }
+        Dep { name: "state", caps: [], allow_ffi: true }
+        Dep { name: "machine", caps: [], allow_ffi: true }
+        Dep { name: "share", caps: [], allow_ffi: true }
+        Dep { name: "edge", caps: [], allow_ffi: true }
+        Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }
+        Dep { name: "terminal", caps: [.Env, .Fs], allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["setsid", "proc_pidinfo", "proc_pidpath", "proc_pidfdinfo", "proc_listchildpids", "renameat2", "renameatx_np", "kill", "sysctl", "getsid", "_NSGetExecutablePath", "confstr", "getrlimit", "setrlimit", "sigprocmask"] }
+}

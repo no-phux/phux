@@ -1,0 +1,20 @@
+namespace plugin
+
+/// For how long this thread has had a processor, where the system says so.
+priv fn busy_ns() -> u64 needs { std.sys.Fs } {
+    let said = std.sys.Fs.read_text("/proc/thread-self/schedstat") ?? { return 0 }
+    std.num.parse_u64(said.split(" ")[0]) ?? 0
+}
+
+test "waiting for a program costs nothing, whatever it has closed" {
+    provide { std.sys.Host } {
+        for closes in ["exec >&-", "exec 2>&-", "exec >&- 2>&-"] {
+            let cmd = std.sys.command("/bin/sh")
+            cmd.args = ["-c", "echo said; $closes; sleep 1; exit 3"]
+            let before = busy_ns()
+            let ran = run_to_end(move cmd, 20_000_000_000, Room { out: 1000, err: 1000 })?
+            assert ran.how is .Ended(.Some(3)) && ran.out == "said\n"
+            std.test.assert_eq(closes, busy_ns() - before < 200_000_000, true)
+        }
+    }
+}

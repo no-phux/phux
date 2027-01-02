@@ -1,0 +1,111 @@
+/// `phux kill`.
+namespace phux.kill
+
+/// Kill a session, tab, pane, or the server
+///
+/// `TARGET` uses the selector grammar (`phux help targets`): `name`, `name:TAB`, `@N`, `%name`, `^key`, `#tag`,
+/// `.`. A selector naming a whole session ends every pane in it and deletes the session; any other kills the panes
+/// it resolves to. `--server` stops the server process instead (local socket only).
+@derive(phux.Verb)
+@phux.Verb(name: "kill", heading: "Sessions", order: 13, tool: "ends",
+    says: "Kill what a selector resolves to: a whole session, a tab, a pane, or `#tag`. Killing a whole session ends every pane, work added meanwhile included, and deletes the session in one server step. Requires confirm=true.",
+    schema: r#"{"properties":{"socket":{"minLength":null,"maxLength":null,"description":null}}}"#,
+    examples: "phux kill work:logs\nphux kill --yes work\nphux kill --server",
+    after: "See also: `phux rm` removes a pane that has already stopped.")
+pub struct Kill {
+    /// What to kill (selector).
+    @phux.Verb(group: "kill_what", complete: "targets", tool: "target", schema: r#"{"required":true,"minLength":null,"maxLength":null}"#)
+    pub target: Option<str>,
+    /// Stop the running server, ending every session it holds. The next `phux attach`/`new` starts a fresh one. Cannot
+    /// combine with `--json`.
+    @phux.Verb(flag: "--server", group: "kill_what")
+    pub server: bool,
+    /// Make the kill safe to retry: a repeat with the same key (32 hex digits) answers the first kill's result and
+    /// kills nothing. Needs a server new enough to keep the key.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--server", tool: "idempotency_key",
+        schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$"}"#,
+        says: "Make the kill safe to retry: a repeat with the same 32-hex-digit key answers the first kill's result and kills nothing. Refused with unsupported_server when the server does not advertise keyed_signal.")
+    pub idempotency_key: Option<str>,
+    /// Kill without asking. Without it, `phux kill TARGET` asks on a terminal and refuses with exit 2 when stdin is not
+    /// one. `--server` never asks.
+    @phux.Verb(flag: "--yes", tool: "confirm", schema: r#"{"required":true,"const":true}"#, says: "Required explicit destructive-operation confirmation.")
+    pub yes: bool,
+    @phux.Verb(with: true, conflicts: "--server")
+    pub json: phux.Json<Killed>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+/// The tool that ends what `phux_app_open` began.
+@derive(phux.Verb)
+@phux.Verb(name: "kill", tool: "ends", tool_name: "phux_app_close",
+    says: "Close what phux_app_open opened, and quit that app. What a person had open already stays open. Requires confirm=true.")
+pub struct AppClose {
+    /// The app's pane, as `phux_app_open` returned it.
+    @phux.Verb(complete: "targets", tool: "pane")
+    pub pane: str,
+    /// Required explicit destructive-operation confirmation.
+    @phux.Verb(flag: "--yes", tool: "confirm", schema: r#"{"required":true,"const":true}"#)
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Killed>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Killed {
+    pub schema_version: u32 = 1,
+    pub target: str,
+    /// How many blocks ended, for a target of several.
+    pub killed: Option<u64>,
+    pub accepted: bool = true,
+    pub end_observed: bool = false,
+    @std.Json(omit_empty: true)
+    pub members: Option<u64>,
+}
+
+pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
+    if c.server { return server(c, mut out)? }
+    let .Some(typed) = c.target else {
+        fail phux.refused("usage_error", "kill needs a target: a session name, a pane like @3, or --server", "`phux ls` lists the sessions and panes", 2)
+    }
+    let (l, target) = phux.link.to_change(mut out, typed, c.remote)?
+    if phux.link.read(target)? is .Tag(_) { return tagged(mut l, c, target, mut out)? }
+    let operation = phux.link.keyed(c.idempotency_key)?
+    let held = match try l.thing(target) {
+        .Ok(held) => held,
+        .Err(no) => {
+            // A second kill under the same key finds nothing any more, and that is right.
+            if operation is .Some(o) { if l.became(o)? is .Some(done) && done.is_close == .Some(true) { return told(l, target, .None, mut out) } }
+            fail no
+        },
+    }
+    let ends = held.ends().len()
+    let also = if held.thing is .Session(key) && !c.yes { kept(mut l, key) } else { "" }
+    out.confirm(c.yes, "kill ${held.kind(target)}${target}${several(ends)}${l.there()}${also}")?
+    let op = held.thing.close()
+    let done = match operation { .Some(o) => try l.change_as(o, op, []), .None => try l.change(op, []) }
+    if done is .Err(no) { fail l.numbered(no, held.view) }
+    told(l, target, if held.thing is .Session(_) { .Some(ends) } else { .None }, mut out)
+}
+
+priv fn several(n: u64) -> str { if n > 1 { " (${n} blocks)" } else { "" } }
+
+priv fn tagged(mut l: phux.link.Link, c: Kill, target: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let found = l.blocks(target)?
+    out.confirm(c.yes, "kill ${target}${several(found.len())}${l.there()}")?
+    for one in found { let _ = l.change(phux.link.Thing.Block(one.block.block).close(), [])? }
+    told(l, target, if found.len() > 1 { .Some(found.len()) } else { .None }, mut out)
+}
+
+priv fn told(l: phux.link.Link, target: str, members: Option<u64>, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if out.json { out.answer(Killed { target: l.written(target), killed: members, members }) } else { out.line("killed ${target}${l.there()}") }
+    0
+}
+
+priv fn server(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.remote.remote is .Some(_) {
+        fail phux.refused("usage_error", "`kill --server` is local-socket only: no server is ended from another computer",
+            "`ssh HOST phux kill --server` ends it there; `phux kill --remote HOST NAME` ends a session", 2)
+    }
+    phux.stop.stopped(mut out)?
+}

@@ -1,0 +1,479 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// `@N`, for typing. Unique on its host and never reused.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct Alias { pub n: u32 }
+
+impl Value for Alias {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let number = taken<u32>(bytes, name)?
+        Alias { n: number }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.n.put(mut out)? }
+}
+
+impl Part for Alias {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let number = part<u32>(n, mut r)?
+        Alias { n: number }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.n.write(mut out) }
+}
+
+/// 1 to 128 bytes
+@derive(Eq, Ord, Hash, Show)
+pub struct AskId { priv text: str }
+
+pub fn AskId.new(text: str) -> AskId fails { Fault } {
+    if check_ask_id(text) is .Some(why) { fail no("AskId", why) }
+    AskId { text: text.clone() }
+}
+
+pub fn AskId.text(x: AskId) -> str { x.text.clone() }
+
+impl Value for AskId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { AskId.new(taken<str>(bytes, name)?)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x.text) }
+}
+
+impl Part for AskId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { AskId.new(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text) }
+}
+
+/// Names a block forever, on every host that knows it.
+@derive(Copy, Eq, Ord, Hash)
+pub struct BlockKey { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// As records and people write it.
+pub fn BlockKey.text(k: BlockKey) -> str { halves_text(k.hi, k.lo) }
+
+pub fn BlockKey.from_text(text: str) -> BlockKey fails { Fault } {
+    let (hi, lo) = halves_of_text(text, "BlockKey")?
+    BlockKey { hi, lo }
+}
+
+impl Show for BlockKey {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+impl Value for BlockKey {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        BlockKey { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}
+
+impl Part for BlockKey {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { BlockKey.from_text(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}
+
+/// Rises each time a creator registers.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct CreatorGeneration { pub n: u64 }
+
+impl Value for CreatorGeneration {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let number = taken<u64>(bytes, name)?
+        CreatorGeneration { n: number }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.n.put(mut out)? }
+}
+
+impl Part for CreatorGeneration {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let number = part<u64>(n, mut r)?
+        CreatorGeneration { n: number }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.n.write(mut out) }
+}
+
+/// 3 to 128 bytes: two or more dot-separated kebab-case parts
+@derive(Eq, Ord, Hash, Show)
+pub struct CreatorName { priv text: str }
+
+pub fn CreatorName.new(text: str) -> CreatorName fails { Fault } {
+    if check_creator_name(text) is .Some(why) { fail no("CreatorName", why) }
+    CreatorName { text: text.clone() }
+}
+
+pub fn CreatorName.text(x: CreatorName) -> str { x.text.clone() }
+
+impl Value for CreatorName {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { CreatorName.new(taken<str>(bytes, name)?)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x.text) }
+}
+
+impl Part for CreatorName {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { CreatorName.new(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text) }
+}
+
+/// 1 to 256 bytes
+@derive(Eq, Ord, Hash, Show)
+pub struct ExternalId { priv text: str }
+
+pub fn ExternalId.new(text: str) -> ExternalId fails { Fault } {
+    if check_external_id(text) is .Some(why) { fail no("ExternalId", why) }
+    ExternalId { text: text.clone() }
+}
+
+pub fn ExternalId.text(x: ExternalId) -> str { x.text.clone() }
+
+impl Value for ExternalId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { ExternalId.new(taken<str>(bytes, name)?)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x.text) }
+}
+
+impl Part for ExternalId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { ExternalId.new(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text) }
+}
+
+/// 1 to 64 bytes, kebab-case
+@derive(Eq, Ord, Hash, Show)
+pub struct FlavorName { priv text: str }
+
+pub fn FlavorName.new(text: str) -> FlavorName fails { Fault } {
+    if check_flavor_name(text) is .Some(why) { fail no("FlavorName", why) }
+    FlavorName { text: text.clone() }
+}
+
+pub fn FlavorName.text(x: FlavorName) -> str { x.text.clone() }
+
+impl Value for FlavorName {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { FlavorName.new(taken<str>(bytes, name)?)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x.text) }
+}
+
+impl Part for FlavorName {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { FlavorName.new(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text) }
+}
+
+/// One host's permanent id. It belongs to a store, not a machine, and is
+/// a claim until whatever authenticated the link agrees with it.
+@derive(Copy, Eq, Ord, Hash)
+pub struct HostKey { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// As records and people write it.
+pub fn HostKey.text(k: HostKey) -> str { halves_text(k.hi, k.lo) }
+
+pub fn HostKey.from_text(text: str) -> HostKey fails { Fault } {
+    let (hi, lo) = halves_of_text(text, "HostKey")?
+    HostKey { hi, lo }
+}
+
+impl Show for HostKey {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+impl Value for HostKey {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        HostKey { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}
+
+impl Part for HostKey {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { HostKey.from_text(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}
+
+/// One server process.
+@derive(Copy, Eq, Ord, Hash)
+pub struct InstanceId { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// As records and people write it.
+pub fn InstanceId.text(k: InstanceId) -> str { halves_text(k.hi, k.lo) }
+
+pub fn InstanceId.from_text(text: str) -> InstanceId fails { Fault } {
+    let (hi, lo) = halves_of_text(text, "InstanceId")?
+    InstanceId { hi, lo }
+}
+
+impl Show for InstanceId {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+impl Value for InstanceId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        InstanceId { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}
+
+impl Part for InstanceId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { InstanceId.from_text(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}
+
+/// Chosen by the caller to name one request, so that asking again does
+/// not do it twice.
+@derive(Copy, Eq, Ord, Hash)
+pub struct OperationId { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// As records and people write it.
+pub fn OperationId.text(k: OperationId) -> str { halves_text(k.hi, k.lo) }
+
+pub fn OperationId.from_text(text: str) -> OperationId fails { Fault } {
+    let (hi, lo) = halves_of_text(text, "OperationId")?
+    OperationId { hi, lo }
+}
+
+impl Show for OperationId {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+impl Value for OperationId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        OperationId { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}
+
+impl Part for OperationId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { OperationId.from_text(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}
+
+/// a plugin manifest id
+@derive(Eq, Ord, Hash, Show)
+pub struct PluginId { priv text: str }
+
+pub fn PluginId.new(text: str) -> PluginId fails { Fault } {
+    if check_plugin_id(text) is .Some(why) { fail no("PluginId", why) }
+    PluginId { text: text.clone() }
+}
+
+pub fn PluginId.text(x: PluginId) -> str { x.text.clone() }
+
+impl Value for PluginId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { PluginId.new(taken<str>(bytes, name)?)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x.text) }
+}
+
+impl Part for PluginId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { PluginId.new(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text) }
+}
+
+/// Rises with every committed change to a record.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct Revision { pub n: u64 }
+
+impl Value for Revision {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let number = taken<u64>(bytes, name)?
+        Revision { n: number }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.n.put(mut out)? }
+}
+
+impl Part for Revision {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let number = part<u64>(n, mut r)?
+        Revision { n: number }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.n.write(mut out) }
+}
+
+/// One run of a block, numbered from 1 per block.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct RunId { pub n: u64 }
+
+impl Value for RunId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let number = taken<u64>(bytes, name)?
+        RunId { n: number }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.n.put(mut out)? }
+}
+
+impl Part for RunId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let number = part<u64>(n, mut r)?
+        RunId { n: number }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.n.write(mut out) }
+}
+
+/// Names a session forever.
+@derive(Copy, Eq, Ord, Hash)
+pub struct SessionKey { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// As records and people write it.
+pub fn SessionKey.text(k: SessionKey) -> str { halves_text(k.hi, k.lo) }
+
+pub fn SessionKey.from_text(text: str) -> SessionKey fails { Fault } {
+    let (hi, lo) = halves_of_text(text, "SessionKey")?
+    SessionKey { hi, lo }
+}
+
+impl Show for SessionKey {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+impl Value for SessionKey {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        SessionKey { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}
+
+impl Part for SessionKey {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { SessionKey.from_text(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}
+
+/// The first (left or upper) side's part of a split, out of
+/// `Share.WHOLE`: 1 to 9,999. An integer, so it has no NaN and compares
+/// exactly.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct Share { pub n: u16 }
+
+impl Value for Share {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let number = taken<u16>(bytes, name)?
+        if check_share(number) is .Some(why) { fail no("Share", why) }
+        Share { n: number }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.n.put(mut out)? }
+}
+
+impl Part for Share {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let number = part<u16>(n, mut r)?
+        if check_share(number) is .Some(why) { fail no("Share", why) }
+        Share { n: number }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.n.write(mut out) }
+}
+
+/// Milliseconds since the Unix epoch.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct Stamp { pub n: u64 }
+
+impl Value for Stamp {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let number = taken<u64>(bytes, name)?
+        Stamp { n: number }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.n.put(mut out)? }
+}
+
+impl Part for Stamp {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let number = part<u64>(n, mut r)?
+        Stamp { n: number }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.n.write(mut out) }
+}
+
+/// Names a tab forever.
+@derive(Copy, Eq, Ord, Hash)
+pub struct TabKey { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// As records and people write it.
+pub fn TabKey.text(k: TabKey) -> str { halves_text(k.hi, k.lo) }
+
+pub fn TabKey.from_text(text: str) -> TabKey fails { Fault } {
+    let (hi, lo) = halves_of_text(text, "TabKey")?
+    TabKey { hi, lo }
+}
+
+impl Show for TabKey {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+impl Value for TabKey {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        TabKey { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}
+
+impl Part for TabKey {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { TabKey.from_text(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}
+
+/// 1 to 256 bytes, not blank, and no control character
+@derive(Eq, Ord, Hash, Show)
+pub struct TagName { priv text: str }
+
+pub fn TagName.new(text: str) -> TagName fails { Fault } {
+    if check_tag_name(text) is .Some(why) { fail no("TagName", why) }
+    TagName { text: text.clone() }
+}
+
+pub fn TagName.text(x: TagName) -> str { x.text.clone() }
+
+impl Value for TagName {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { TagName.new(taken<str>(bytes, name)?)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x.text) }
+}
+
+impl Part for TagName {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { TagName.new(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text) }
+}
+
+/// An `http` or `https` address of at most 2048 plain bytes. A client opens
+/// it when a person asks, so no other kind of address fits in one.
+@derive(Eq, Ord, Hash, Show)
+pub struct WebLink { priv text: str }
+
+pub fn WebLink.new(text: str) -> WebLink fails { Fault } {
+    if check_web_link(text) is .Some(why) { fail no("WebLink", why) }
+    WebLink { text: text.clone() }
+}
+
+pub fn WebLink.text(x: WebLink) -> str { x.text.clone() }
+
+impl Value for WebLink {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { WebLink.new(taken<str>(bytes, name)?)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x.text) }
+}
+
+impl Part for WebLink {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { WebLink.new(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text) }
+}
+
+/// A key that only messages have. See `LogId` in the Rust.
+@derive(Copy, Eq, Ord, Hash)
+pub struct LogId { pub hi: u64 = 0, pub lo: u64 = 0 }
+
+/// As records and people write it.
+pub fn LogId.text(k: LogId) -> str { halves_text(k.hi, k.lo) }
+
+pub fn LogId.from_text(text: str) -> LogId fails { Fault } {
+    let (hi, lo) = halves_of_text(text, "LogId")?
+    LogId { hi, lo }
+}
+
+impl Show for LogId {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+impl Value for LogId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        LogId { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}
+
+impl Part for LogId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { LogId.from_text(part(n, mut r)?)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}

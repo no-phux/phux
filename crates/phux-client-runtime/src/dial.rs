@@ -14,7 +14,7 @@ pub use phux_dial::quic::{InnerTls, QuicDial};
 use phux_dial::ws::WsDial;
 pub use phux_dial::{CertTrust, PlanRefusal, WsTarget};
 
-use crate::reconnect::HOST_REFUSED_TOKEN;
+use crate::reconnect::CREDENTIAL_REFUSED;
 use crate::target::{Resolved, read_token};
 
 /// A planned dial: how to reach one server, trust already decided.
@@ -371,7 +371,7 @@ pub fn dial_message(name: &str, err: &DialError) -> String {
         }
         DialError::Connect(detail) => format!("{name}: {detail}"),
         DialError::AuthRefused(detail) => format!(
-            "{name} {HOST_REFUSED_TOKEN} or this device's certificate ({detail}); re-pair it with `phux host add {name}`"
+            "{name} {CREDENTIAL_REFUSED} ({detail}); re-pair it with `phux host add {name}`"
         ),
         DialError::Io(detail) => format!("{name}: {detail}"),
         DialError::Stalled(detail) => format!("{name} stopped answering ({detail})"),

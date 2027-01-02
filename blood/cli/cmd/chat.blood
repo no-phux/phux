@@ -1,0 +1,221 @@
+/// `phux chat`. A chat is a block of the creator `phux.chat`, so whatever works on a block works on it. What is here
+/// makes one, and is for those who say and read things from a script or as an agent.
+namespace phux.chat
+
+/// Words between people and agents
+///
+/// A chat is a pane that keeps what is said in it. Whoever sees it reads it, and types to say something. An invited
+/// person sees that chat and nothing else of this computer.
+@derive(phux.Family)
+@phux.Family(name: "chat", heading: "Agents", order: 64, examples: "phux chat new plan\nphux chat send plan -m \"tests pass on main\"\nphux chat invite plan Ana")
+pub enum Chat { Add(Add), Invite(Invite), Join(Join), New(New), Read(Read), Remove(Remove), Send(Send) }
+
+/// Add an agent: what others say goes to it as mail
+///
+/// It answers by mail to the chat, or with `phux chat send`.
+@derive(phux.Verb)
+@phux.Verb(name: "add")
+pub struct Add {
+    /// The chat: its name or `@N`.
+    @phux.Verb(value: "CHAT", complete: "targets")
+    pub chat: str,
+    /// The pane that the agent runs in.
+    @phux.Verb(value: "PANE", complete: "targets")
+    pub agent: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Changed>,
+}
+
+/// Make a link that lets one person into this chat only
+///
+/// It works once, for ten minutes. They stay for a year, or until the chat is closed. `phux pair ls` lists them and
+/// `phux pair revoke` ends it.
+@derive(phux.Verb)
+@phux.Verb(name: "invite")
+pub struct Invite {
+    /// The chat: its name or `@N`.
+    @phux.Verb(value: "CHAT", complete: "targets")
+    pub chat: str,
+    /// Whom you invite. Others read it as `NAME (guest)`.
+    @phux.Verb(value: "PERSON")
+    pub person: str,
+    /// Make a link for a browser: they need no phux, and can come back in that tab for a day at most.
+    @phux.Verb(flag: "--browser")
+    pub browser: bool,
+    /// What the browser reaches this server at, if it is not the address that it listens on.
+    @phux.Verb(flag: "--host", value: "HOST:PORT", needs: "--browser")
+    pub host: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Come in with a link you were given
+@derive(phux.Verb)
+@phux.Verb(name: "join")
+pub struct Join {
+    /// The link, or `-` to read it from the standard input.
+    @phux.Verb(value: "LINK")
+    pub link: str,
+    /// What to call it here, for `phux attach NAME` later.
+    @phux.Verb(flag: "--as", value: "NAME")
+    pub name: Option<str>,
+}
+
+/// Make a chat: beside this pane, else in a session of its own
+@derive(phux.Verb)
+@phux.Verb(name: "new")
+pub struct New {
+    /// What it is called.
+    @phux.Verb(value: "NAME")
+    pub name: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.link.Opened>,
+}
+
+/// Read what was said
+@derive(phux.Verb)
+@phux.Verb(name: "read")
+pub struct Read {
+    /// The chat: its name or `@N`.
+    @phux.Verb(value: "CHAT", complete: "targets")
+    pub chat: str,
+    /// Only what comes after line N, as `--json` numbers them.
+    @phux.Verb(flag: "--after", value: "N")
+    pub after: Option<u64>,
+    /// Wait until there is something new.
+    @phux.Verb(flag: "--wait")
+    pub wait: bool,
+    /// How long to wait at most.
+    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--wait")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Lines>,
+}
+
+/// Take an agent out again
+@derive(phux.Verb)
+@phux.Verb(name: "remove")
+pub struct Remove {
+    /// The chat: its name or `@N`.
+    @phux.Verb(value: "CHAT", complete: "targets")
+    pub chat: str,
+    /// The pane that the agent runs in.
+    @phux.Verb(value: "PANE", complete: "targets")
+    pub agent: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Changed>,
+}
+
+/// Say something
+@derive(phux.Verb)
+@phux.Verb(name: "send")
+pub struct Send {
+    /// The chat: its name or `@N`.
+    @phux.Verb(value: "CHAT", complete: "targets")
+    pub chat: str,
+    /// What to say. Without it, what comes on the standard input.
+    @phux.Verb(flag: "-m, --message", value: "TEXT")
+    pub message: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Changed>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Changed { pub schema_version: u32 = 1, pub chat: str }
+
+pub fn run(c: Chat, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    match c {
+        .Add(one) => add(one, mut out)?,
+        .Invite(one) => return invite(one, mut out)?,
+        .Join(one) => return join(one, mut out)?,
+        .New(one) => new(one, mut out)?,
+        .Read(one) => read(one, mut out)?,
+        .Remove(one) => remove(one, mut out)?,
+        .Send(one) => send(one, mut out)?,
+    }
+    0
+}
+
+priv const CREATOR: str = "phux.chat"
+
+/// Beside the block that this was typed in. Elsewhere it gets a session of its own, whose name is all that a guest sees
+/// beside the chat.
+priv fn new(c: New, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    phux.name.check(c.name)?
+    let chat = phux.link.opening(phux.link.Kind { creator: CREATOR, flavor: "chat" }, wire.Opaque { format: "chat.options/1", bytes: std.bytes.of_str("{}") })?
+    chat.block.name = .Some(c.name.clone())
+    let l = phux.link.here(mut out, true)?
+    let made = if l.own()? is .Some(_) {
+        l.put(chat, .None, .Ok(phux.layout.beside(l.block(".")?.block.block, .Vertical, phux.layout.Ratio { n: 0.5 })?))?
+    } else { l.opened(in_its_own(mut l, c.name, chat)?)? }
+    if out.json { out.answer(made); return }
+    let at = made.at()
+    out.created(at, if made.session is .Some(s) { "made ${at} in ${s}" } else { "made ${at}, which has ended" })
+}
+
+priv fn in_its_own(mut l: phux.link.Link, name: str, chat: phux.link.Opening) -> wire.Applied needs { phux.Io } fails { phux.Refusal } {
+    let attrs = wire.Attrs {}
+    if (try std.sys.cwd()) is .Ok(dir) { attrs.repository = phux.checkout.find(dir, place.host()) }
+    let op = wire.Op.SessionCreate(wire.OpSessionCreate { name: name.clone(), lifetime: .Persistent, attrs, tabs: [phux.link.tab_of(chat)] })
+    match try l.change(op, [chat.options.clone()]) {
+        .Ok(applied) => applied,
+        .Err(no) => fail if no.cause == "name_taken" { phux.new.taken(name) } else { no },
+    }
+}
+
+@derive(std.Json)
+priv struct Tell { text: str, when_busy: str = "queue" }
+
+priv fn send(c: Send, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let text = if c.message is .Some(said) { said.clone() } else { typed()? }
+    let (l, target) = phux.link.of(mut out, c.chat)?
+    let chat = chat_of(mut l, target)?
+    let _ = l.call_once(chat.block, "phux.tell/1", written("phux.tell/1", Tell { text }))?
+    if out.json { out.answer(Changed { chat: chat.at.text() }) }
+}
+
+/// What is said, from the standard input.
+priv fn typed() -> str needs { phux.Io } fails { phux.Refusal } {
+    let why = match try std.sys.Stdio.read_all_bytes(std.u64.MAX) {
+        .Ok(all) => match try std.text.from_utf8(all.view_of().to_vec()) { .Ok(text) => return text, .Err(_) => "stream did not contain valid UTF-8" },
+        .Err(e) => phux.line.in_words(e),
+    }
+    fail phux.refused("usage_error", "could not read what to say: ${why}", "give it with `-m`", 2)
+}
+
+priv fn written<T: std.Json>(format: str, value: T) -> wire.Opaque { wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(std.json.encode(value)) } }
+
+/// Where an agent can read mail. What converses is told things itself, and where nobody can type no program reads any.
+priv fn add(c: Add, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let (l, target, who) = phux.link.of_both(mut out, c.chat, c.agent)?
+    let pane = l.block(who)?
+    let b = phux.link.view_of(l.session(pane.session)?, pane.block.block) ?? { fail phux.refused("no_such_target", "it has just gone", "", 1) }
+    if !b.block.facts.controllable || b.block.facts.converses {
+        fail phux.refused("wrong_resource_kind", "nobody reads mail in ${pane.at.text()}", "name the pane that an agent runs in", 2)
+    }
+    change(mut l, target, "add", member(pane), "is in it now", mut out)?
+}
+
+priv fn remove(c: Remove, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let (l, target, who) = phux.link.of_both(mut out, c.chat, c.agent)?
+    let chat = chat_of(mut l, target)?
+    // The block of one that is in the chat may be gone.
+    for m in lines_of(mut l, chat.block, .None)?.members { if m.at == who { return change(mut l, target, "remove", m, "is out of it", mut out)? } }
+    change(mut l, target, "remove", member(l.block(who)?), "is out of it", mut out)?
+}
+
+priv fn member(f: phux.link.Found) -> Member { Member { block: f.block.block.text(), at: f.at.text() } }
+
+priv fn change(mut l: phux.link.Link, target: str, method: str, who: Member, now: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let chat = chat_of(mut l, target)?
+    let _ = l.call_once(chat.block, method, written("chat.member/1", who))?
+    if out.json { out.answer(Changed { chat: chat.at.text() }) } else { out.line("${phux.printable(who.at)} ${now}") }
+}
+
+/// The chat that a target means.
+priv fn chat_of(mut l: phux.link.Link, target: str) -> phux.link.Found needs { phux.Io } fails { phux.Refusal } {
+    let found = l.block(target)?
+    let b = phux.link.view_of(l.session(found.session)?, found.block.block)
+    if b is .Some(v) && v.block.made_by.creator.text() == CREATOR { return found }
+    fail phux.refused("wrong_resource_kind", "${found.at.text()} is no chat", "`phux chat new NAME` makes one", 2)
+}

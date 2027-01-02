@@ -1,0 +1,266 @@
+/// What waits until the owner says yes.
+///
+/// A grant can have a right that the owner approves each time. What its client asks with that right is kept here as it
+/// came. On a yes it goes the way that every message does, once, as the client that asked and with its grant as that is
+/// then: nothing here carries anything out by itself. The owner says yes to what they were shown, so what it reaches is
+/// kept with it, and if that is another by then, nothing is done.
+namespace phuxd
+
+/// How long it waits, and how much waits of one client and of all.
+@derive(Copy)
+pub struct Patience { pub waits_ms: u64 = 120_000, pub of_one: u64 = 64, pub of_all: u64 = 1024 }
+/// A person can't look through more.
+priv const MOST_KEPT: u64 = 65536
+priv const MOST_SENT: u64 = 4096
+/// Who listens hears nothing for so long when nothing changes, and asks again.
+priv const LISTENS_NS: u64 = 60_000_000_000
+priv const MOST_LISTEN: u64 = 32
+
+/// What a start would run, as its creator said it.
+pub struct Reading { pub review: Review, pub said: creator.Reviewed }
+
+/// `credential_id` is the name of its key here, for who connects from outside with one.
+@derive(std.Json)
+priv struct Requester { client: u32, @std.Json(omit_empty: true) credential_id: Option<str>, client_name: str }
+
+/// It as the owner is shown it.
+@derive(std.Json)
+pub struct Approval {
+    pub id: str,
+    requester: Requester,
+    method: str,
+    pub subjects: Vec<str>,
+    pub says: str,
+    pub sent: Option<str>,
+    requested_at_ms: u64,
+    expires_at_ms: u64,
+}
+
+priv struct Asking { id: wire.OperationId, client: u32, ask: wire.FromClient, head: Head, reach: state.Reach, runs: Option<Reading>, shown: Approval }
+
+/// Who listens for a list that is another than the one that it has.
+@derive(Copy)
+priv struct Listener { client: u32, request: u32, number: u32 }
+
+/// A yes whose change is on its way to the disk. Who gave it hears what became of it.
+priv struct Landing { by: u32, doer: Option<Doer>, one: Asking, ask: Use, operation: wire.OperationId }
+
+pub struct Approvals { pub patience: Patience = Patience {}, priv all: Vec<Asking> = [], priv times: u64 = 0, priv listeners: Vec<Listener> = [], priv last: u32 = 0, priv landing: Option<Landing> = .None }
+
+@derive(Copy, std.Json)
+priv struct ApprovalsAsked { seen: Option<u64> = .None }
+@derive(std.Json)
+priv struct ApprovalsAnswer { seen: u64, approvals: Vec<Approval> }
+@derive(std.Json)
+priv struct ApproveAsked { id: str, approve: bool }
+
+// ---- Asking ----
+
+/// What is about this moment, such as a lease or what is typed into a view, is refused instead.
+priv fn can_wait(ask: wire.FromClient) -> bool {
+    match ask { .Apply(_) | .BlockCall(_) | .SendInput(_) | .AskAnswer(_) | .DetachClients(_) => true, _ => false }
+}
+
+/// Carries it out, or keeps it for the owner if only they can allow it.
+pub fn Host.do_or_hold(mut h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
+    let holds = can_wait(ask) && h.clients[i].viewer.rights.holds()
+    let Result.Err(no) = try h.carry_out_ask(i, ask) else { return }
+    // Who names no close hears that there is none, also when there is one that it may undo with a yes.
+    if holds && (no.refusal.reason == "needs_approval" || no.refusal.reason == "nothing_to_undo") { return h.hold(i, ask, .None)? }
+    fail no
+}
+
+priv fn denied(reason: str, why: str) -> edge.No { edge.No.new(.PermissionDenied, reason, why) }
+priv fn too_many_wait(why: str) -> edge.No { edge.No.new(.ResourceExhausted, "too_many_wait", why) }
+
+priv fn Host.has_place(h: Host, client: u32, ask: wire.FromClient, head: Head) fails { edge.No } {
+    let bytes = std.bytes.Bytes.new()
+    ask.encode(mut bytes) ?? { fail too_many_wait("that can't be kept") }
+    if bytes.len() > MOST_KEPT { fail too_many_wait("that is too much for the owner to look through") }
+    let theirs = h.approvals.all.filter { one => one.client == client }
+    if head.operation is .Some(id) { if theirs.any({ one => one.head.operation == Option.Some(id) }) { fail denied("waits", "the owner was asked for that already") } }
+    if theirs.len() >= h.approvals.patience.of_one { fail too_many_wait("too much of this client waits for the owner") }
+    if h.approvals.all.len() >= h.approvals.patience.of_all { fail too_many_wait("too much waits for the owner") }
+}
+
+/// Keeps what a client asked until the owner decided. It hears nothing before that.
+pub fn Host.hold(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading>) fails { edge.No } {
+    // Nobody knows how long it may wait, nor whether the owner wants to be asked.
+    if h.rules.why_not() is .Some(why) { fail denied("needs_approval", why) }
+    let (client, head) = (h.clients[i].id, head_of(ask))
+    h.has_place(client, ask, head)?
+    let would = h.would_as_approved(i, ask, runs)?
+    let length = if would.sent is .Some(text) { text.len() } else { 0 }
+    if length > MOST_SENT {
+        fail edge.No.new(.ResourceExhausted, "too_long", "the owner has to see all of it before a yes: it is $length bytes long, and at most $MOST_SENT are shown; make it shorter, or put it in a script file")
+    }
+    let id = h.fresh_operation()
+    let shown = Approval {
+        id: id_text(id), requester: Requester { client, credential_id: key_of(h.clients[i].caller), client_name: h.clients[i].name.clone() }, method: if ask is .BlockCall(m) { m.method.clone() } else { ask.name() },
+        subjects: subjects(would.reach), says: would.says.clone(), sent: would.sent.clone(), requested_at_ms: h.at.n, expires_at_ms: h.at.n + h.approvals.patience.waits_ms,
+    }
+    h.logs_held(h.clients[i].doer(), shown)
+    h.approvals.all.push(Asking { id, client, ask: ask.clone(), head, reach: would.reach.clone(), runs: runs.clone(), shown })
+    h.timer(h.approvals.patience.waits_ms * 1_000_000, .Approval(id))
+    h.approvals_changed()
+}
+
+priv fn key_of(c: state.Caller) -> Option<str> { match c.actor.principal { .Credential(name) => .Some(name.clone()), .Owner | .System => .None } }
+
+/// 32 digits, as the other server writes it.
+priv fn id_text(id: wire.OperationId) -> str { "${std.text.fmt_hex_u64(id.hi, 16)}${std.text.fmt_hex_u64(id.lo, 16)}" }
+
+// ---- Deciding ----
+
+/// Gives a client what it only gets with a yes, for one step. [`Host.lay_down`] comes right after it.
+pub fn Host.lift(mut h: Host, i: u64) -> state.Rights {
+    let own = h.clients[i].viewer.rights.clone()
+    h.clients[i].viewer.rights = own.approved()
+    own
+}
+
+/// Gives it back what it has without one.
+pub fn Host.lay_down(mut h: Host, client: u32, own: state.Rights) {
+    let .Some(i) = h.at(client) else { return }
+    h.clients[i].viewer.rights = own.clone()
+    let _ = h.clients[i].viewer.rights.follow(h.m)
+    // What it opened meanwhile, it opened with the other rights.
+    h.withdraw(client)
+}
+
+priv fn Host.would_as_approved(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading>) -> Would fails { edge.No } {
+    let (client, own) = (h.clients[i].id, h.lift(i))
+    let would = try h.would(i, ask, runs)
+    h.lay_down(client, own)
+    would?
+}
+
+/// Why this client does not decide that, if so. Who asked never does, in the same block or as the same client, and
+/// neither does who phux can't tell apart from a program of a block.
+priv fn Host.may_not_decide(h: Host, i: u64, one: Asking) -> Option<edge.No> {
+    if h.clients[i].id == one.client { return .Some(denied("own_request", "nobody approves what they asked for themselves")) }
+    if h.clients[i].caller.block is .Some(own) {
+        if h.at(one.client) is .Some(at) { if h.clients[at].caller.block == Option.Some(own) { return .Some(denied("own_request", "that was asked from this block: decide it somewhere else")) } }
+    }
+    if h.clients[i].doubt() is .Some(why) { .Some(denied("needs_owner", "only the owner decides that; $why")) } else { .None }
+}
+
+priv fn Host.is_for_owner(h: Host, i: u64) fails { edge.No } { if !h.clients[i].viewer.rights.approves() { fail not_allowed("decide what others ask") } }
+
+/// `host.approve`.
+pub fn Host.decides(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    h.is_for_owner(i)?
+    let asked = std.json.decode_bytes<ApproveAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let Option.Some(at) = (h.approvals.all.find_index { one => one.shown.id == asked.id }) else { fail misasked("that is decided, withdrawn or too old") }
+    if h.may_not_decide(i, h.approvals.all[at]) is .Some(no) { fail no }
+    if asked.approve { if h.approvals.all[at].ask is .Apply(m) {
+        let again: wire.FromClient = .BlockCall(client.BlockCall { request_id: ask.request_id, to: ask.to.clone(), method: ask.method.clone(), args: ask.args.clone(), operation: ask.operation ?? { fail misasked("it has no id") } })
+        if h.waits_for_programs(i, under_its_name(m.op, h.starts.own), again, .Some(asked.id.clone()))? { return }
+    } }
+    let (by, doer) = (h.clients[i].id, Option.Some(h.clients[i].doer()))
+    let one = h.approvals.all.remove(at) ?? { return }
+    h.approvals_changed()
+    let done: Result<(), edge.No> = if asked.approve { try h.do_approved(one) } else { .Err(denied("denied", "the owner said no")) }
+    let waits = done.is_ok() && (if one.head.operation is .Some(operation) { h.is_on_its_way(operation) } else { false })
+    if !waits { h.logs_decided(one.shown, one.client, doer, if asked.approve { "approved" } else { "denied" }, if asked.approve && done is .Err(no) { .Some(no.message.clone()) } else { .None }) }
+    h.notes.push("${one.shown.method} of client ${one.client} was ${if asked.approve { "approved" } else { "denied" }} by client $by")
+    if done is .Err(no) {
+        h.says_no_to(one, no)
+        if asked.approve { fail not_done(no) }
+    }
+    if waits { if one.head.operation is .Some(operation) { h.approvals.landing = .Some(Landing { by, doer, one, ask: ask.clone(), operation }); return } }
+    if h.at(by) is .Some(now) { h.say_json(now, ask, "null") }
+}
+
+/// The store has a change, or could not take it.
+pub fn Host.yes_landed(mut h: Host, operation: wire.OperationId, why: Option<edge.No>) {
+    if h.approvals.landing is .Some(now) { if now.operation != operation { return } }
+    let .Some(one) = std.mem.take(mut h.approvals.landing) else { return }
+    h.logs_decided(one.one.shown, one.one.client, one.doer, "approved", if why is .Some(no) { .Some(no.message.clone()) } else { .None })
+    let .Some(i) = h.at(one.by) else { return }
+    if why is .Some(no) { h.fails(one.by, one.ask.request_id, one.ask.operation, not_done(no)) } else { h.say_json(i, one.ask, "null") }
+}
+
+priv fn not_done(no: edge.No) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", "approved, but not done: ${no.message}") } }
+
+/// The owner said yes, and who has to make it does not come. What the owner hears, if it still waited.
+pub fn Host.approved_in_vain(mut h: Host, id: str, no: edge.No) -> Option<edge.No> {
+    let at = h.approvals.all.find_index({ one => one.shown.id == id })?
+    let one = h.approvals.all.remove(at) ?? { return .None }
+    h.approvals_changed()
+    h.logs_decided(one.shown, one.client, .None, "approved", .Some(no.message.clone()))
+    h.says_no_to(one, no)
+    .Some(not_done(no))
+}
+
+priv fn Host.do_approved(mut h: Host, one: Asking) fails { edge.No } {
+    let i = h.at(one.client) ?? { fail not_found("who asked") }
+    let own = h.lift(i)
+    let done = try h.do_as_shown(i, one)
+    h.lay_down(one.client, own)
+    done?
+}
+
+priv fn Host.do_as_shown(mut h: Host, i: u64, one: Asking) fails { edge.No } {
+    let would = h.would(i, one.ask, one.runs)?
+    if would.reach != one.reach { fail edge.No.new(.PreconditionFailed, "changed", "what it would do is no longer what the owner was asked") }
+    let .Some(read) = one.runs else { return h.carry_out_ask(i, one.ask)? }
+    h.clients[i].calls += 1
+    if (try h.start_reviewed(read.review, read.said)) is .Err(no) { h.clients[i].calls -= 1; fail no }
+}
+
+priv fn Host.says_no_to(mut h: Host, one: Asking, no: edge.No) { h.logs_refusal(one.client, one.shown.method, no); if one.head.request is .Some(request) { h.fails(one.client, request, one.head.operation, no) } }
+
+pub fn Host.approval_expired(mut h: Host, id: wire.OperationId) {
+    let Option.Some(at) = (h.approvals.all.find_index { one => one.id == id }) else { return }
+    let one = h.approvals.all.remove(at) ?? { return }
+    h.logs_decided(one.shown, one.client, .None, "expired")
+    h.says_no_to(one, denied("expired", "the owner did not answer in time"))
+    h.approvals_changed()
+}
+
+/// The next server can't know what the owner was shown. Whoever waits hears that it may ask again.
+pub fn Host.refuse_held(mut h: Host) {
+    for one in move std.mem.take(mut h.approvals.all) { h.logs_decided(one.shown, one.client, .None, "withdrawn"); h.says_no_to(one, denied("withdrawn", "the server ended meanwhile; ask again")) }
+    h.approvals_changed()
+}
+
+/// A client left, and with it what it asked.
+pub fn Host.withdraw_approvals_of(mut h: Host, client: u32) {
+    h.approvals.listeners.retain { one => one.client != client }
+    let gone = h.approvals.all.filter { one => one.client == client }
+    h.approvals.all.retain { one => one.client != client }
+    for one in gone { h.logs_decided(one.shown, one.client, .None, "withdrawn") }
+    if !gone.is_empty() { h.approvals_changed() }
+}
+
+// ---- Listening ----
+
+priv fn Host.approvals_changed(mut h: Host) { h.approvals.times += 1; h.answer_listeners(.None) }
+
+/// `host.approvals`: at once, or when the list is another than the one that was seen.
+pub fn Host.list_approvals(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    h.is_for_owner(i)?
+    let asked = std.json.decode_bytes<ApprovalsAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let client = h.clients[i].id
+    if asked.seen != Option.Some(h.approvals.times) { return h.say_json(i, ask, h.approvals.list()) }
+    if h.approvals.listeners.count({ one => one.client == client }) >= MOST_LISTEN { fail too_many() }
+    h.approvals.last += 1
+    h.approvals.listeners.push(Listener { client, request: ask.request_id, number: h.approvals.last })
+    h.timer(LISTENS_NS, .Listens(h.approvals.last))
+}
+
+pub fn Approvals.list(a: Approvals) -> str { std.json.encode(ApprovalsAnswer { seen: a.times, approvals: a.shown_now() }) }
+
+/// All of them hear it, or the one whose time is up.
+pub fn Host.answer_listeners(mut h: Host, number: Option<u32>) {
+    let rest: Vec<Listener> = []
+    let list = h.approvals.list()
+    for one in h.approvals.listeners.clone() {
+        if number is .Some(n) { if one.number != n { rest.push(one); continue } }
+        h.say(one.client, server.BlockResult { request_id: one.request, result: json_of(list) })
+    }
+    h.approvals.listeners = rest
+}
+
+pub fn Approvals.shown_now(a: Approvals) -> Vec<Approval> { [one.shown.clone() for one in a.all] }

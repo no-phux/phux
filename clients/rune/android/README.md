@@ -12,8 +12,9 @@ On arm64 Android 9 (API 28) or newer with Vulkan 1.1, check **Native Blood
 workspace (preview)** before opening a computer. This runs the
 [shared phone workspace](../../../blood/phone) on BloodView. The session
 drawer, pane headers, terminal and key row come from the desktop and iPhone
-code. The Activity unlocks just the selected computer. Back returns to
-Computers; uncheck the option to switch back. The preview starts unchecked
+code. The Activity unlocks just the selected computer. Back closes what is
+open one level at a time, then shows Sessions, then returns to Computers;
+uncheck the option to switch back. The preview starts unchecked
 on each Activity launch. Older devices, x86_64 and shared links use WebView.
 
 The default [Blood client](../../../blood/web) runs in Android System WebView.
@@ -65,7 +66,9 @@ encrypted files with in-memory substitutes for Keystore and preferences.
 `tests/looper` stands in for Android's Looper, whose epoll set keeps a
 descriptor that is closed too early.
 `tests/typing` has a BloodView that keeps what the editor tells it, to check
-that a composed word goes to the shell once and leaves the cursor.
+that a composed word goes to the shell once and leaves the cursor, and that
+several lines from the keyboard's clipboard go as a paste.
+Its WebView counts keys, to check that the page gets each Escape that ends no composed word.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use. Where there is none
 yet, the jar is put there.

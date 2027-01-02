@@ -1,0 +1,77 @@
+namespace plugin
+
+test "what phux brings along is put where its contents say, once" {
+    provide { std.sys.Host, std.os.Libc, Carried } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let root = std.sys.Fs.resolve(dir.path())?
+        let files = carried()
+        for name in config.OWN_PLUGINS { assert files.any({ f => f.name == "plugins/${name}/${FILE}" }) }
+        private_folder("${root}/plugins")?
+        let first = bring(root, files, "1", "2.1.0")?
+        assert (snapshot(root)? ?? "") == first && bring(root, files, "1", "2.1.0")? == first
+        assert std.sys.Fs.lstat("${first}/plugins/agent-tools/scripts/phux-agent-wrap.sh")?.mode & 0o111 == 0o111
+        // What a plugin kept in the store before this one comes along.
+        private_folder("${first}/plugins/agent-tools/state")?
+        std.sys.write_text("${first}/plugins/agent-tools/state/f", "kept")?
+        move_own(root, files, "2.1.0", "${root}/state")?
+        assert std.sys.Fs.read_text("${state_of("${root}/state", "com.phux.demo.agent-tools")}/f")? == "kept"
+        std.sys.Fs.remove_tree("${first}/plugins/agent-tools/state")?
+        let second = bring(root, files, "2", "2.1.0")?
+        assert second != first && std.sys.Fs.exists("${first}/distros/starter/starter.toml")?
+        let c = config.Config { builtin_plugins: config.Named { all: [("usage", true), ("nope", true)] } }
+        assert own_unknown(c) == ["nope"]
+        add_from(mut c, "/nowhere/config.toml", second, own_on(c), "2.1.0")
+        assert c.plugins.len() == 1 && c.plugins[0].manifest == own_file(second, "usage")
+        // Listed by the person already, and switched off there.
+        c.plugins[0].enabled = false
+        add_from(mut c, "/nowhere/config.toml", second, own_on(c), "2.1.0")
+        assert c.plugins.len() == 1
+        // Another phux of the same version brought fewer.
+        let fewer = bring(root, [f.clone() for f in files if !f.name.starts_with("plugins/mission/")], "3", "2.1.0")?
+        let all = bring(root, files, "3", "2.1.0")?
+        assert all != fewer && std.sys.Fs.exists(own_file(all, "mission"))?
+    }
+}
+
+test "a pointer never leads out of the store" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        for bad in ["../outside", "plugins/revisions/id-61/${"a".repeat(64)}", "plugins/revisions/../${"a".repeat(64)}"] {
+            std.sys.write_text(std.path.join(dir.path(), POINTER), bad)?
+            assert (try snapshot(dir.path())).is_err()
+        }
+    }
+}
+
+test "a change that was cut short is finished by the next one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let base = std.sys.Fs.resolve(dir.path())?
+        let (plugins, file) = ("${base}/plugins", "${base}/config.toml")
+        private_folder("${base}/tree")?
+        private_folder(plugins)?
+        std.sys.write_text("${base}/tree/${FILE}", "id = \"example.a\"\nname = \"A\"\nversion = \"1\"\nmin_phux_version = \"0.1\"\n")?
+        let (to, digest) = publish(plugins, "example.a", Staged { dir: "${base}/tree", root: "${base}/tree" })?
+        let after = LockFile { plugins: [Locked { id: "example.a", source: .Dir, reference: "/x\"y", content_digest: .Some(digest.clone()), directory: .Some(to[plugins.len() + 1..].clone()) }] }
+        assert parse_lock(after.text(), "l")?.text() == after.text()
+        let empty = LockFile {}
+        write_whole("${plugins}/.publication.json", "{\"version\":1,\"config\":${std.json.encode(file)},\"config_before\":\"\",\"config_after\":\"a = 1\\n\",\"lock_before\":${empty.json().encode()},\"lock_after\":${after.json().encode()}}")?
+        recover(plugins, "0.194.0")?
+        assert std.sys.Fs.read_text(file)? == "a = 1\n"
+        assert read_lock(plugins)?.text() == after.text()
+        assert !std.sys.Fs.exists("${plugins}/.publication.json")?
+        // What is not the folder of that digest is refused, and so is a file of a newer phux.
+        after.plugins[0].directory = .Some("../elsewhere")
+        assert (try parse_lock(after.text(), "l")).is_err() && (try parse_lock("version = 3\n", "l")).is_err()
+    }
+}
+
+test "the digest of build steps tells each list from the others" {
+    let step = Build { command: ["a b", "c"] }
+    assert steps_digest([step.clone()]) != steps_digest([Build { command: ["a", "b c"] }])
+    assert steps_digest([step.clone()]) != steps_digest([Build { command: ["a b", "c"], platforms: .Some([]) }])
+    assert steps_digest([]) is .None
+}

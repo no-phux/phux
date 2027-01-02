@@ -22,10 +22,8 @@ pub(crate) enum ChannelArg {
     #[usage(alias = "latest")]
     Stable,
     /// The moving prerelease of green `main`.
+    #[usage(alias = "blood")]
     Next,
-    /// phux on the Blood terminal engine and terminal UI: the moving
-    /// prerelease of the green `BLOOD` branch.
-    Blood,
     /// The promoted long-term-support release, named by `channels/lts.json`.
     Lts,
 }
@@ -35,10 +33,17 @@ impl From<ChannelArg> for Channel {
         match arg {
             ChannelArg::Stable => Self::Stable,
             ChannelArg::Next => Self::Next,
-            ChannelArg::Blood => Self::Blood,
             ChannelArg::Lts => Self::Lts,
         }
     }
+}
+
+/// The channel that this binary was published on. It [follows](of_build) next
+/// when that was blood.
+pub(super) fn built_for() -> Channel {
+    phux_config::build_name::channel()
+        .and_then(Channel::named)
+        .unwrap_or_default()
 }
 
 /// `--channel` wins; then `<bindir>/.phux-channel`; then the baked-in
@@ -85,8 +90,38 @@ pub(super) fn macos() -> Option<String> {
 }
 
 pub(crate) fn read_file(bin_dir: &Path) -> Option<Channel> {
+    written(bin_dir).map(Channel::follows)
+}
+
+/// The channel by the name that the file has for it.
+fn written(bin_dir: &Path) -> Option<Channel> {
     let text = fs::read_to_string(bin_dir.join(CHANNEL_FILE)).ok()?;
-    Channel::parse(text.trim())
+    let text = text.trim();
+    Channel::named(text).or_else(|| Channel::parse(text))
+}
+
+/// The name that this install still has for its channel, when that has
+/// another one now.
+pub(super) fn old_name(install: &Install) -> Option<Channel> {
+    let bin_dir = install.bin_dir().filter(|_| install.source.is_mutable())?;
+    let name = written(bin_dir).unwrap_or_else(built_for);
+    (name != name.follows()).then_some(name)
+}
+
+/// Write the new name of the channel in the place of an old one, which is
+/// returned.
+pub(super) fn rename(install: &Install) -> Option<Channel> {
+    let old = old_name(install)?;
+    super::apply::remember(install.bin_dir()?, old.follows()).ok()?;
+    Some(old)
+}
+
+pub(super) fn new_name(old: Channel) -> String {
+    format!(
+        "the {} channel is called {} now, and this phux follows it",
+        old.as_str(),
+        old.follows().as_str()
+    )
 }
 
 pub(crate) fn persist(bin_dir: &Path, channel: Channel) -> Result<(), UpdateError> {
@@ -126,7 +161,7 @@ fn write_marker(path: &Path, temp: &Path, channel: Channel) -> std::io::Result<(
 mod tests {
     use phux_client_runtime::release::Channel;
 
-    use super::{persist, read_file, require_system, resolve};
+    use super::{old_name, persist, read_file, rename, require_system, resolve};
     use crate::commands::update::source::{Install, InstallSource};
 
     #[test]
@@ -145,6 +180,29 @@ mod tests {
         assert_eq!(resolve(Some(Channel::Stable), &install), Channel::Stable);
         persist(dir.path(), Channel::Lts)?;
         assert_eq!(resolve(None, &install), Channel::Lts);
+        Ok(())
+    }
+
+    /// Whoever chose blood follows next, and hears of it once.
+    #[test]
+    fn blood_is_next_from_now_on() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let marker = dir.path().join(super::CHANNEL_FILE);
+        let mut install = Install {
+            source: InstallSource::Nix,
+            executable: dir.path().join("phux"),
+            nixos: false,
+            unknown_reason: None,
+        };
+        std::fs::write(&marker, "blood\n")?;
+        assert_eq!(resolve(None, &install), Channel::Next);
+        assert_eq!(rename(&install), None, "these files are not ours");
+        install.source = InstallSource::DirectRelease;
+        assert_eq!(old_name(&install), Some(Channel::Blood));
+        assert_eq!(std::fs::read_to_string(&marker)?, "blood\n");
+        assert_eq!(rename(&install), Some(Channel::Blood));
+        assert_eq!(std::fs::read_to_string(&marker)?, "next\n");
+        assert_eq!(rename(&install), None);
         Ok(())
     }
 

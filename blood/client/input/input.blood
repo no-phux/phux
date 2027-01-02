@@ -49,10 +49,9 @@ pub struct Input {
 pub fn Input.new(layers: [str]) -> Input {
     let map = Keymap.read(layers)
     let problems = std.mem.take(mut map.problems)
-    let remaps = read_copy_keys(map.copy_rows, mut problems)
-    let stay = map.copy_stay
+    let copy_keys = map.copy_keys(mut problems)
     let sent: Reports = if map.mouse { .Presses } else { .None }
-    Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new(), sent }
+    Input { problems, map, copy_keys, decoder: Decoder.new(), sent }
 }
 
 /// The same person with a config read again: new keys, while what was typed and visited is kept, and a
@@ -118,6 +117,13 @@ pub fn Input.leave_out(mut i: Input, lost: bool, now_ns: u64) -> bool {
     let any = lost
     for n in i.done..i.queue.len() { if i.queue[n] is .Key { .. } | .Paste { .. } { i.queue[n] = Event.SchemeChanged; any = true } }
     if any { i.rest_ns = now_ns + PAUSE_NS }
+    any
+}
+
+/// The same when what follows is no end of that line, so that nothing of it is left out. The person was told that it is over.
+pub fn Input.start_over(mut i: Input) -> bool {
+    let any = i.leave_out(false, 0)
+    i.rest_ns = 0
     any
 }
 
@@ -217,6 +223,11 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
 }
 
 pub fn Input.hints(i: Input) -> Vec<Hint> { i.map.hints() }
+
+/// Has the which-key list and the help page say what the keys do now.
+pub fn Input.list_keys(i: Input, mut s: bphux.screen.Screen) {
+    s.keys = [bphux.screen.KeyRow { keys: h.keys.clone(), label: h.label.clone(), group: h.group.clone() } for h in i.hints()]
+}
 
 pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {
     if k.press is .Release {

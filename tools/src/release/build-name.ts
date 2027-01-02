@@ -9,6 +9,25 @@ import { capture } from "../lib/process.ts";
 const MARK = Buffer.from("phux says which build it is here");
 const ROOM = 24 * 1024;
 
+const HANDED_OUT = Buffer.from("phux is handed out by packaging:");
+
+/** Say in PROGRAM that it is a release, which only becomes another release. blood/config/place/build.blood reads it. */
+export function release(program: Buffer): void {
+  const mark = program.indexOf(HANDED_OUT);
+  if (mark < 0 || program.includes(HANDED_OUT, mark + 1)) {
+    throw new Failure("phux has no one place that says who hands it out");
+  }
+  program.write("1", mark + HANDED_OUT.length);
+}
+
+/** Say in the finished FILE that packaging hands it out. */
+export function markRelease(file: string): number {
+  const program = readFileSync(file);
+  release(program);
+  replace(file, program);
+  return 0;
+}
+
 /** The place for the name in PROGRAM. */
 function placeIn(program: Buffer): Buffer {
   const mark = program.indexOf(MARK);
@@ -27,8 +46,7 @@ export function name(
   sha: string,
   ancestors: readonly string[],
 ): void {
-  if (channel !== "next" && channel !== "blood")
-    throw new Failure(`no build of ${channel} has a name`);
+  if (channel !== "next") throw new Failure(`no build of ${channel} has a name`);
   const commits = [sha, ...ancestors];
   const odd = commits.find((commit) => !/^[0-9a-f]{40}$/.test(commit));
   if (odd !== undefined) throw new Failure(`not a commit: ${odd}`);

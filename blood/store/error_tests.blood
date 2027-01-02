@@ -1,0 +1,18 @@
+namespace store
+
+priv fn passes_as(path: str, code: i32) -> bool needs { std.os.Libc, std.sys.Clock, Disk } { Error.Sqlite(Fault { code, text: "no" }).at(path).may_pass() }
+
+test "only a full disk, a fault of the disk and another connection in the way may pass" {
+    provide { std.sys.Host, std.os.Libc, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        // As the server gets them: what the store makes of each at its place.
+        let passing = [code for code in 1..27i32 if passes_as(path, code)]
+        assert passing == [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_IOERR, SQLITE_FULL]
+        // The kinds that say more, as when a write fails or the log is being mended.
+        assert passes_as(path, SQLITE_IOERR | 3 << 8) && passes_as(path, SQLITE_BUSY | 1 << 8) && !passes_as(path, SQLITE_CONSTRAINT | 8 << 8)
+        assert Error.Sqlite(Fault { code: SQLITE_CONSTRAINT, text: "no" }).at(path) is .Damaged { .. }
+        assert Error.Io { code: std.os.EIO, file: path.clone() }.at(path).may_pass()
+        for no in [Error.Row("no"), Error.StaleWriter(path.clone()), Error.OutOfOrder { needs: 1, given: 2 }, Error.Damaged { why: "no", backups: [] }] { assert !no.clone().at(path).may_pass() }
+    }
+}

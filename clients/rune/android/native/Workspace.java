@@ -53,7 +53,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Context of one BloodView. Only its render thread enters the shared phone ABI. */
 final class Workspace extends ContextWrapper {
     // The external event codes in view.c.
-    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6;
+    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6, BACK = 7, PASTE = 8;
     final FrameLayout view;
     private final BloodView surface;
     private final View editor;
@@ -113,6 +113,11 @@ final class Workspace extends ContextWrapper {
         return ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(n).array();
     }
 
+    private final Back back = new Back();
+    /** Goes one level back, or gives the order to leave. False when it has to be left from here. */
+    boolean back() { return back.waits() && surface.postEvent(BACK, null); }
+    private void backed() { back.taken(); }
+
     void save() { surface.postEvent(SAVE, null); }
 
     private boolean answer(int n, String value) {
@@ -140,6 +145,8 @@ final class Workspace extends ContextWrapper {
 
     synchronized void close() {
         closed = true;
+        // Other screens are dark.
+        surface.setDarkStatusBarIcons(false);
         worker.shutdownNow();
         copier.shutdownNow();
         for (ParcelFileDescriptor socket : pending.values()) discard(socket);
@@ -216,11 +223,7 @@ final class Workspace extends ContextWrapper {
         ClipboardManager clip = getSystemService(ClipboardManager.class);
         switch (what) {
             case "copy": clip.setPrimaryClip(ClipData.newPlainText("phux", text)); break;
-            case "paste":
-                ClipData data = clip.getPrimaryClip();
-                CharSequence value = data == null ? null : data.getItemAt(0).getText();
-                answer(n, value == null ? "" : value.toString());
-                break;
+            case "paste": answer(n, Clip.text(clip)); break;
             case "ring": case "tap": view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); break;
             case "link": openLink(Uri.parse(text)); break;
             case "attach": attach(n); break;
@@ -358,9 +361,10 @@ final class Workspace extends ContextWrapper {
             settle();
             return new BaseInputConnection(this, false) {
                 @Override public boolean commitText(CharSequence text, int cursor) {
+                    boolean composed = !composing.isEmpty();
                     settle();
                     if ("\n".contentEquals(text)) { key(13); return true; }
-                    return surface.postEvent(COMMIT, text.toString().getBytes(UTF_8));
+                    return surface.postEvent(!composed && Clip.hasLines(text) ? PASTE : COMMIT, text.toString().getBytes(UTF_8));
                 }
                 @Override public boolean setComposingText(CharSequence text, int cursor) {
                     composing = text.toString();
@@ -382,22 +386,17 @@ final class Workspace extends ContextWrapper {
         }
         @Override public boolean onKeyDown(int code, KeyEvent event) {
             int named = namedKey(code);
-            if (named != 0 || event.isCtrlPressed() || event.isAltPressed()) {
+            if (named != 0 || event.isMetaPressed() || event.isCtrlPressed() || event.isAltPressed()) {
                 int value = named == 0 ? event.getUnicodeChar(0) : named;
-                if (named == 0 && event.isCtrlPressed()) value = ChordKey.of(code, value);
+                if (named == 0 && (event.isCtrlPressed() || event.isMetaPressed())) value = ChordKey.of(code, value);
                 if (value <= 0) return super.onKeyDown(code, event);
-                key(packed(value, event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.getRepeatCount() > 0));
+                key(ChordKey.packed(value, event.isMetaPressed(), event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.getRepeatCount() > 0));
                 return true;
             }
             int c = event.getUnicodeChar();
             if (c <= 0) return super.onKeyDown(code, event);
             return surface.postEvent(COMMIT, new String(Character.toChars(c)).getBytes(UTF_8));
         }
-    }
-
-    /** A key with its UI_MOD_* above it. Android presses a held key again, and Blood does a command only for the first. */
-    static int packed(int key, boolean ctrl, boolean alt, boolean shift, boolean again) {
-        return ((shift ? 2 : 0) | (alt ? 4 : 0) | (ctrl ? 8 : 0) | (again ? 16 : 0)) << 16 | key;
     }
 
     /** The codes of Blood's ui_host_abi.h, or 0 for a key that writes text. */
