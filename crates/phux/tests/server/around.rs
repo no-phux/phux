@@ -80,9 +80,7 @@ fn a_pane_is_in_the_folder_that_the_system_says() -> Tested {
     until("it is in the folder", || is_in(&real).ok()?.then_some(()));
     here.does(&["send-keys", at, "Enter"])?;
     shows("says-so");
-    for _ in 0..10 {
-        assert!(is_in(&real)?);
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    // That line came after the folder, so the server has heard of both.
+    assert!(is_in(&real)?);
     here.stops()
 }

@@ -1,0 +1,79 @@
+/// What a program chooses itself of what the system says of it: any bytes, or nothing.
+namespace phuxd
+
+/// A variable, an argument and a name that are no text: `caf` and a byte of Latin-1.
+priv const ODD_VARIABLE: str = "ODD=$(printf 'caf\\351'); export ODD"
+
+/// A program that `script` becomes, once that is there.
+priv fn becomes(script: str, place: str) -> terminal.Helper needs { terminal.Tty, std.sys.Clock } fails { terminal.NotStarted } {
+    let h = terminal.Helper.start(["/bin/sh", "-c", script.clone(), "sh", place.clone()])?
+    let said = std.bytes.Bytes.new()
+    for _ in 0..5000 { if (said.read_from_fd_upto(h.words, 9) ?? 0) > 0 { break }; std.time.sleep(std.time.millis(1)) }
+    h
+}
+
+test "a program's variables are read as bytes" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let is_far = !is_of_the_system(std.sys.Process.pid().to_i32())
+        assert has_left(["PHUX_TERMINAL_SERVER=/s", "PHUX_TERMINAL_ID=3"], ODD_VARIABLE)? == (false, is_far)
+        assert has_left(["PHUX_CREATOR_SERVER=/s"], ODD_VARIABLE)? == (true, is_far)
+        assert has_left(["PHUX_TERMINAL_SERVER=/t", "PHUX_TERMINAL_ID=3"], ODD_VARIABLE)? == (false, false)
+        let h = becomes("$ODD_VARIABLE; NEXT=1 exec /bin/sh -c 'echo >&0; read line'", "")?
+        let pid = h.pid
+        let (odd, next) = (var_of(pid, "ODD"), var_of(pid, "NEXT"))
+        wait_for_end((move h).close())
+        assert odd == Option.Some("caf\u{fffd}") && next == Option.Some("1")
+    }
+}
+
+test "a program's arguments are read as bytes" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let h = becomes("exec /bin/sh -c 'echo >&0; read line' own \"$(printf 'caf\\351')\" last", "")?
+        let pid = h.pid
+        let (words, started, is_shell) = (words_of_proc(pid), started_with(pid), is_any_shell(pid))
+        wait_for_end((move h).close())
+        let end = ["own", "caf\u{fffd}", "last"]
+        assert words[words.len() - 3..] == end && is_shell
+        let (_, all) = started.get()?
+        assert all[all.len() - 3..] == end
+    }
+}
+
+test "a program is known whatever bytes its name has" {
+    // A Mac has no such names.
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-procs")?
+        defer at.close() ?? {}
+        let script = "odd=\"$$1/$(printf 'caf\\351')\"; ln -s /bin/sh \"$$odd\"; exec \"$$odd\" -c 'echo >&0; read line'"
+        let h = becomes(script, at.path())?
+        let pid = h.pid
+        let (up, is_over, uid, is_certain) = (parent_of(pid), if identity_of(pid) is .Some(it) { !is_there(it) } else { true }, uid_of(pid), peer_of(.Some(pid), "/s", 2147483646).leaders.any({ one => one.pid == pid }))
+        wait_for_end((move h).close())
+        assert up == Option.Some(std.sys.Process.pid().to_i32()) && !is_over && uid == std.os.current_euid() && is_certain
+    }
+}
+
+/// Whether the system soon tells no variables of it: until it is that program, it has those of the shell.
+priv fn comes_to_hide(pid: i32) -> bool needs { std.sys.Fs, std.sys.Clock, Bsd } {
+    for _ in 0..5000 { if tells_no_vars(pid) { return true }; std.time.sleep(std.time.millis(1)) }
+    false
+}
+
+test "a program that hides its variables has no place once nothing else says where it was started" {
+    // Nobody hides anything from root, and a Mac has its own test.
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        if std.os.current_euid() == Option.Some(0) { return }
+        let at = std.r#test.TempDir.with_prefix("phux-procs")?
+        defer at.close() ?? {}
+        // Linux keeps to itself what it has of a program whose file can't be read.
+        let script = "cp /bin/sh \"$$1/hidden\"; chmod 111 \"$$1/hidden\"; \"$$1/hidden\" -c 'sleep 5; :' </dev/null >/dev/null 2>&1 & echo $$! >\"$$1/pid\""
+        let h = terminal.Helper.start(["/bin/sh", "-c", script, "sh", at.path()])?
+        wait_for_end((move h).close())
+        let pid = std.num.parse_i32(std.sys.Fs.read_text("${at.path()}/pid")?.trim())?
+        assert comes_to_hide(pid) && var_of(pid, "PATH") is .None && !tells_no_vars(std.sys.Process.pid().to_i32())
+        // Elsewhere another process can take the place of its parents.
+        assert !peer_of(.Some(pid), "/s", 2147483646).is_certain || parent_of(pid) != Option.Some(1i32)
+    }
+}
