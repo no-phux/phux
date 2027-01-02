@@ -144,6 +144,7 @@ priv fn ask_from(one: std.json.Value, revision: u64, can_answer: bool) -> Option
 /// These are asked now, and no other.
 pub fn Sessions.asks_are(mut s: Sessions, i: u64, now: Vec<wire.Ask>) {
     let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    if !s.all[i].talking.asks.is_empty() && now.is_empty() { s.all[i].talking.used = s.clock }
     for had in std.mem.take(mut s.all[i].talking.asks) {
         if now.any({ one => one.id == had.ask.id }) { s.all[i].talking.asks.push(had.clone()); continue }
         if !had.is_answered { s.says.push(.Unasked(creator.Unasked { generation, block, run, ask: had.ask.id.clone() })) }

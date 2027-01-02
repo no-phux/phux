@@ -64,8 +64,8 @@ pub fn Sessions.watched(mut s: Sessions, i: u64, is_watched: bool) {
 }
 
 /// Whether there is to be a line to the agent. Its records say that it waits for a person, but not for what, so then it is
-/// asked though nobody looks.
-pub fn Sessions.is_wanted(s: Sessions, i: u64) -> bool { s.all[i].talking.is_watched || s.all[i].log.is_asking() }
+/// asked though nobody looks. They may come late: what it is known to ask counts whatever they say.
+pub fn Sessions.is_wanted(s: Sessions, i: u64) -> bool { s.all[i].talking.is_watched || s.all[i].log.is_asking() || !s.all[i].talking.asks.is_empty() }
 
 /// Somebody looks, or the agent waits for a person, or that is over.
 pub fn Sessions.is_wanted_anew(mut s: Sessions, i: u64, begins: bool) {

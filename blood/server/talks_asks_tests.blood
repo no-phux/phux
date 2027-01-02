@@ -28,6 +28,27 @@ test "a question is read though nobody looks, however long it takes" {
     std.test.assert_eq("nobody wants it", s.short_tells(), "ends 3")
 }
 
+test "a question that is open stays open, whatever the records say meanwhile" {
+    let s = with_talk()
+    s.records("ask", 1)?
+    s.finds(talk_place(["answer"]))
+    s.talk_says(3, [.Asks(std.json.Value.parse("[{\"id\":\"per_1\",\"title\":\"May it?\",\"form\":\"confirm\",\"answerable\":true}]")?)], wire.Stamp { n: 5 })
+    let _ = s.short_tells()
+    // A record of the work before the question may come after it.
+    s.records("prompt", 2)?
+    s.clock += 10 * OUTLASTS_NS
+    s.lets_talks_go()
+    std.test.assert_eq("it is still asked", s.short_tells(), "")
+    assert s.all[0].talking.asks.len() == 1
+    s.talk_says(3, [.Asks(std.json.Value.parse("[]")?)], wire.Stamp { n: 6 })
+    s.clock += OUTLASTS_NS - 1
+    s.lets_talks_go()
+    std.test.assert_eq("it goes on a little", s.short_tells(), "")
+    s.clock += 1
+    s.lets_talks_go()
+    std.test.assert_eq("nobody wants it", s.short_tells(), "ends 3")
+}
+
 test "an agent that waits is looked for until it goes on" {
     let s = with_talk()
     s.finds(.Away)
