@@ -41,6 +41,8 @@ env:
 jobs:
   android:
     name: android-kit
+    # The pull request of a release changes only versions, and main builds its commit.
+    if: github.head_ref != 'release-please--branches--main'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

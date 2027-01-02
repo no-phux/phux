@@ -172,12 +172,12 @@ test("the mbx warm stays on Linux and only main dispatches opt into saves", () =
   expect(opted).toEqual(["cache-warm.yml", "cache-warm.yml", "cache-warm.yml"]);
 });
 
-test("a pull request or push builds the Nix package on a Mac only when it changes the Nix files", () => {
+const NOT_A_RELEASE = "github.head_ref != 'release-please--branches--main'";
+
+test("a push builds the Nix package on a Mac only when it changes the Nix files, and a pull request never", () => {
   const nix = workflow("nix-package.yml");
   const plan = job(nix, "plan");
-  expect(plan["if"]).toContain(
-    "github.event_name == 'pull_request' || github.event_name == 'push'",
-  );
+  expect(plan["if"]).toBe("github.event_name == 'push'");
   const pattern = /grep -Eq '([^']+)'/.exec(steps(plan).map(run).join("\n"))?.[1] ?? "";
   const files = {
     "flake.nix": true,
@@ -192,8 +192,22 @@ test("a pull request or push builds the Nix package on a Mac only when it change
   const build = job(nix, "build");
   expect([needs(build), build["if"]]).toEqual([
     ["plan"],
-    "${{ !cancelled() && github.event.action != 'closed' }}",
+    `\${{ !cancelled() && github.event.action != 'closed' && ${NOT_A_RELEASE} }}`,
   ]);
   const matrix = JSON.stringify(table(build["strategy"])["matrix"]);
-  expect(matrix).toContain("needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true'");
+  expect(matrix).toContain(
+    "github.event_name == 'pull_request' || needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true'",
+  );
+});
+
+test("the pull request of a release builds nothing that its commit on main builds again", () => {
+  const port = workflow("port.yml");
+  const lanes = [
+    job(port, "engine"),
+    job(port, "edge"),
+    job(workflow("nix-package.yml"), "build"),
+    job(workflow("rune-android.yml"), "android"),
+    job(workflow("windows-client.yml"), "native-client"),
+  ];
+  for (const lane of lanes) expect(lane["if"]).toContain(NOT_A_RELEASE);
 });
