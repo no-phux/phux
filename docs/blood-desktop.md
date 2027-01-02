@@ -74,6 +74,9 @@ computer, session and pane, also those of other computers.
   you had begun to write stays. The button is there once the phux plugin is in OpenCode. An agent that can't be
   shown so has only its terminal, and the key says why.
 - **Changes** shows what Git says of the folder of a pane, and whole files. Type to look for a changed file.
+- **Close several tabs at once.** Shift-click in the list takes all tabs up to there, and Ctrl-click (Cmd-click on a
+  Mac) one more or one less. Closing then closes them all, and asks once when something still runs. Escape or a plain
+  click lets them go. With the keyboard, Alt+Shift+Up and Down (Cmd+Shift+Up and Down) do the same.
 - **Nothing is lost by closing.** Undo brings a pane back. Closing the app ends
   nothing. After the server started anew, the list shows what did not come back,
   and starts it again when you say so.

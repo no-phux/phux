@@ -143,6 +143,7 @@ priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, ends: Ends, mut v: ui.
             return
         }
         if r.depth > 0 && !r.here && !f.glass { group_face(f, r, ends.last, mut v) }
+        if is_chosen(s, r) { chosen_ground(f, mut v) }
         words(s, f, r, i, mut v)
         if r.folded is .Some(on) && r.key is .Some(key) {
             v.row("end", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => arrow(f, r, on, key, mut v) }
