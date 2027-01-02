@@ -25,7 +25,7 @@ pub struct Options {
 
 pub fn options_of(format: str, bytes: [u8]) -> Options fails { No } {
     if format != JSON { fail no("its options are $JSON") }
-    std.json.decode_bytes<Options>(bytes) catch { _ => fail no("its options can't be read") }
+    std.json.decode_bytes<Options>(bytes) catch { why => fail no("its options can't be read: ${why.format()}") }
 }
 
 /// What must be true of a file for it to be changed: nothing, that there is none, or that it is this version.
@@ -68,7 +68,7 @@ pub fn json_said(text: str) -> Said { Said { format: JSON, bytes: std.bytes.of_s
 
 pub fn args_of<T: std.Json>(args: Said) -> T fails { No } {
     if args.format != JSON { fail no("its arguments are $JSON") }
-    std.json.decode_bytes<T>(args.bytes) ?? { fail no("its arguments can't be read") }
+    std.json.decode_bytes<T>(args.bytes) catch { why => fail no("its arguments can't be read: ${why.format()}") }
 }
 
 pub fn ask_of(method: str, args: Said) -> Ask fails { No } {
@@ -87,7 +87,7 @@ priv fn to_write(args: Said) -> Ask fails { No } {
     let all = args.bytes
     let end = std.bytes.find(all, 0, all.len(), std.bytes.of_str("\n"))
     if end == all.len() { fail no("there is no line before the bytes") }
-    let a = std.json.decode_bytes<ToWrite>(all[..end]) ?? { fail no("its arguments can't be read") }
+    let a = std.json.decode_bytes<ToWrite>(all[..end]) catch { why => fail no("its arguments can't be read: ${why.format()}") }
     .Write { path: a.path, base: base_of(a.base)?, bytes: all[end + 1..].to_vec() }
 }
 

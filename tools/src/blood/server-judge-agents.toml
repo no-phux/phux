@@ -118,6 +118,7 @@ judges = [
   "server::creators::lines::a_megabyte_without_a_line_end_does_not_stick",
   "server::creators::lines::a_program_that_never_reads_is_let_go",
   "server::creators::lines::half_a_line_and_silence_is_not_a_message",
+  "server::creators::mistakes::a_program_hears_what_was_wrong_with_its_output",
   "server::creators::ties::a_block_that_a_guest_has_is_not_tied_to_one_they_have_not",
   "server::creators::ties::a_block_that_a_narrow_device_has_is_not_tied_to_one_it_has_not",
   "server::creators::ties::a_call_ties_only_what_its_caller_may_arrange",

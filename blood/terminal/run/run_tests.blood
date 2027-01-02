@@ -274,3 +274,48 @@ test "programs are answered, and what they say is told with a limit" {
         assert((b.ts.about(n) ?? { fail std.NotFound {} }).title == "mine")
     }
 }
+
+priv fn Bench.told_of_sizes(mut b: Bench) -> u64 {
+    let before = b.news.len()
+    b.news.append_move(b.ts.take_news())
+    let n = 0u64
+    for one in b.news[before..] { if one.what is .Redrawn { n += 1 } }
+    n
+}
+
+test "who drags the edge of a window has one picture of it, at the end" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; echo up; read a; echo got $$a; read a")?
+        b.sees("up\r\n")?
+        // No clock gets there, so nothing is due before this test says so.
+        let now = std.sys.Clock.now() + 1000 * S
+        for cols in [70u16, 60, 50, 60, 70, 80, 90, 100] {
+            b.ts.resize(n, Size { cols, rows: 24 }, now)?
+            now += SIZE_SETTLES_NS / 2
+            b.ts.step(mut b.poll, now)?
+            assert b.told_of_sizes() == 0
+        }
+        now += SIZE_SETTLES_NS / 2
+        assert (b.ts.until(now) ?? 0) <= now && b.ts.until(now) is .Some(_)
+        b.ts.step(mut b.poll, now)?
+        assert b.told_of_sizes() == 1
+        b.ts.resize(n, Size { cols: 100, rows: 24 }, now)?
+        b.ts.step(mut b.poll, now + S)?
+        assert b.told_of_sizes() == 0
+        // Who types sees what comes at the new size.
+        b.ts.resize(n, Size { cols: 90, rows: 24 }, now)?
+        let types = Input { format: "terminal.bytes/1", body: owned(std.bytes.of_str("one\r").view_of()), by_person: true }
+        b.ts.input(n, types.clone(), now)
+        b.sees("got one\r\n")?
+        let _ = b.hears(n) { w => w is .Redrawn }?
+        // And the last picture has a size that came right before the end.
+        b.news = []
+        b.ts.resize(n, Size { cols: 80, rows: 24 }, now)?
+        b.ts.input(n, move types, now)
+        assert b.ends(n)? == .Exited(0)
+        let told = [one.what is .Ended { .. } for one in b.news if one.what is .Redrawn || one.what is .Ended { .. }]
+        assert told == [false, true]
+    }
+}

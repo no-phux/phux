@@ -15,3 +15,26 @@ test "agent rules may be links into a collection, and a folder is none" {
         assert notes.len() == 1 && notes[0].contains("folder.toml")
     }
 }
+
+test "rules over the most that are read are told" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        for n in 0..MOST_RULES + 2 { std.sys.write_text("${dir.path()}/r${1000 + n}.toml", "kind = \"k$n\"\nbinaries = [\"b$n\"]\n")? }
+        let notes: Vec<str> = []
+        let book = book_from(std.sys.EnvMap.empty().set("PHUX_AGENT_RULES_DIR", dir.path())?, mut notes)
+        assert book.kind_of("b63") is .Some(_) && book.kind_of("b64") is .None
+        assert notes.len() == 1 && notes[0].contains("only the first 64") && notes[0].contains("2 are left out")
+    }
+}
+
+test "settings that do nothing are told at the start" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let path = "${dir.path()}/config.toml"
+        assert without_effect(path) is .None && without_effect("") is .None
+        std.sys.write_text(path, "[sidebar]\nview = \"tree\"\n[defaults]\nretain-on-exit = false\n")?
+        assert without_effect(path) == Option.Some("config.toml sets what the server does nothing with: sidebar.view. `phux config check` says what to do instead")
+    }
+}

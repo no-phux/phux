@@ -168,9 +168,10 @@ priv fn Host.hears_of_run(mut h: Host, i: u64, what: wire.FromCreator, at: (wire
             if !(flavor.events.any({ e => e.name == m.name })) { fail not("event ${m.name} is not declared") }
             if m.body is .Some(body) { if body.bytes.len() > LONGEST_EVENT { fail not("event ${m.name} is too large") } }
         },
-        .StreamOutput(m) => h.sends_out(block, m.output, .Stream)?,
-        .Cut(m) => h.sends_out(block, m.output, .Stream)?,
-        .SnapshotOutput(m) => { h.sends_out(block, m.output, .Snapshot)?; if m.body.len() > LONGEST_SNAPSHOT { fail not("a snapshot may have $LONGEST_SNAPSHOT bytes") } },
+        .StreamOutput(m) => { h.sends_out(block, m.output, .Stream)?; h.goes_on_from((block, run, m.output.clone()), m.seq)? },
+        .Cut(m) => { h.sends_out(block, m.output, .Stream, .Some(m.format.clone()))?; h.is_up_to((block, run, m.output.clone()), m.after) },
+        .InputTaken(_) => fail not("nobody asks about that input"),
+        .SnapshotOutput(m) => { h.sends_out(block, m.output, .Snapshot, .Some(m.format.clone()))?; if m.body.len() > LONGEST_SNAPSHOT { fail not("a snapshot may have $LONGEST_SNAPSHOT bytes") } },
         .LogOutput(m) => { h.sends_out(block, m.output, .Log)?; if m.body.len() > LONGEST_RECORD { fail not("a record may have $LONGEST_RECORD bytes") } },
         _ => {},
     }
@@ -300,8 +301,27 @@ pub fn checks_status(s: wire.Status) fails { Not } {
 }
 
 /// An output is sent as it is declared.
-priv fn Host.sends_out(h: Host, block: wire.BlockKey, output: str, as_a: wire.Delivery) fails { Not } {
+priv fn Host.sends_out(h: Host, block: wire.BlockKey, output: str, as_a: wire.Delivery, format: Option<str> = .None) fails { Not } {
     let flavor = h.flavor_of(block) ?? { fail not("its flavor is not declared any more") }
     let spec = (flavor.outputs.find { o => o.name == output }) ?? { fail not("output $output is not declared") }
     if spec.delivery != .Known(as_a) { fail not("output $output is not sent that way") }
+    if format is .Some(f) { if !spec.formats.contains(f) { fail not("$output is never in $f") } }
 }
+
+/// Each piece has the number after the last one. Where a stream is that began with another server only its program knows,
+/// so the first that comes from it counts.
+priv fn Host.goes_on_from(mut h: Host, stream: (wire.BlockKey, wire.RunId, str), seq: u64) fails { Not } {
+    if h.streams.get_cloned(stream) is .Some(last) { if seq != last + 1 { fail not("${stream.2}: $seq after $last") } }
+    h.is_up_to(stream, seq)
+}
+
+priv fn Host.is_up_to(mut h: Host, stream: (wire.BlockKey, wire.RunId, str), seq: u64) {
+    if !h.streams.contains(stream) {
+        let over: Vec<(wire.BlockKey, wire.RunId, str)> = []
+        h.streams.for_each { one, _ => if h.run_now(one.0) != Option.Some(one.1) { over.push(one.clone()) } }
+        for one in over { let _ = h.streams.remove(one) }
+    }
+    h.streams.insert(stream.clone(), seq)
+}
+
+priv fn Host.run_now(h: Host, block: wire.BlockKey) -> Option<wire.RunId> { .Some((h.m.blocks.get_cloned(block)?).run?.id) }

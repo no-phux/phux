@@ -96,6 +96,11 @@ test "a size gives who looks one picture, as each may ask for the next size" {
             s.resize(0, wire.Size { width: 91, height: 17, unit: .Known(.Cells) })
             s.resize(0, wire.Size { width: 91, height: 17, unit: .Known(.Cells) })
             let sizes = [c.size.clone() for one in s.take_says() if one is .Cut(c)]
+            assert sizes.is_empty()
+            let poll = std.sys.Poll.open() ?? { assert false; return }
+            s.ts.step(mut poll, terminal.SIZE_SETTLES_NS) ?? { assert false }
+            s.hear()
+            let sizes = [c.size.clone() for one in s.take_says() if one is .Cut(c)]
             assert sizes == [.Some(wire.Size { width: 91, height: 17, unit: .Known(.Cells) })]
         })?
     }

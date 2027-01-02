@@ -16,6 +16,14 @@ test "the first line of a program registers it" {
     assert(said is .Registers { .. })
 }
 
+test "who did not register with its first line hears what was wrong with it" {
+    let s = Speaker.new()
+    let why: fn(str) -> str = { line => let own = Speaker.new(); no_first(own.hear(std.bytes.of_str(line))) }
+    assert why("{\"type\":\"creator_register\"}").contains("must be creator_register: ") && why("{\"type\":\"creator_register\"}").contains("declaration")
+    assert why("{").starts_with("the first line must be creator_register: ")
+    assert no_first(s.hear(std.bytes.of_str("{\"type\":\"made_up\"}"))) == "the first line must be creator_register"
+}
+
 test "a declaration without a name is refused" {
     assert((try read_declaration("{\"version\":\"1\"}")).is_err())
     assert((try read_declaration("3")).is_err())

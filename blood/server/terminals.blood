@@ -64,8 +64,7 @@ priv struct Shell {
     is_watched: bool = false,
     folder: Option<str>,
     owed: Owed = Owed {},
-    /// The one that its program said last, and whether there was output since the system was asked.
-    said_folder: Option<str> = .None,
+    /// Whether there was output since the system was asked for its folder.
     may_have_moved: bool = false,
     /// When it has been quiet for long enough, after the last output.
     settles_at: Option<u64> = .None,
@@ -113,6 +112,8 @@ pub linear struct Shells {
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings, clock: agents.Now, move book: agents.Book) -> Shells {
     let pace = pace_from(settings.env)
+    // What a program is known by is the person's to set. What an agent that started the server left there is for no pane.
+    for text in shipped.manifests() { settings.drops.append_cloned((agents.Manifest.read(text) ?? { continue }).scrubs) }
     settings.drops.append_move(book.scrubs())
     Shells { ts: terminal.Terminals.new(base, settings.kept), all: [], tickets: [], numbered: 0, settings, says: [], clock, book, pace }
 }
@@ -303,7 +304,13 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             if s.all[i].was_looked_at { s.hear_modes(i); s.tells(i) } else { s.all[i].was_looked_at = true; s.all[i].looks_at = 0 }
         },
         .Redrawn => s.cut(i, .None, .Some(.Resized)),
-        .Changed => { s.hear_words(i); s.status(i); s.keep(i) },
+        .Changed => {
+            s.hear_words(i)
+            s.all[i].may_have_moved = true
+            if s.ts.processes(s.all[i].n) is .Some((child, _)) { s.finds_folder(i, child) }
+            s.status(i)
+            s.keep(i)
+        },
         .CanGo => { s.all[i].goes = .Some(.Ok(())) },
         .Stays { why } => { s.all[i].goes = .Some(.Err(why.clone())) },
         .Bell => s.event(i, BELL, BELL, ""),
@@ -340,27 +347,14 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
 /// Another program may have the terminal now.
 priv fn Shells.looks_soon(mut s: Shells, i: u64) needs { Shelled } { s.all[i].looks_at = 0; s.tells(i) }
 
-/// A folder as a program says it: `file://computer/folder`, with what is not plain as `%20`.
-pub fn folder_of(said: [u8]) -> Option<str> {
-    let text = std.text.from_utf8_lossy(said)
-    let path = if text.starts_with("file://") { text[7 + (text[7..].find("/") ?? { return .None })..].clone() } else { text }
-    if !path.starts_with("/") { return .None }
-    let (out, i, bytes) = (std.bytes.Bytes.new(), 0u64, std.bytes.of_str(path))
-    while i < bytes.len() {
-        if bytes[i] == '%' && i + 2 < bytes.len() { if (try std.enc.hex_decode_vec(std.text.from_utf8_lossy(bytes[i + 1..i + 3]))) is .Ok(one) { out.push_bytes(one); i += 3; continue } }
-        out.push_bytes(bytes[i..i + 1])
-        i += 1
-    }
-    .Some(std.text.from_utf8_lossy(out.view_of()))
-}
-
 priv fn Shells.is_in(mut s: Shells, i: u64, folder: str) {
     if s.all[i].folder != Option.Some(folder.clone()) { s.all[i].branch_is = s.all[i].branch_is.again() }
     s.all[i].folder = .Some(folder.clone())
     s.all[i].leaves.now.directory = .Some(folder.clone())
 }
 
-/// Not every shell says where it is. The system is asked once it has put something out.
+/// The system says where a shell is, once it has put something out. What it says itself is no folder of here when it
+/// passes on what comes from another computer, and another name of the same one when a link leads there.
 pub fn Shells.finds_folder(mut s: Shells, i: u64, child: i32) needs { Shelled } {
     if !std.mem.replace(mut s.all[i].may_have_moved, false) { return }
     let folder = folder_in_use(child) ?? { return }
@@ -372,8 +366,6 @@ pub fn Shells.finds_folder(mut s: Shells, i: u64, child: i32) needs { Shelled } 
 
 pub fn Shells.status(mut s: Shells, i: u64) {
     let .Some(about) = s.ts.about(s.all[i].n) else { return }
-    let says = folder_of(about.folder.view_of())
-    if says != s.all[i].said_folder { s.all[i].said_folder = says.clone(); if says is .Some(now) { s.is_in(i, now) } }
     // What is a question is told of by itself, and the work keeps its name meanwhile.
     if !about.title.starts_with("phux-ask") { s.all[i].title = if about.title.is_empty() { .None } else { agents.as_line(about.title) } }
     let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)

@@ -37,7 +37,7 @@ soon=$(open_it); types "given, a new tile at once" "$soon" 2
 types "given, the tile that was open before" "$old" 3
 sleep 5; types "5 s later, the tile opened at once" "$soon" 4
 new=$(open_it); sleep 3; types "a new tile now" "$new" 5
-"$phux" server upgrade; echo "upgrade: exit $?"; sleep 3
+"$phux" upgrade; echo "upgrade: exit $?"; sleep 3
 types "after phux server upgrade, the tile from before the yes" "$old" 6
 new=$(open_it); sleep 3; types "after the upgrade, a new tile" "$new" 7
 "$phux" server stop --yes

@@ -64,3 +64,8 @@ test "what cannot be shown is refused in words" {
 test "what somebody wrote acts on nothing" {
     assert plain("a\r\nb\u{2028}c\rd\te\u{1b}[2J\u{202e}f\u{200b}\u{200d}g\u{9b}") == "a\nb\ncd\te[2Jf\u{200d}g"
 }
+
+test "what is no JSON is told in words" {
+    let no = (try fields(wire.Opaque { format: JSON, bytes: std.bytes.of_str("{\"name\":\"a\"") }, ["name"])).err() ?? { assert false; return }
+    assert no.why.starts_with("that is no JSON: ") && !no.why.contains("Bad {")
+}

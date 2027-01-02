@@ -59,3 +59,16 @@ test "whether the log is written is said once its writer has tried" {
         std.test.assert_eq(how, b.heard(owner)?.results, ["{\"failures\":$missing}"])
     }
 }
+
+test "what phux makes itself can be looked up before it ever ran" {
+    let b = new_bench()?
+    let (owner, chat) = (b.owner(), b.h.starts.offers.find_index({ o => o.name.text() == "phux.chat" }) ?? { assert false; return })
+    b.asks_who_opens(owner)
+    assert !b.heard(owner)?.creators.contains("phux.chat 0")
+    let flavor = wire.Flavor { name: wire.FlavorName.new("chat")?, title: "Chat", opens: true, ..b.h.makers[0].declaration.flavors[0].clone() }
+    b.h.starts.offers[chat].declares = .Some(wire.Declaration { name: b.h.starts.offers[chat].name.clone(), flavors: [flavor], ..b.h.makers[0].declaration.clone() })
+    b.asks_who_opens(owner)
+    b.asks(owner, .FlavorsRead(client.FlavorsRead { request_id: 9, name: .Some("chat") }))
+    let said = b.heard(owner)?
+    assert said.creators.contains("phux.chat 0") && said.flavors == ["phux.chat/chat"]
+}

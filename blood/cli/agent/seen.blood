@@ -63,6 +63,8 @@ pub fn all(mut l: phux.link.Link) -> Vec<One> needs { phux.Io } fails { phux.Ref
         for i in 0..here.len() { if here[i].name is .Some(_) { if said_of(mut l, here[i].key)? is .Some(said) { here[i].tell(said) } } }
         found.append_cloned(here)
     }
+    let own = families()
+    for i in 0..found.len() { found[i].named_by(own) }
     found.sort_by_key({ o => o.at.local() ?? 0 })
     let names: Vec<str> = []
     for o in found { if o.report.address is .Some(a) { names.push(a.clone()) } }
@@ -116,6 +118,12 @@ priv fn one(l: phux.link.Link, s: wire.SessionView, b: wire.BlockView) -> One {
             address_refusal: if b.block.name is .Some(n) && !is_addressable(n) { .Some(NO_NAME) } else { .None },
         },
     }
+}
+
+/// The person's own rules say what its kind is called.
+pub fn One.named_by(mut o: One, own: Map<str, str>) {
+    if o.report.agent.kind == "unknown" { return }
+    if own.get_cloned(o.record.kind ?? "") is .Some(name) { o.report.agent.kind = name }
 }
 
 /// Adds what was said of it to what was found out.

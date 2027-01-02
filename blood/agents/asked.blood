@@ -54,7 +54,7 @@ pub struct Call {
 pub fn is_of_asking(method: str) -> bool { method == ASK || method == ANSWER || method == UNASK || method == NOTIFY }
 
 priv fn has_format(c: Call, format: str) fails { Bad } { if c.args.format != format { fail bad("its arguments are $format") } }
-priv fn unread() -> Bad { bad("its arguments can't be read") }
+priv fn unread(why: std.json.Bad) -> Bad { bad("its arguments can't be read: ${why.format()}") }
 
 priv fn opaque(format: str, text: str) -> wire.Opaque { wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(text) } }
 pub fn sent() -> wire.Opaque { opaque("terminal.sent/1", "") }
@@ -72,7 +72,7 @@ pub fn Seat.call(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> wire.O
     if c.method == ANSWER {
         // It is never kept as a call is, since it may be a secret.
         has_format(c, ANSWER_ARGS)?
-        let of = std.json.decode_bytes<AskRef>(c.args.bytes) ?? { fail unread() }
+        let of = std.json.decode_bytes<AskRef>(c.args.bytes) catch { why => fail unread(why) }
         if of.waits is .Some(waits) { s.question.hears(of.id, of.revision, waits, now) }
         let became = s.question.became(of.id, of.revision, now.at) ?? { fail bad(if s.question.is_lost(of.id, of.revision) { LOST } else { "no such question is known here" }) }
         return opaque(ANSWER_ARGS, std.json.encode(match became {
@@ -86,7 +86,7 @@ pub fn Seat.call(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> wire.O
         match done.result { .Ok(at) => return as_said(at), .Err(why) => fail Bad { why } }
     }
     let result: Result<Option<AskRef>, str> = match try s.does_call(c, front, now) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }
-    if s.done.len() == MOST_CALLS { let _ = s.done.remove(0) ?? { fail unread() } }
+    if s.done.len() == MOST_CALLS { let _ = s.done.remove(0) ?? { fail bad("the first call is gone") } }
     s.done.push(Done { operation, result: result.clone() })
     match result { .Ok(at) => as_said(at), .Err(why) => fail Bad { why } }
 }
@@ -96,12 +96,12 @@ priv fn Seat.does_call(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> 
         "ask" => return .Some(s.asks(c, front, now)?),
         "unask" => {
             has_format(c, ANSWER_ARGS)?
-            let of = std.json.decode_bytes<AskRef>(c.args.bytes) ?? { fail unread() }
+            let of = std.json.decode_bytes<AskRef>(c.args.bytes) catch { why => fail unread(why) }
             s.over(s.question.take_back(of.id, of.revision, now.at))
         },
         "notify" => {
             has_format(c, NOTE)?
-            let note = plain_note(std.json.decode_bytes<Note>(c.args.bytes) ?? { fail unread() }) ?? { fail bad("the note needs a title") }
+            let note = plain_note(std.json.decode_bytes<Note>(c.args.bytes) catch { why => fail unread(why) }) ?? { fail bad("the note needs a title") }
             s.tells.push(.Note(std.json.encode(note)))
         },
         _ => fail Bad { why: "no method ${c.method}" },
@@ -111,7 +111,7 @@ priv fn Seat.does_call(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> 
 
 priv fn Seat.asks(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> AskRef fails { Bad } {
     has_format(c, ASK_ARGS)?
-    let asked = std.json.decode_bytes<Asked>(c.args.bytes) ?? { fail unread() }
+    let asked = std.json.decode_bytes<Asked>(c.args.bytes) catch { why => fail unread(why) }
     if asked.for_program && front is .None && !s.has_session { fail bad("no agent that phux knows has this terminal, so nobody shows a dialog there") }
     let link: Option<wire.WebLink> = .None
     if asked.link is .Some(raw) {
@@ -160,7 +160,7 @@ pub fn plain_note(n: Note) -> Option<Note> {
 pub fn Seat.reports(mut s: Seat, book: Book, c: Call, now: Now) fails { Bad } {
     has_format(c, "terminal.report/1")?
     if book.is_empty() { fail bad("nothing looks for an agent there") }
-    let r = std.json.decode_bytes<Reported>(c.args.bytes) ?? { fail unread() }
+    let r = std.json.decode_bytes<Reported>(c.args.bytes) catch { why => fail unread(why) }
     if r.session is .Some(_) && !c.by_server { fail bad("only the server says that it has a session") }
     let does: Option<Does> = match r.activity { "working" => .Some(.Working), "needs_you" => .Some(.Blocked), "done" => .Some(.Done), _ => .None }
     if does is .None && r.session is .None { fail bad("a hook says working, needs_you or done") }
@@ -175,7 +175,7 @@ pub fn Seat.reports(mut s: Seat, book: Book, c: Call, now: Now) fails { Bad } {
 /// Which conversation the agent has, so that its next run goes on with it.
 pub fn conversation_of(c: Call) -> Conversation fails { Bad } {
     has_format(c, "terminal.conversation/1")?
-    let said = std.json.decode_bytes<Conversation>(c.args.bytes) ?? { fail unread() }
+    let said = std.json.decode_bytes<Conversation>(c.args.bytes) catch { why => fail unread(why) }
     for name in [said.provider.clone(), said.native_id.clone()] {
         if name.is_empty() || name.len() > LONGEST_LINE || only(name, is_plain) != name { fail bad("both names have 1 to $LONGEST_LINE bytes, on one line") }
     }

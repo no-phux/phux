@@ -29,6 +29,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: copying from TextEdit in a tile. On GitHub's Macs macOS asks something in front of it, and it takes no keys then. What
   is typed into it does show there (run 53202566318).
 - On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
+- Before `stable`, on a Mac: a phux without phux Server.app, as Homebrew installs it. macOS has to count its server as phux and
+  not as the terminal that it was started in, as with 2.2.2. Both give that up in the same way, but no Mac has shown it.
 - On a Mac: a managed profile, whose rules bind this phux and its edge as they bind the one in Rust.
 - On a Mac: the time until a typed letter is seen, much output at once, and the signed log, each beside the phux that is out.
 - `nix build` on a Mac, which can't start the clang for the page yet. If that stays, Nix takes the published file with its
@@ -46,7 +48,14 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 What 2.2.2 does and this phux does not yet:
 
-- `phux attach --ws ws://…` hints at `phux pair`, where `wss://` is what is missing.
+- The log says when a client is dropped because it reads nothing, when a connection is not taken, when another user of this
+  computer tries to connect, and when a plugin's startup program can't be run.
+- The log says when two plugins read the conversations of one agent and the first counts, and where the
+  store is once the server is up.
+- Settings that are refused when they are read again are told twice in the log.
+- What `phux plugin` says of the plugins ends at 1,024 of them, 8,192 parts or 4 MiB.
+- `phux mcp` describes what the tools for mail and claims answer.
+- `phux forward -R` with a port that is taken says so without the number of the error, and `-L '*:PORT'` has other words.
 
 ## Goes in with the switch itself
 

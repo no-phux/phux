@@ -91,9 +91,9 @@ pub fn Sessions.wants_of_agent(mut s: Sessions, m: creator.MethodCall) {
 pub fn Sessions.takes_wish(mut s: Sessions, m: creator.MethodCall) fails { terminal.Refused } {
     let is_stop = m.method == "stop"
     let i = s.asked(m.block, m.run, m.args, if is_stop { "agent.stop/1" } else { "agent.tell/1" })?
-    let all = std.json.Value.parse_bytes(m.args.bytes) ?? { fail no_because("its arguments can't be read") }
+    let all = std.json.Value.parse_bytes(m.args.bytes) catch { why => fail no_because("its arguments can't be read: ${why.format()}") }
     let pane = wire.BlockKey.from_text(word(all, "pane") ?? "") ?? { fail no_because("it names no pane") }
-    let text = if is_stop { "" } else { (std.json.decode_bytes<TellArgs>(m.args.bytes) ?? { fail no_because("its arguments can't be read") }).text }
+    let text = if is_stop { "" } else { (std.json.decode_bytes<TellArgs>(m.args.bytes) catch { why => fail no_because("its arguments can't be read: ${why.format()}") }).text }
     if !is_stop && text.trim().is_empty() { fail no_because("there is nothing to say") }
     if text.len() > agents.MOST_TELL { fail no_because("at most ${agents.MOST_TELL / 1024} KiB are sent at once") }
     let wish = Wish { request_id: m.request_id, operation: m.operation, what: if is_stop { .Stop } else { .Tell(text) }, pane: .Some(pane), until: s.clock + WISHES_NS }

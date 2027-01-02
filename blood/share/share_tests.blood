@@ -97,9 +97,10 @@ test "a home, a folder of the system and a repository are not shared" {
         }
         let unset = (try open_folder(to_share(h.notes), ""))
         let is_closed = match unset { .Ok(opened) => { let (_, root) = opened; std.os.DirFd.close_quiet(move root); false }, .Err(why) => why.why.contains("HOME is not set") }
+        let gone = match try open_folder(to_share("${h.notes}/none"), home) { .Ok(opened) => { let (_, root) = opened; std.os.DirFd.close_quiet(move root); "" }, .Err(why) => why.why }
         let odd = [left_out_fault(name).is_empty() for name in ["secret", "secret/", "", " a", ".", "a\\b", "./a", "/a", "a/b"]]
         (move h).close()
-        assert made && is_closed
+        assert made && is_closed && gone == "the folder is not there"
         std.test.assert_eq("shared", std.text.join(says, ", "), "")
         assert odd == [true, true, false, false, false, false, false, false, false]
         assert root_fault("/Users", "/Users/a") == "is /home or /Users" && root_fault("/home/a/x", "/home/a").is_empty() && !root_fault("/home/b", "/home/b/a").is_empty()

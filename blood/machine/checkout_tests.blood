@@ -220,7 +220,7 @@ test "an answer that is too long is cut to what fits, and says so" {
 }
 
 test "each question has what it needs" {
-    let whole: fn(str) -> bool = { text => (std.json.decode<Wanted>(text) ?? Wanted { op: "" }).is_whole() }
+    let whole: fn(str) -> bool = { text => (std.json.decode<Wanted>(text) ?? Wanted { op: "" }).lacks() is .None }
     assert whole("{\"op\":\"status\"}") && whole("{\"op\":\"diff\",\"path\":\"a\",\"area\":\"staged\"}") && whole("{\"op\":\"wait\"}")
     assert !whole("{\"op\":\"diff\",\"path\":\"a\"}") && !whole("{\"op\":\"push\"}") && !whole("{\"op\":\"show\"}")
 }

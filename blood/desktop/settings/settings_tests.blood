@@ -428,3 +428,103 @@ test "a change that could not be written stays said until one of that file is" {
     assert fault_of(s).is_empty()
     assert out.asks.any({ a => a is .Unsay { .. } })
 }
+
+test "built-in plugin flags default off except browser and read from config.toml" {
+    let fresh = read_of(alone(""), "")
+    assert value_of("plugin-browser", fresh, false) == "On"
+    assert value_of("plugin-teleport", fresh, false) == "Off"
+    assert value_of("plugin-continuum", fresh, false) == "Off"
+    assert value_of("manage-plugins", fresh, false) == "Manage"
+    let cfg = "[builtin-plugins]\nbrowser = false\nteleport = true\ncontinuum = true\n"
+    let custom = read_of(alone(cfg), "")
+    assert value_of("plugin-browser", custom, false) == "Off"
+    assert value_of("plugin-teleport", custom, false) == "On"
+    assert value_of("plugin-continuum", custom, false) == "On"
+    assert value_of("plugin-usage", custom, false) == "Off"
+}
+
+test "toggling a built-in plugin runs phux plugin enable or disable, deduplicates in-flight clicks, and reloads" {
+    let s = loaded("", "")
+    let f = facts()
+    let rows = sheet(false)
+    let teleport_row = rows.find_index({ r => r == "plugin-teleport" }) ?? { assert false; return }
+    let browser_row = rows.find_index({ r => r == "plugin-browser" }) ?? { assert false; return }
+    let manage_row = rows.find_index({ r => r == "manage-plugins" }) ?? { assert false; return }
+
+    // Turning teleport on (was off by default).
+    let out = desk.base.Out {}
+    update(mut s, f, .Pick { row: teleport_row }, mut out)
+    assert out.asks.len() == 1
+    assert out.asks[0] is .Exec { area: "settings", what: "plugin:teleport", args, .. } && args == ["phux", "plugin", "enable", "--json", "--", "teleport"]
+    assert setting_value(s, f, "plugin-teleport", read_now(s)) == "Switching..."
+
+    // Second click while still running is ignored.
+    let again = desk.base.Out {}
+    update(mut s, f, .Pick { row: teleport_row }, mut again)
+    assert again.asks.is_empty()
+
+    // Success clears switching, refreshes plugin list and reloads config.toml.
+    let done = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "plugin:teleport", status: .Some(0), out: "{\"ok\":true}", err: "" }, mut done)
+    assert s.switching.is_empty() && fault_of(s).is_empty()
+    assert done.asks.any({ a => a is .ListPlugins })
+    assert done.asks.any({ a => a is .Load { what: "file", .. } })
+
+    // Turning browser off (was on by default).
+    let off = desk.base.Out {}
+    update(mut s, f, .Pick { row: browser_row }, mut off)
+    assert off.asks.len() == 1
+    assert off.asks[0] is .Exec { area: "settings", what: "plugin:browser", args, .. } && args == ["phux", "plugin", "disable", "--json", "--", "browser"]
+
+    // Real phux --json failures print JSON to stderr; error.message is extracted cleanly and survives a config reload.
+    let fail_out = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "plugin:browser", status: .Some(1), out: "", err: "{\"schema_version\":1,\"error\":{\"code\":\"locked\",\"message\":\"config locked\"}}" }, mut fail_out)
+    assert s.switching.is_empty() && fault_of(s) == "Could not switch built-in plugin browser: config locked"
+    assert fail_out.asks.any({ a => a is .Say { text, .. } && text == "Could not switch built-in plugin browser: config locked" })
+    let reload = desk.base.Out {}
+    heard(mut s, f, .Loaded { what: "file", text: .Some("[builtin-plugins]\nbrowser = true\n"), fault: "" }, mut reload)
+    assert fault_of(s) == "Could not switch built-in plugin browser: config locked"
+
+    // Command failing to start (status: None) also clears switching and surfaces stderr.
+    let start_fail = desk.base.Out {}
+    update(mut s, f, .Pick { row: browser_row }, mut start_fail)
+    let none_out = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "plugin:browser", status: .None, out: "", err: "phux cannot be started" }, mut none_out)
+    assert s.switching.is_empty() && fault_of(s).contains("phux cannot be started")
+
+    // Manage installed plugins row opens the plugins dialog.
+    let manage_out = desk.base.Out {}
+    update(mut s, f, .Pick { row: manage_row }, mut manage_out)
+    assert manage_out.asks.len() == 1 && manage_out.asks[0] is .Run { act, .. } && act.name == "plugins"
+}
+
+test "a built-in listed under [[plugins]] shows In config and opens Plugins instead of toggling" {
+    let starter = "[[plugins]]\nmanifest = \"plugins/continuum/phux-plugin.toml\"\nenabled = true\n"
+    let s = loaded(starter, "")
+    let f = facts()
+    assert value_of("plugin-continuum", read_now(s), false) == "In config"
+    assert value_of("plugin-teleport", read_now(s), false) == "Off"
+    let rows = sheet(false)
+    let row = rows.find_index({ r => r == "plugin-continuum" }) ?? { assert false; return }
+    let out = desk.base.Out {}
+    update(mut s, f, .Pick { row }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Run { act, .. } && act.name == "plugins"
+}
+
+test "a successful plugin toggle preserves unrelated desktop.toml errors and unread config does not toggle" {
+    let s = loaded("", "theme = [\n")
+    let f = facts()
+    assert fault_of(s).contains("Line ")
+    let rows = sheet(false)
+    let row = rows.find_index({ r => r == "plugin-teleport" }) ?? { assert false; return }
+    let out = desk.base.Out {}
+    update(mut s, f, .Pick { row }, mut out)
+    let done = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "plugin:teleport", status: .Some(0), out: "{}", err: "" }, mut done)
+    assert fault_of(s).contains("Line ")
+
+    let unread = State {}
+    let ignored = desk.base.Out {}
+    update(mut unread, f, .Pick { row }, mut ignored)
+    assert ignored.asks.is_empty()
+}
