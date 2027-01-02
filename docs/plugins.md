@@ -394,8 +394,7 @@ and include a `phux-plugin.toml` that `phux plugin validate` accepts.
 
 ## On a 2.0 server
 
-The same package runs there, with the same variables, state directory and log.
-Only what its commands read of `phux` can differ:
+The same package runs there. Only what its commands read of `phux` can differ:
 [the list](./scripting.md#on-a-20-server).
 
 ## First-party plugins
