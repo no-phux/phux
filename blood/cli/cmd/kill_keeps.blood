@@ -37,6 +37,8 @@ test "what a plugin keeps with a session is named in one plain line" {
     assert also(k, .None) == " and a board (Board)"
     assert also(k, .Some(std.bytes.of_str("3 open:\n\u{1b}[31mfix it"))).starts_with(" and a board (Board): 3 open: ")
     assert !also(k, .Some([0x1b, '[', 'm', 0xff])).contains("\u{1b}")
+    // What turns the direction of text would show another line than the one that is there.
+    for c in ["\u{202a}", "\u{202e}", "\u{2066}", "\u{2069}", "\u{200f}"] { assert also(k, .Some(std.bytes.of_str("a${c}b"))) == " and a board (Board): ab" }
     let long = also(k, .Some(std.bytes.of_str("é".repeat(300))))
     assert long == " and a board (Board): ${"é".repeat(200)}…"
 }
