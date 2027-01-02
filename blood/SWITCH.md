@@ -43,13 +43,6 @@ the owner, and for this list to be empty. Whoever mends one of these takes its l
 ## Goes in with the switch itself
 
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
-- The docs of the new command `data`, which keeps values for scripts, and of `open`, `call` and `made` under `resource`, which make
-  a tile of any kind, use it, and say what an earlier request made.
-- The docs of `host.kept`, which says which values of a session a plugin keeps there, by what its manifest declares. A client asks it before it
-  ends a session, as its own computer may have other plugins, and a phone has none.
-- The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
-  the whole plugin for them, unless it says `manifest = 2`.
-- `docs/organization.md` says that missions are a plugin that is off at first, and that `phux plugin enable mission` turns it on.
 
 ## If `next` has to go back
 

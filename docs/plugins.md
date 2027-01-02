@@ -267,11 +267,9 @@ it was typed in, so a `phux` in it reaches the same server and may do what
 whoever typed it may, and no more. It starts in the package like every action;
 `$OLDPWD` is the folder it was typed in.
 
-A word has at most 32 lower-case letters, digits and `-`, a letter first. phux's
-own words win, and when two plugins bring the same one, neither runs; `phux plugin
-enable`, `link` and `install` say so. `phux plugin log` notes that an action
-started, without the words behind it. phux 2.0.4 and older refuse a manifest with
-`command` at its top, unless it also says `manifest = 2`.
+phux's own words win, and when two plugins bring the same one, neither runs
+([limits](./plugin-manifest.md)). phux 2.2 and older refuse such a manifest,
+unless it also says `manifest = 2`.
 
 `PHUX_ACTION_CONTEXT` is versioned JSON (at most 16 KiB) with `schema_version`,
 `executor`, `source`, `target`, `input` and `observed`. The UI captures the
@@ -396,8 +394,7 @@ and include a `phux-plugin.toml` that `phux plugin validate` accepts.
 
 ## On a 2.0 server
 
-The same package runs there, with the same variables, state directory and log.
-Only what its commands read of `phux` can differ:
+The same package runs there. Only what its commands read of `phux` can differ:
 [the list](./scripting.md#on-a-20-server).
 
 ## First-party plugins
@@ -412,12 +409,6 @@ swap, disk and agents over the last day, sampled by a startup sidecar),
 `omarchy` ([an Omarchy desktop](./distros.md#omarchy); its command works while
 it is off), `teleport` (move sessions, git state, and agent conversations
 between hosts), and `usage` (vendor plan limits).
-
-An `[[actions]]` entry that includes `"session-drop"` in its `contexts` runs
-when you drag a session header onto another reachable computer in the desktop
-app's sidebar. Its `PHUX_ACTION_CONTEXT` `input` carries `event`
-(`"session-drop"`), `source_host`, `source_local`, `source_session`,
-`source_session_key`, `target_host`, and `target_local`.
 
 ## Debugging
 

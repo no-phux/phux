@@ -184,7 +184,8 @@ class Gates {
     const cliPage = `${this.root}/docs/reference/cli.md`;
     const cli = lines(readText(cliPage) ?? "");
     const paths = new Set(cli.flatMap((l) => /^## `phux (.*)`$/.exec(l)?.[1] ?? []));
-    if (paths.size === 0) {
+    if (paths.size > 0) for (const path of IN_BLOOD) paths.add(path);
+    else {
       this.violate("commands", cliPage, "no command headings; run `just docs-gen`");
       return;
     }
@@ -384,6 +385,9 @@ const HIDDEN = new Set([
   "idea",
   "creator",
 ]);
+
+/** What only the phux in Blood has. The reference still comes from the one in Rust. */
+const IN_BLOOD = ["data", "resource open", "resource call"];
 
 /** What phux 1.x has and 2.0 does not yet: known, and refused in words (`two::refusals`). */
 const NOT_YET = new Set(["credentials", "fleet", "share"]);
