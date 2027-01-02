@@ -77,3 +77,64 @@ test "the row's Control before a Korean letter is the chord of its key on both p
         std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
     } }
 }
+
+/// The program in each pane of a phone that its own app has opened asks for the keyboard protocol of kitty. Whether
+/// the app saw that.
+priv fn asks_for_keys(handle: u64) -> bool {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return false }
+    defer std.hot.box_put<Held>(handle, move h)
+    let asked = true
+    for i in 0..h.app.lines[0].core.client.panes.len() {
+        h.app.lines[0].core.client.panes[i].replica.screen.feed(b"\x1b[>1u")
+        if h.app.lines[0].core.client.panes[i].replica.screen.kitty_flags().is_empty() { asked = false }
+    }
+    asked
+}
+
+test "the row's Control before a capital is the chord of its small letter on both phones, also in a program that asked for exact keys" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        // The calls of the phone's own app, and what the row says after them. On glass nobody holds Shift with the row's
+        // Control: a capital is as the keyboard stands. A terminal has one byte for both, and a program that asked for
+        // exact keys would take Control with Shift and C for another key than the one that stops it.
+        let steps: Vec<(str, str)> = [
+            ("ctrl + done q", "^Q [] out"), ("ctrl + done Q", "^Q [] out"),
+            // A digit and a sign go as they did, and with nothing held a capital is text.
+            ("ctrl + done 2", "^2 [] out"), ("ctrl + done /", "^/ [] out"), ("done Q", "Q [] out"),
+        ]
+        // The Korean letters that are on Shift. The iPhone writes one at once, and Android puts it together.
+        let on_shift: Vec<(str, str)> = [("ㅃ", "Q"), ("ㅉ", "W"), ("ㄸ", "E"), ("ㄲ", "R"), ("ㅆ", "T"), ("ㅒ", "O"), ("ㅖ", "P")]
+        for (korean, latin) in on_shift {
+            steps.push(("ctrl + done ${korean}", "^${latin} [] out"))
+            steps.push(("ctrl + marked ${korean}", "^${latin} [] out, anew"))
+        }
+        let named: Vec<(str, bphux.state.Key)> = [("Q", desk.base.text_key("Q"))]
+        let chords: Vec<(u32, str)> = [('q', "Q"), ('w', "W"), ('e', "E"), ('r', "R"), ('t', "T"), ('o', "O"), ('p', "P"), ('2', "2"), ('/', "/")]
+        for (key, name) in chords {
+            if desk.base.key_press(.Char { ch: key }, ui.Mods { ctrl: true }, .Down, true) is .Some(k) { named.push(("^${name}", k)) }
+            if desk.base.key_press(.Char { ch: key }, ui.Mods { ctrl: true, shift: true }, .Down, true) is .Some(k) { named.push(("Shift^${name}", k)) }
+        }
+        let wrong: Vec<str> = []
+        for phone in ["the iPhone", "Android"] {
+            for program in ["that asked for none", "that asked for exact keys"] {
+                let none: [u8] = []
+                let handle = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+                with_pane(handle)
+                if program == "that asked for exact keys" && !asks_for_keys(handle) { wrong.push("${phone}: the program's asking was not seen") }
+                for (what, row) in steps {
+                    for call in what.split(" + ") {
+                        if call == "ctrl" { lights_ctrl(handle) }
+                        else if call.starts_with("marked ") {
+                            let text = std.bytes.of_str(call[7..])
+                            write(handle, text, false, text.len().to_u32(), text.len().to_u32())
+                        }
+                        else { write(handle, std.bytes.of_str(call[5..]), true, 0, 0) }
+                    }
+                    let says = row_says(handle, named)
+                    if says != row { wrong.push("${phone}, a program ${program}, ${what}: ${says}") }
+                }
+                std.hot.box_drop<Held>(handle)
+            }
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    } }
+}

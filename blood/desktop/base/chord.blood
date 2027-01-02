@@ -155,7 +155,11 @@ priv fn typed_key(ch: u32, bits: u16, press: bphux.state.Press) -> bphux.state.K
     let shifted = bits & bphux.input.SHIFT != 0
     if bphux.input.ascii_key(ch) is .Some(found) {
         k.code = found.0
-        shifted = shifted || found.1
+        // A capital with Control is the key of its letter, and Shift only where it was held. A keyboard on glass writes
+        // one after its own Shift, which nobody holds with Control, and a program without a protocol for keys would
+        // hear nothing: a terminal has one byte for Control with a letter.
+        let chord = bits & bphux.input.CTRL != 0 && ch >= 'A' && ch <= 'Z'
+        shifted = shifted || found.1 && !chord
     }
     if shifted { k.mods |= bphux.input.SHIFT }
     if bits & (bphux.input.CTRL | bphux.input.ALT | bphux.input.SUPER) != 0 || press is .Release { return k }
