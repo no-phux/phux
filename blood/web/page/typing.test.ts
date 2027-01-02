@@ -196,11 +196,30 @@ test("other input methods and letters leave nothing behind", () => {
   expect(typed).toBe("日本x\x7f");
 });
 
+test("a held Control or Alt goes with a Korean letter as with the English one of its key", () => {
+  for (const [held, letter, said] of [
+    [2, "ㅊ", "\x1b[99;5u"],
+    [2, "c", "\x1b[99;5u"],
+    [2, "ㅈ", "\x1b[119;5u"],
+    [2, "ㅉ", "\x1b[119:87;5u"],
+    [2, "W", "\x1b[119:87;5u"],
+    [2, "ㅇ", "\x1b[100;5u"],
+    [3, "ㅠ", "\x1b[98;3u"],
+    // No key has a whole syllable.
+    [2, "한", "\x1b[54620;5u"],
+  ] as const) {
+    start();
+    buttons[held]?.dispatchEvent(new Event("click"));
+    insert(letter);
+    expect(typed).toBe(said);
+  }
+});
+
 test("a held Control goes with a Korean letter and with Backspace", () => {
   const control = buttons[2];
   control?.dispatchEvent(new Event("click"));
   insert("ㅊ");
-  expect(typed).toBe("\x1b[12618;5u");
+  expect(typed).toBe("\x1b[99;5u");
   insert("하");
   typed = "";
   control?.dispatchEvent(new Event("click"));
@@ -279,7 +298,7 @@ describe("on Android", () => {
     insert("ㅊ");
     expect([field.value, field.moves]).toEqual([" ㅊ", moves]);
     erase();
-    expect(typed).toBe("\x1b[12618;5u\x7f");
+    expect(typed).toBe("\x1b[99;5u\x7f");
     insert("ㅊ");
     insert("하");
     keydown("ArrowLeft");
@@ -439,5 +458,52 @@ describe("on Android", () => {
     expect([typed, field.value]).toEqual(["", " 한"]);
     composed("한");
     expect(typed).toBe("한");
+  });
+
+  test("a key of the row ends what is composed, and comes after it", async () => {
+    for (const [at, said] of [
+      [0, "\x1b[27;1u"],
+      [1, "\t"],
+      [4, "\x1b[57350;1u"],
+      [7, "\x1b[57351;1u"],
+      [8, "\x01 "],
+    ] as const) {
+      start();
+      fire("compositionstart", { data: "" });
+      compose("한");
+      buttons[at]?.dispatchEvent(new Event("click"));
+      expect([typed, field.value]).toEqual([`한${said}`, " 한"]);
+      await moment();
+      expect(field.value).toBe(" ");
+      // The browser may still tell of its end.
+      composed("한");
+      word("ㄱ", "그", "글");
+      expect(typed).toBe(`한${said}글`);
+    }
+  });
+
+  test("a Control of the row that is held while a syllable is composed comes after it", async () => {
+    fire("compositionstart", { data: "" });
+    compose("한");
+    buttons[2]?.dispatchEvent(new Event("click"));
+    expect(typed).toBe("한");
+    await moment();
+    expect(field.value).toBe(" ");
+    composed("한");
+    keydown("ArrowLeft");
+    expect(typed).toBe("한\x1b[57350;5u");
+  });
+
+  test("a letter that is composed under a held Control is its key at once, and starts anew", async () => {
+    buttons[2]?.dispatchEvent(new Event("click"));
+    fire("compositionstart", { data: "" });
+    compose("ㅊ");
+    expect([typed, field.value]).toEqual(["\x1b[99;5u", " ㅊ"]);
+    expect(buttons[2]?.getAttribute("aria-pressed")).toBe("false");
+    await moment();
+    expect(field.value).toBe(" ");
+    composed("ㅊ");
+    word("ㅎ", "하", "한");
+    expect(typed).toBe("\x1b[99;5u한");
   });
 });
