@@ -27,7 +27,7 @@ pub enum Maintain {
     Migrate(phux.migrate.Migrate),
 }
 
-pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Shows, plugin.Carried, lua.Library } fails { Refusal } {
+pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Shows, plugin.Carried, lua.Library, window.Mac } fails { Refusal } {
     match c {
         .Config(one) => phux.cfg.run(one, mut out)?,
         .Plugin(one) => phux.plugins.run(one, mut out)?,

@@ -14,7 +14,7 @@ Package {
         symbols: ["phux_window_*"]
         macos: Link {
             // Apple's frameworks are loaded by the program that shows a tile, and by no other.
-            c_sources: ["mac/apple_mac.m", "mac/window_mac.m", "mac/hands_mac.m", "mac/film_mac.m", "mac/tree_mac.m"]
+            c_sources: ["mac/allowed_mac.m", "mac/apple_mac.m", "mac/window_mac.m", "mac/hands_mac.m", "mac/film_mac.m", "mac/tree_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
             libs: ["objc"]
         }

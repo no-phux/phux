@@ -43,17 +43,23 @@ pub fn known_words(text: str) -> Option<str> {
     if all.len() == SERVICES.len() { .Some(std.text.join(all, ",")) } else { .None }
 }
 
+/// The outermost app that a program lies in, as System Settings names it, or the program.
+priv fn app_of(path: str) -> str {
+    let at = path.find(".app/") ?? { return path.clone() }
+    path[..at + 4].clone()
+}
+
 @derive(std.Json)
 priv struct Permission { service: str, status: str, at_start: Option<str> }
 @derive(std.Json)
 priv struct Permissions { executable: str, responsible_path: Option<str>, permissions: Vec<Permission> }
 
-/// The same as `allowed`, now and when the server began, in the form that clients read.
-pub fn permissions(executable: str, now: str, at_start: Option<str>) -> str {
+/// The same as `allowed`, now and when the server began, in the form that clients read. `charged` is the program whose permissions count.
+pub fn permissions(executable: str, charged: Option<str>, now: str, at_start: Option<str>) -> str {
     let then = if at_start is .Some(text) { [one.clone() for one in text.split(",")] } else { Vec.new() }
     let one_by_one = [one.clone() for one in now.split(",")]
     std.json.encode(Permissions {
-        executable: executable.clone(), responsible_path: .None,
+        executable: executable.clone(), responsible_path: if charged is .Some(path) { .Some(app_of(path)) } else { .None },
         permissions: [Permission { service: SERVICES[i].clone(), status: one_by_one[i].clone(), at_start: if i < then.len() { .Some(then[i].clone()) } else { .None } } for i in 0..SERVICES.len()],
     })
 }

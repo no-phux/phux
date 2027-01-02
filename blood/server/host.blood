@@ -65,6 +65,8 @@ pub struct Host {
     pub began_as: Option<std.sys.Stat> = .None,
     /// Where this program is installed.
     pub program: str = "",
+    /// The program that macOS charges for what this one and its programs do. None elsewhere.
+    pub charged: Option<str> = .None,
     /// The program that phux is for everything else.
     pub phux: str = "phux",
     priv seed: [u8; 32],

@@ -9,6 +9,9 @@ pub shareable extern service Mac {
     fn loads() -> i32 = "phux_window_loads"
     @target(os: "macos")
     priv fn take(mut out: [u8]) = "phux_window_take"
+    /// What it lets this process do. Needs nothing loaded.
+    @target(os: "macos")
+    priv fn allowed(what: i32) -> i32 = "phux_window_allowed"
     @target(os: "macos")
     fn sees() -> i32 = "phux_window_sees"
     @target(os: "macos")
@@ -210,10 +213,16 @@ pub fn Target.presses(t: Target, id: str) -> Option<(f64, f64)> needs { Mac } fa
 }
 
 priv const SEE: str = "this Mac does not let phux see its screen yet. Switch on phux Server in System Settings, Privacy & Security, Screen & System Audio Recording, and open this again. `phux server permissions` says what is allowed"
-priv const ACT: str = "this Mac does not let phux type and click yet. Switch on phux Server in System Settings, Privacy & Security, Accessibility. `phux server permissions` says what is allowed"
+priv const ACT: str = "this Mac does not let phux type and click yet. Switch on phux Server in System Settings, Privacy & Security, Accessibility, and open this again. `phux server permissions` says what is allowed"
 
 /// Loads what macOS has for this. No other program of phux pays for it.
 pub fn loads() -> bool needs { Mac } { if std.os.target() is .MacOs { Mac.loads() != 0 } else { true } }
+
+/// What this Mac lets this process do: read all files, see the screen, and type and click. Nobody is asked.
+pub fn allowed() -> Vec<str> needs { Mac } {
+    if !(std.os.target() is .MacOs) { return ["unknown", "unknown", "unknown"] }
+    [match Mac.allowed(what.to_i32()) { 0 => "granted", 1 => "denied", 2 => "not_determined", _ => "unknown" } for what in 0..3]
+}
 
 /// Whether phux may see the screen. macOS itself asks the person, once. It tells a process no for as long as that lives, so each
 /// tile has one of its own.

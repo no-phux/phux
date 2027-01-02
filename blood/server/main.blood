@@ -12,6 +12,7 @@ pub fn command(given: Vec<str>, label: str, own: Vec<Offer>) -> u8 needs { Io, s
         .Ok(a) => a,
         .Err(no) => { complains(no.why, ""); return 2 },
     }
+    if asked.daemonize { stands_alone() }
     asked.label = label.clone()
     asked.own = own.clone()
     // After an upgrade nobody waits for who reads it.
@@ -32,9 +33,15 @@ pub fn command(given: Vec<str>, label: str, own: Vec<Offer>) -> u8 needs { Io, s
         },
     }
     if asked.resume is .Some(_) { takes_name(started_as()) }
-    if asked.daemonize { let _ = phuxd.Session.setsid() }
     raises_open_limit()
     beside(asked)
+}
+
+/// Out of the terminal that `phux` was typed in, and on a Mac out of what that terminal was allowed: what a person allowed for
+/// phux Server.app counts for a server whoever started it. One that can't have that runs all the same.
+priv fn stands_alone() needs { Io, phuxd.Session } {
+    let _ = phuxd.Session.setsid()
+    terminal.answers_for_itself("--daemonize") catch { no => tells(.Warning, "macOS counts this server as the program that started it: ${config.errno_reason(no.code)}") }
 }
 
 /// So long the threads beside the loop have to come to an end. By then the store, its lock and the socket are free.
@@ -180,6 +187,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     host.came = came_to(place.store(address.path))
     host.knows_linked(place.store(address.path))
     host.program = installed(started_as())
+    host.charged = terminal.charged(std.sys.Process.pid().to_i32()).and_then { move pid => image_at(pid) }
     host.began_as = seen(own_program())
     host.phux = phux_beside(host.program)
     let settings = terminal.Settings { env: own_env(), is_login: std.sys.Env.var("PHUX_SERVICE_MANAGED").is_some(), shell: "", version: VERSION, socket: address.path.clone(), reaches }
