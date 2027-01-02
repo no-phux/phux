@@ -188,7 +188,7 @@ priv fn send(target: str, method: str, args: str, mut out: phux.Out) needs { phu
     let (l, rest) = phux.link.of(mut out, target)?
     let found = l.block(rest)?
     phux.agent.act(mut l, found.block, method, args)?
-    if out.json { out.answer(Sent { sent: found.at.there() }) }
+    if out.json { out.answer(Sent { sent: found.at.text() }) }
 }
 
 priv fn copy(target: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {

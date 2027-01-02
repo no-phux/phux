@@ -204,7 +204,7 @@ priv fn remove(c: Remove, mut out: phux.Out) needs { phux.Io } fails { phux.Refu
     change(mut l, target, "remove", member(l.block(who)?), "is out of it", mut out)?
 }
 
-priv fn member(f: phux.link.Found) -> Member { Member { block: f.block.block.text(), at: f.at.there() } }
+priv fn member(f: phux.link.Found) -> Member { Member { block: f.block.block.text(), at: f.at.text() } }
 
 priv fn change(mut l: phux.link.Link, target: str, method: str, who: Member, now: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     let chat = chat_of(mut l, target)?

@@ -4,8 +4,11 @@ namespace phux.screen
 @derive(std.Json, std.JsonSchema)
 pub struct Screen {
     pub schema_version: u32 = 3,
-    /// Its number on this computer. Nothing for one of another.
+    /// Its number on the computer that it is on.
     pub pane: Option<u32> = .None,
+    /// What it is called from here: `@3`, or `box/@3`.
+    @std.Json(omit_empty: true)
+    pub at: Option<str> = .None,
     pub cols: u16 = 0,
     pub rows: u16 = 0,
     pub cursor: Option<Cursor> = .None,
@@ -66,6 +69,7 @@ pub fn read(mut l: phux.link.Link, of: phux.link.Found, ask: Ask) -> Screen need
     let text = std.text.from_utf8(answer.bytes) ?? { fail nonsense() }
     let screen = std.json.decode<Screen>(text) ?? { fail nonsense() }
     screen.pane = .Some(of.at.parts().1)
+    screen.at = .Some(of.at.text())
     screen
 }
 
@@ -82,7 +86,7 @@ pub fn has_one(mut l: phux.link.Link, of: phux.link.Found) -> bool needs { phux.
 
 /// For a command that types lines there.
 pub fn no_lines(at: phux.address.Address) -> phux.Refusal {
-    phux.refused("usage_error", "${at.there()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is", 2)
+    phux.refused("usage_error", "${at.text()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is", 2)
 }
 
 /// Rows with those that go on in the next one joined, of what is above the screen and of the screen.
@@ -162,10 +166,10 @@ pub fn Screen.print(s: Screen, of: phux.link.Found, has_frame: bool, mut out: ph
         if !out.screen { return }
     }
     let cursor = if s.cursor is .Some(c) { "${c.x},${c.y}" } else { "none" }
-    let at = if s.pane is .Some(n) { "${n}" } else { of.at.there() }
+    let at = of.at.text()
     let title = if s.title is .Some(t) { " title=${phux.quoted(t)}" } else { "" }
     let cut = if s.truncated == .Some(true) { " truncated=${s.truncated_reason ?? "unknown"}" } else { "" }
-    out.line("pane=${at} ${s.cols}x${s.rows} cursor=${cursor}${title}${cut}")
+    out.line("pane=${at.strip_prefix("@") ?? at} ${s.cols}x${s.rows} cursor=${cursor}${title}${cut}")
 }
 
 priv fn Screen.print_framed(s: Screen, mut out: phux.Out) needs { phux.Io } {

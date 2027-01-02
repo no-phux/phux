@@ -87,7 +87,7 @@ priv fn read_back(mut l: phux.link.Link, found: Vec<phux.link.Found>) -> Vec<Row
         if !sessions.any({ s => s.session.key == one.session }) { sessions.push(l.session(one.session)?) }
         let tags: Vec<str> = []
         for s in sessions { for b in s.blocks { if b.block.key == one.block.block { tags = [t.text() for t in b.block.tags] } } }
-        rows.push(Row { terminal: one.at.there(), tags })
+        rows.push(Row { terminal: one.at.text(), tags })
     }
     rows
 }

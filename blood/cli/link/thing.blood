@@ -123,7 +123,7 @@ pub fn Link.done(mut l: Link, move op: wire.Op, s: wire.SessionView) needs { phu
 
 pub fn Link.numbered(l: Link, no: phux.Refusal, s: wire.SessionView) -> phux.Refusal {
     let out = no.clone()
-    for b in s.blocks { out.message = out.message.replace("block ${b.block.key.text()}", l.address(b.block.alias).there()) }
+    for b in s.blocks { out.message = out.message.replace("block ${b.block.key.text()}", l.address(b.block.alias).text()) }
     out
 }
 

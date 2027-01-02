@@ -46,6 +46,18 @@ pub fn Link.ask(mut l: Link, of: Found, what: Asked) -> AskRef needs { phux.Io }
     if said.bytes.is_empty() { AskRef { id: what.id.clone() } } else { read_json(said)? }
 }
 
+/// The same for whoever may be stopped before the server has said anything. Then it is taken back by its name.
+pub fn Link.ask_unless(mut l: Link, of: Found, what: Asked, stopped: std.sys.SignalWatcher) -> AskRef needs { phux.Io } fails { phux.Refusal } {
+    l.stops_on(stopped)
+    let said = try l.ask(of, what)
+    l.line.stop = -1
+    if said is .Err(_) && l.was_stopped(stopped) {
+        let _ = l.unask(of, AskRef { id: what.id.clone() })?
+        fail phux.refused("not_answered", "it was taken back, and nobody has answered it", "", 1)
+    }
+    said?
+}
+
 pub fn Link.became_of(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {
     read_json(l.read(of.block, "answer", named(ask))?)?
 }
@@ -54,7 +66,7 @@ pub fn Link.became_of(mut l: Link, of: Found, ask: AskRef) -> AskState needs { p
 /// that was just given.
 pub fn Link.unask(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {
     l.soon({ l => try l.takes_back(of, ask) }) ?? {
-        fail phux.refused("not_answered", "the server has not said that it took the question back", "`phux agent questions ${of.at.there()}` shows whether it is open", 1)
+        fail phux.refused("not_answered", "the server has not said that it took the question back", "`phux agent questions ${of.at.text()}` shows whether it is open", 1)
     }
 }
 
@@ -76,9 +88,8 @@ priv fn Link.soon(mut l: Link, asks: |mut Link| -> Result<AskState, phux.Refusal
 }
 
 priv fn Link.takes_back(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {
-    // The server may just have been replaced.
-    let _ = l.became_of(of, ask)?
-    let _ = l.call(of.block, "unask", named(ask))?
+    // A server that is silent hears it all the same, and one may just have been replaced.
+    let _ = l.call_once(of.block, "unask", named(ask))?
     l.became_of(of, ask)?
 }
 

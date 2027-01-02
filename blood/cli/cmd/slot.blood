@@ -71,10 +71,13 @@ pub struct Stacked {
     pub schema_version: u32 = 1,
     pub operation: str,
     pub terminal_id: u32,
+    pub at: str,
     pub block: str,
     /// The one that it was stacked with.
     @std.Json(omit_empty: true)
     pub slot_terminal_id: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    pub slot_at: Option<str> = .None,
     @std.Json(omit_empty: true)
     pub slot_block: Option<str> = .None,
 }
@@ -93,16 +96,17 @@ priv fn add(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     let pane = l.block(a)?
     let to = l.block(b)?
     let said = about("slot-add", pane)
-    let (number, key) = phux.layout.named(to)
+    let (number, name, key) = phux.layout.named(to)
     said.slot_terminal_id = .Some(number)
+    said.slot_at = .Some(name)
     said.slot_block = .Some(key)
     let op = wire.Op.Place(wire.OpPlace { block: pane.block.block, at: .Stack(wire.PlaceAtStack { with: to.block.block }) })
-    phux.layout.done(mut l, op, pane, said, "${pane.at.there()} is stacked with ${to.at.there()}", mut out)?
+    phux.layout.done(mut l, op, pane, said, "${pane.at.text()} is stacked with ${to.at.text()}", mut out)?
 }
 
 priv fn about(operation: str, pane: phux.link.Found) -> Stacked {
-    let (terminal_id, block) = phux.layout.named(pane)
-    Stacked { operation: operation.clone(), terminal_id, block }
+    let (terminal_id, at, block) = phux.layout.named(pane)
+    Stacked { operation: operation.clone(), terminal_id, at, block }
 }
 
 priv fn leave(c: Leave, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -111,7 +115,7 @@ priv fn leave(c: Leave, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     let others = [k for k in stack_of(mut l, pane)?.blocks if k != pane.block.block]
     if others.is_empty() { fail alone(pane) }
     let at = phux.layout.beside(others[0], c.split, c.ratio)?
-    phux.layout.done(mut l, .Place(wire.OpPlace { block: pane.block.block, at }), pane, about("slot-out", pane), "${pane.at.there()} has a spot of its own", mut out)?
+    phux.layout.done(mut l, .Place(wire.OpPlace { block: pane.block.block, at }), pane, about("slot-out", pane), "${pane.at.text()} has a spot of its own", mut out)?
 }
 
 /// Puts the one after or before what is in front there now in front of it.
@@ -123,7 +127,7 @@ priv fn step(typed: str, back: bool, mut out: phux.Out) -> u8 needs { phux.Io } 
     if n < 2 { fail alone(pane) }
     let next = stack.blocks[(stack.front.to_u64() + if back { n - 1 } else { 1 }) % n]
     let said = about(if back { "slot-prev" } else { "slot-next" }, pane)
-    phux.layout.done(mut l, .SetFront(wire.OpSetFront { block: next }), pane, said, "another one is in front in the stack of ${pane.at.there()}", mut out)?
+    phux.layout.done(mut l, .SetFront(wire.OpSetFront { block: next }), pane, said, "another one is in front in the stack of ${pane.at.text()}", mut out)?
 }
 
 /// The stack that a block is in.
@@ -131,9 +135,9 @@ priv fn stack_of(mut l: phux.link.Link, one: phux.link.Found) -> wire.Stack need
     for t in l.session(one.session)?.tabs {
         for s in phux.link.stacks(t.layout) { if s.blocks.contains(one.block.block) { return s.clone() } }
     }
-    fail phux.refused("cli_error", "${one.at.there()} is on no screen", "`phux mv --help` says how to put it somewhere", 2)
+    fail phux.refused("cli_error", "${one.at.text()} is on no screen", "`phux mv --help` says how to put it somewhere", 2)
 }
 
 priv fn alone(one: phux.link.Found) -> phux.Refusal {
-    phux.refused("cli_error", "${one.at.there()} is in no stack with others", "`phux slot add --help` says how to stack one behind another", 2)
+    phux.refused("cli_error", "${one.at.text()} is in no stack with others", "`phux slot add --help` says how to stack one behind another", 2)
 }
