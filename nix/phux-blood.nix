@@ -71,7 +71,7 @@ let
       tar -xzf ${lua} -C "$TMPDIR/lua"
       cp -R "$TMPDIR"/lua/*/lua-5.1.5 lua/vendor
       mkdir -p pkg/ui
-      for name in ${toString packages}; do cp -RT "${source}/pkg/$name" "pkg/$name"; done
+      for name in ${toString packages}; do cp -RT --no-preserve=mode "${source}/pkg/$name" "pkg/$name"; done
       chmod -R u+w .
       sed -i 's|^ *members: \[|&${members}"web", |; /^ *grants: \[$/,/^ *\]$/d' workspace.blood
       grep -qF '["pkg/ansi", ' workspace.blood || { echo "workspace.blood has its members in another place now"; exit 1; }
