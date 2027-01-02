@@ -214,12 +214,12 @@ extension HandSurface {
     /// Lets go of the selection, and is done once its menu is gone. Paste is in the middle of that menu, which goes up and
     /// down with its row whenever the program prints. So the finger comes down beside the menu, where it never is. While
     /// the app takes a new connection there is no pane to touch. The menu is away with it and comes back with it.
+    /// While there is a menu, a knob of the selection lies over the place, which is no pane: the pane is asked for beside.
     func letGo(at place: CGPoint) async throws {
         var beside: CGPoint?
         try await wait("the pane beside the menu of the selection") {
             beside = nil
-            guard self.inPane(place) else { return false }
-            guard self.pickMenu("Copy") != nil else { return true }
+            guard self.pickMenu("Copy") != nil else { return self.inPane(place) }
             guard let last = self.pickMenu("Select All") else { return false }
             let at = CGPoint(x: last.maxX + 8, y: place.y)
             guard self.inPane(at) else { return false }

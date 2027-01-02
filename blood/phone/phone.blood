@@ -204,7 +204,10 @@ pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
         let w = h.app.front() ?? { return }
         let f: view desk.base.Facts = h.app.windows[w].facts
         if !f.over.is_empty() || h.app.windows[w].in_hand_dock(x, y) { return }
-        hit = f.frames.any({ frame => frame.tiles.any({ t => t.at.contains(x, y) }) })
+        // A pane hears its touches itself. A button that lies over it takes the tap, as Copy of what is selected and Undo do.
+        let s: view ui.Scene<desk.app.Event> = h.surface.window
+        let hears = s.pick(.Control, x, y) is .Some(p) && ui.engine.is_member_input_handler(s.members, p.target.owner)
+        hit = hears && f.frames.any({ frame => frame.tiles.any({ t => t.at.contains(x, y) }) })
     }
     hit
 }
