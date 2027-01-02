@@ -221,7 +221,7 @@ jobs:
         run: |
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/packaged/*.desk
-      # It may be out before the phux of its own commit.
+      # A server of before may go on beside a new app.
       - name: Use it with the phux that people have
         if: ${{ !cancelled() && runner.arch == 'X64' }}
         run: |
