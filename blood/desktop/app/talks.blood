@@ -12,7 +12,7 @@ pub fn App.talks(a: App, w: u64, n: u64, mut out: Vec<desk.base.Share>) {
         let composing = if types && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
         out.push(desk.base.Share {
             on, picture: false, name: t.provider.clone(), talk: .Some(agent_of(t)), version: t.version, composing, tells: t.sending(),
-            line: if types { .Some(t.draft.line.clone()) } else { .None }, undoes: types && t.draft.undoes(),
+            line: if types { .Some(t.draft.line.clone()) } else { .None }, undoes: types && t.draft.undoes(), back: t.back,
             says: if t.says.is_empty() { t.stands() } else { t.says.clone() },
             refused: if types || t.only_reads() { "" } else { "You only watch here." },
         })

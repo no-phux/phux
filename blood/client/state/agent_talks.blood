@@ -32,6 +32,8 @@ pub struct AgentTalk {
     pub draft: bphux.input.Draft = bphux.input.Draft.new(),
     /// What became of the last message or stop, or empty.
     pub says: str = "",
+    /// Counts the messages that came back to the line. The person did not type those.
+    pub back: u64 = 0,
     priv of: Option<bphux.server.Key> = .None,
     /// A session of an agent is there now, and whether that can be shown so.
     priv here: bool = false,

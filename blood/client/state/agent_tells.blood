@@ -136,6 +136,7 @@ priv fn AgentTalk.puts_back(mut t: AgentTalk, r: Returned) {
     let end = t.draft.line.text.len()
     t.draft.does(.Select { from: end, to: end })
     t.returned.insert(i, r.clone()) ?? {}
+    t.back += 1
 }
 
 /// Has the agent stop what it does.

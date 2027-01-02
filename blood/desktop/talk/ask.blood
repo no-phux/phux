@@ -26,11 +26,12 @@ pub struct Question {
     priv answers: Vec<str> = [], priv words: bool = false, priv beside: bool = true, priv at: bphux.state.AnswerAt, priv wide: f32, pub high: f32,
 }
 
-/// What a finger finds to answer in a conversation, and where that lies. `by` is what the person did to the place.
-pub struct Offer { pub on: desk.base.PaneRef, pub id: str = "", pub asks: str = "", pub lies: str = "", pub by: str = "" }
+/// What a finger finds to answer in a conversation, and where that lies. `by` is what the person did to the place, which
+/// has the letters on their line in it. `back` counts those that came back to it, which they did not type.
+pub struct Offer { pub on: desk.base.PaneRef, pub id: str = "", pub asks: str = "", pub lies: str = "", pub by: str = "", pub back: u64 = 0 }
 
 /// Whether it came, or came to lie elsewhere, without the person.
-pub fn Offer.shifted(o: Offer, was: Offer) -> bool { !o.asks.is_empty() && (o.asks != was.asks || o.by == was.by && o.lies != was.lies) }
+pub fn Offer.shifted(o: Offer, was: Offer) -> bool { !o.asks.is_empty() && (o.asks != was.asks || (o.by == was.by || o.back != was.back) && o.lies != was.lies) }
 
 /// The question that stands so far above the lower edge, as an offer.
 pub fn Question.offer(q: Question, f: desk.base.Facts, x: desk.base.Share, up: f32, by: str) -> Offer {
@@ -38,7 +39,7 @@ pub fn Question.offer(q: Question, f: desk.base.Facts, x: desk.base.Share, up: f
     let (text, all) = if w is .Some(w) { (w.text.clone() ?? "", answers_key(q.id, w.answers)) } else { ("", "") }
     // One that was answered has no buttons. Without a line for a message the keyboard goes.
     let asks = if q.at is .Sent { "" } else { "${x.line is .Some(_)} ${text}\n${all}" }
-    Offer { on: x.on.clone(), id: q.id.clone(), asks, lies: "${up.round()} ${q.beside} ${q.more}\n${std.text.join(q.answers, "\n")}", by: by.clone() }
+    Offer { on: x.on.clone(), id: q.id.clone(), asks, lies: "${up.round()} ${q.beside} ${q.more}\n${std.text.join(q.answers, "\n")}", by: by.clone(), back: x.back }
 }
 
 /// The first one of that pane, in the room that it may take.
