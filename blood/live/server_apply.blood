@@ -1,0 +1,225 @@
+/// Protocol 2 `APPLY` command dispatcher and layout/placement operations for `blood/live`.
+namespace live
+
+// --- Layout tree helpers ---
+
+priv fn layout_split_beside(move l: bphux.server.Layout, target: bphux.server.Key, added: bphux.server.Key, side: str) -> bphux.server.Layout {
+    match move l {
+        .Leaf { stack } => {
+            if !stack.holds(target) { return .Leaf { stack } }
+            let leaf_new = bphux.server.Layout.Leaf { stack: bphux.server.Stack { blocks: [added], front: 0 } }
+            let leaf_old = bphux.server.Layout.Leaf { stack }
+            let dir: bphux.state.SplitDir = if side == "right" || side == "left" { .Horizontal } else { .Vertical }
+            let before = side == "left" || side == "above"
+            if before {
+                .Split { dir, share: 5000, first: leaf_new, second: leaf_old }
+            } else {
+                .Split { dir, share: 5000, first: leaf_old, second: leaf_new }
+            }
+        },
+        .Split { dir, share, first, second } => {
+            if first.holds(target) {
+                let a = layout_split_beside(move first, target, added, side)
+                .Split { dir, share, first: a, second }
+            } else if second.holds(target) {
+                let b = layout_split_beside(move second, target, added, side)
+                .Split { dir, share, first, second: b }
+            } else {
+                .Split { dir, share, first, second }
+            }
+        },
+    }
+}
+
+// --- APPLY command dispatcher ---
+
+pub fn Server.on_apply(mut s: Server, body: [u8], now_ns: u64) {
+    let request = bphux.uint(body, 1).to_u32()
+    let raw = bphux.field(body, 5) ?? b""
+    try {
+        let root = std.json.Cursor.new(raw)
+        let scan = root
+        let .Some(f) = scan.next_field()? else { s.emit_error(request, 2, "empty apply"); return }
+        let op = f.key_str()?
+        let arg = root.field(op)?
+        if op == "open" { s.apply_open(request, arg, now_ns)?; return }
+        if op == "tab_open" { s.apply_tab_open(request, arg)?; return }
+        if op == "set_divider" { s.apply_set_divider(request, arg)?; return }
+        if op == "close" { s.apply_close(request, arg, now_ns)?; return }
+        if op == "undo_close" { s.apply_undo_close(request, arg)?; return }
+        if op == "place" { s.apply_place(request, arg)?; return }
+        if op == "block_rename" { s.apply_block_rename(request, arg)?; return }
+        if op == "tab_rename" { s.apply_tab_rename(request, arg)?; return }
+        if op == "session_rename" { s.apply_session_rename(request, arg)?; return }
+        if op == "tab_lock" { s.apply_tab_lock(request, arg)?; return }
+        if op == "tab_move" { s.apply_tab_move(request, arg)?; return }
+        if op == "block_notices" { s.apply_block_notices(request, arg)?; return }
+        if op == "session_ensure" { s.apply_session_ensure(request, arg)?; return }
+        s.emit_error(request, 2, "unsupported op ${op}")
+    } catch {
+        std.json.Bad => s.emit_error(request, 2, "bad json"),
+        std.Malformed { .. } => s.emit_error(request, 2, "bad key"),
+    }
+}
+
+priv fn Server.apply_open(mut s: Server, request: u32, arg: std.json.Cursor, _now_ns: u64) fails { std.json.Bad, std.Malformed } {
+    let blk = arg.field("block")?
+    let custom_name = blk.opt_str("name")? ?? ""
+    let at = arg.field("at")?
+    if at.opt_field("beside")? is .Some(beside) {
+        let target = bphux.server.Key.parse(beside.field("block")?.as_str()?)?
+        let side = beside.field("side")?.as_str()?
+        let .Some((si, ti)) = s.find_tab_of_block(target) else { s.emit_error(request, 7, "pane not found"); return }
+        let sk = s.sessions[si].key
+        let dir = s.sessions[si].directory.clone()
+        let pane = s.new_shell_pane(sk, if custom_name.is_empty() { "shell" } else { custom_name }, dir)
+        let key = pane.key
+        let alias = pane.alias
+        s.panes.push(move pane)
+        let old = std.mem.replace(mut s.sessions[si].tabs[ti].layout, bphux.server.Layout.Leaf { stack: bphux.server.Stack { blocks: [key], front: 0 } })
+        s.sessions[si].tabs[ti].layout = layout_split_beside(move old, target, key, side)
+        s.sessions[si].tabs[ti].revision += 1
+        let pi = s.panes.len() - 1
+        let blk_ev = change_block_json(s.panes[pi])
+        let tab_ev = change_tab_json(s.sessions[si].tabs[ti])
+        s.emit_view_events(si, [blk_ev, tab_ev])
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [key], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("split", "{\"side\":\"${side}\",\"pane\":\"@${alias}\",\"session\":\"${s.sessions[si].name}\"}")
+        return
+    }
+    if at.opt_field("detached")? is .Some(det) {
+        let sk = bphux.server.Key.parse(det.field("session")?.as_str()?)?
+        let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+        let dir = s.sessions[si].directory.clone()
+        let pane = s.new_shell_pane(sk, if custom_name.is_empty() { "popup" } else { custom_name }, dir)
+        pane.detached = "popup"
+        pane.popup_client = CLIENT_ID
+        let key = pane.key
+        s.panes.push(move pane)
+        let pi = s.panes.len() - 1
+        s.emit_view_events(si, [change_block_json(s.panes[pi])])
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [key], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("popup", "{\"session\":\"${s.sessions[si].name}\"}")
+        return
+    }
+    s.emit_error(request, 2, "unsupported open placement")
+}
+
+priv fn Server.apply_tab_open(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let sk = bphux.server.Key.parse(arg.field("session")?.as_str()?)?
+    let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+    let tab_spec = arg.field("tab")?
+    let tab_name = tab_spec.opt_str("name")? ?? ""
+    let dir = s.sessions[si].directory.clone()
+    let n = s.sessions[si].tabs.len() + 1
+    let name = if tab_name.is_empty() { "tab-${n}" } else { tab_name }
+    let pane = s.new_shell_pane(sk, "shell", dir)
+    let bk = pane.key
+    let alias = pane.alias
+    s.panes.push(move pane)
+    let tk = s.fresh_key(2)
+    let tab = ServerTab { key: tk, session: sk, name: name.clone(), layout: .Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } } }
+    let idx = arg.opt_u64("index")? ?? s.sessions[si].tabs.len()
+    let at = std.num.min(idx, s.sessions[si].tabs.len())
+    s.sessions[si].tabs.insert(at, move tab) ?? {}
+    s.sessions[si].revision += 1
+    let pi = s.panes.len() - 1
+    let blk_ev = change_block_json(s.panes[pi])
+    let tab_ev = change_tab_json(s.sessions[si].tabs[at])
+    let sess_ev = s.change_session_json(si)
+    s.emit_view_events(si, [blk_ev, tab_ev, sess_ev])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [bk], [tk], [(sk, ver)])
+    s.emit_host_line(si)
+    s.log_event("tab_open", "{\"tab\":\"${name}\",\"pane\":\"@${alias}\",\"session\":\"${s.sessions[si].name}\"}")
+}
+
+priv fn Server.apply_set_divider(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let between = arg.field("between")?
+    let .Some(fa) = between.next_elem()? else { s.emit_error(request, 2, "missing divider"); return }
+    let .Some(fb) = between.next_elem()? else { s.emit_error(request, 2, "missing divider"); return }
+    let a = bphux.server.Key.parse(fa.as_str()?)?
+    let b = bphux.server.Key.parse(fb.as_str()?)?
+    let share = std.num.clamp(arg.field("share")?.as_u64()?, 500, 9500)
+    let .Some((si, ti)) = s.find_tab_of_block(a) else { s.emit_error(request, 7, "pane not found"); return }
+    s.sessions[si].tabs[ti].layout.set_divider(a, b, share)
+    s.sessions[si].tabs[ti].revision += 1
+    let sk = s.sessions[si].key
+    let tab_ev = change_tab_json(s.sessions[si].tabs[ti])
+    s.emit_view_events(si, [tab_ev])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("resize", "{\"share\":${share},\"session\":\"${s.sessions[si].name}\"}")
+}
+
+priv fn Server.apply_place(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let bk = bphux.server.Key.parse(arg.field("block")?.as_str()?)?
+    let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+    let sk = s.panes[pi].session
+    let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+    let at = arg.field("at")?
+    let changes: Vec<str> = []
+    // Detach from old tab if currently in one.
+    if s.find_tab_of_block(bk) is .Some((_, old_ti)) {
+        match s.sessions[si].tabs[old_ti].layout.without([bk]) {
+            .Some(next) => {
+                s.sessions[si].tabs[old_ti].layout = move next
+                s.sessions[si].tabs[old_ti].revision += 1
+                changes.push(change_tab_json(s.sessions[si].tabs[old_ti]))
+            },
+            .None => {
+                let tk = s.sessions[si].tabs[old_ti].key
+                let _ = s.sessions[si].tabs.remove(old_ti) ?? { return }
+                changes.push("{\"change\":{\"tab_gone\":{\"tab\":\"${tk.text()}\"}}}")
+            },
+        }
+    }
+    if at.opt_field("beside")? is .Some(beside) {
+        let target = bphux.server.Key.parse(beside.field("block")?.as_str()?)?
+        let side = beside.field("side")?.as_str()?
+        let .Some((_, ti)) = s.find_tab_of_block(target) else { s.emit_error(request, 7, "target not found"); return }
+        s.panes[pi].detached = ""
+        let old = std.mem.replace(mut s.sessions[si].tabs[ti].layout, bphux.server.Layout.Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } })
+        s.sessions[si].tabs[ti].layout = layout_split_beside(move old, target, bk, side)
+        s.sessions[si].tabs[ti].revision += 1
+        changes.push(change_block_json(s.panes[pi]))
+        changes.push(change_tab_json(s.sessions[si].tabs[ti]))
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.log_event("place", "{\"pane\":\"@${s.panes[pi].alias}\",\"side\":\"${side}\"}")
+        return
+    }
+    if at.opt_field("new_tab")? is .Some(_) {
+        s.panes[pi].detached = ""
+        let tk = s.fresh_key(2)
+        let tab = ServerTab { key: tk, session: sk, name: s.panes[pi].name.clone(), layout: .Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } } }
+        s.sessions[si].tabs.push(move tab)
+        let ti = s.sessions[si].tabs.len() - 1
+        changes.push(change_block_json(s.panes[pi]))
+        changes.push(change_tab_json(s.sessions[si].tabs[ti]))
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [tk], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("pane_to_tab", "{\"pane\":\"@${s.panes[pi].alias}\"}")
+        return
+    }
+    if at.opt_field("detached")? is .Some(_) {
+        s.panes[pi].detached = "hidden"
+        changes.push(change_block_json(s.panes[pi]))
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.log_event("hide", "{\"pane\":\"@${s.panes[pi].alias}\"}")
+        return
+    }
+    s.emit_error(request, 2, "unsupported place")
+}

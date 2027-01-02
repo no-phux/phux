@@ -58,6 +58,8 @@ fi
 CMD="${1:-all}"
 shift || true
 
+LINT_FILES="live.blood server.blood server_wire.blood server_views.blood server_apply.blood server_apply_ops.blood panes.blood panes_shell.blood panes_agent.blood live_tests.blood"
+
 case "${CMD}" in
     test)
         cd "${WORK}/live"
@@ -65,7 +67,8 @@ case "${CMD}" in
         ;;
     lint)
         cd "${WORK}/live"
-        exec "${BLOOD}" lint live.blood server.blood panes.blood live_tests.blood "$@"
+        # shellcheck disable=SC2086
+        exec "${BLOOD}" lint ${LINT_FILES} "$@"
         ;;
     wasm)
         OUT="${1:-/tmp/phux-live.wasm}"
@@ -75,7 +78,8 @@ case "${CMD}" in
     all)
         cd "${WORK}/live"
         "${BLOOD}" test .
-        "${BLOOD}" lint live.blood server.blood panes.blood live_tests.blood
+        # shellcheck disable=SC2086
+        "${BLOOD}" lint ${LINT_FILES}
         "${BLOOD}" build live --target wasm32-unknown-unknown --emit cdylib --release --opt z -o /tmp/phux-live.wasm
         ;;
     *)
