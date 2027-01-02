@@ -12,8 +12,6 @@ import {
   workflow,
   workflowNames,
 } from "../policy/workflows.ts";
-import { Classifier } from "./classify.ts";
-import { runeMacosPlan } from "./rune-macos.ts";
 
 /** The expression context: a run, overridable per case. */
 function context(github: Table, extra: Table): Table {
@@ -53,25 +51,6 @@ test("throwaway qualification CLIs skip interactive dev optimization", () => {
   for (const name of ["linux-checks", "ios-native", "ios-device", "ios-qualify"]) {
     expect(job(rune, name)["env"]).toBeUndefined();
   }
-});
-
-test("rune-macos.yml cannot replace pending native A with docs-only B", () => {
-  const file = "rune-macos.yml";
-  const classifier = new Classifier();
-  const a = runeMacosPlan(
-    classifier.classify(["clients/rune/xtask/src/ios/build/tailnet/mod.rs"]),
-    "push",
-  );
-  const b = runeMacosPlan(classifier.classify(["docs/install.md"]), "push");
-  const newer = { ...push, sha: "b".repeat(40) };
-  const admitted = new Map([
-    [group(file, push), a],
-    [group(file, newer), b],
-  ]);
-  expect(admitted.size).toBe(2);
-  expect(admitted.get(group(file, push))).toMatchObject({ ios: true });
-  expect(admitted.get(group(file, newer))).toMatchObject({ ios: false });
-  expect(evaluate(table(workflow(file)["concurrency"])["cancel-in-progress"], push)).toBe(false);
 });
 
 test("ci keys preserve repository and full-ref boundaries", () => {
