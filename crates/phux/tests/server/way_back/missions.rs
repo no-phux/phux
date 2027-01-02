@@ -48,10 +48,8 @@ fn nobodys_mission_is_lost() -> Tested {
     here.does(&["mission", "say", "half of it", "-t", "1"])?;
     here.does(&["mission", "done", "-t", "2", "--", "echo", "fine"])?;
     here.does(&["mission", "drop", "3"])?;
-    let tile: Value = serde_json::from_str(&says(
-        &here,
-        &["mission", "board", "-s", "work", "--json"],
-    )?)?;
+    let tile: Value =
+        serde_json::from_str(&says(&here, &["mission", "board", "-s", "work", "--json"])?)?;
     let tile = format!("@{}", tile["terminal_id"]);
     let board = || says(&here, &["mission", "--json"]);
     let was = board()?;
