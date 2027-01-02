@@ -73,7 +73,7 @@ One difference is left on purpose: while somebody has a right to start that one 
 | a full disk | the judge: full_disk |
 | 1.x stores come along as in Rust | came_along_tests (14 made-up stores and three old ones, frozen), old_rows_tests, preview_tests |
 | a broken or cut store of 1.x is refused | came_along_tests, store/old_tests |
-| handover file whole or refused; what was checked runs; children | came_over_tests (what the published 2.0.2 to 2.0.4 left), handover_tests, upgrades_tests |
+| handover file whole or refused; what was checked runs; children | came_over_tests (what the published 2.0.2 to 2.1.0 left), handover_tests, upgrades_tests |
 | a build is tried first; the way back | tried_tests, takeover_tests; the judge: upgrade, takes_over |
 
 ## Not looked at closely yet

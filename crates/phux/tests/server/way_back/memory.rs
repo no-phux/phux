@@ -13,9 +13,6 @@ use super::{Programs, Tested, crosses, makes, puts_between};
 /// no way back, and says of a program that was to begin that it ended.
 const FOR_BLOOD: [&str; 6] = ["allowed", "back", "begins", "left", "log", "settings"];
 
-/// One in Rust has it only since #4407. Without it, hooks hear anew what agents do.
-const SINCE: [&str; 1] = ["hooks"];
-
 /// Each field that the released one has, and no other that nobody thought about.
 #[test]
 fn it_is_what_the_released_one_knows() -> Tested {
@@ -40,10 +37,7 @@ fn it_is_what_the_released_one_knows() -> Tested {
     let pin = std::env::var("CARGO_MANIFEST_DIR")? + "/../../.config/released-phux.json";
     let pin: Value = serde_json::from_slice(&std::fs::read(pin)?)?;
     let knows = pin["memory"].as_array().ok_or("no list")?.iter();
-    let knows = knows
-        .filter_map(Value::as_str)
-        .chain(FOR_BLOOD)
-        .chain(SINCE);
+    let knows = knows.filter_map(Value::as_str).chain(FOR_BLOOD);
     let knows: BTreeSet<_> = knows.map(str::to_owned).collect();
     assert_eq!(has, knows.iter().collect());
 
