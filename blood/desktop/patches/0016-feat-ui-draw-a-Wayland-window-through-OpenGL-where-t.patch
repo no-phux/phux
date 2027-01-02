@@ -21,7 +21,7 @@ index 135eb283922456a0d579961d61675d49826ef401..b28d768cb71b3eecf8323e72879a9d94
      if (!ok) {
          destroy_shell(s, false);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 5ee15323c53f4142102914a268a7561121b59663..0ef03e07d197f0c6ed659700b5cd7d9b06358c87 100644
+index 5ee15323c53f4142102914a268a7561121b59663..d6473c148ac7f2d8c3888764006b73e7c0bc3d04 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -92,6 +92,7 @@ struct UiGpu {
@@ -133,6 +133,15 @@ index 5ee15323c53f4142102914a268a7561121b59663..0ef03e07d197f0c6ed659700b5cd7d9b
  
      // A device allows textures up to 8192 pixels a side unless asked for more.
      WGPULimits lim = WGPU_LIMITS_INIT;
+@@ -920,7 +935,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
+         ui_gpu_destroy(g);
+         return NULL;
+     }
+-    if (g->headless && !retain_headless_instance()) {
++    if (g->headless && !g->own_instance && !retain_headless_instance()) {
+         fprintf(stderr, "ui wgpu: could not register headless instance cleanup\n");
+         ui_gpu_destroy(g);
+         return NULL;
 @@ -928,6 +943,18 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
      return g;
  }
