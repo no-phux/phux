@@ -16,7 +16,7 @@ priv fn includes_text(r: Row, query: str) -> bool {
 /// Include a matching branch and the ancestors of each matching leaf.
 priv fn shown_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
     let query = s.query.trim().lower()
-    if query.is_empty() { return tree_rows(f, "", s.expanded) }
+    if query.is_empty() { return tree_rows(f, "", s.shut) }
     let all = tree_rows(f, query)
     let keep = [false for _ in all]
     let parents = [0u64; 4]

@@ -71,7 +71,8 @@ priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1
 pub struct State {
     /// Where the compact switcher can return without selecting a new pane.
     pub resume: Option<(str, str)> = .None,
-    pub expanded: Option<(str, str)> = .None,
+    /// The sessions, by computer and key, that a person folded in the compact list. The others show their tabs.
+    pub shut: Vec<(str, str)> = [],
     /// Capture the heading at pointer down. Rows can move while the menu is open.
     pub menu: Option<Row> = .None,
     pub closing: bool = false,
@@ -242,7 +243,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             carry_row(mut s, f, all, on, session, drag, mut out)
         },
         .Fold { computer, key, on } => if f.compact() {
-            s.expanded = if on { .None } else { .Some((computer, key)) }
+            s.shut.retain({ x => !(x.0 == computer && x.1 == key) })
+            if on { s.shut.push((computer, key)) }
             out.asks.push(.Tap)
         } else { out.asks.push(.Fold { computer, key, on }) },
         .Choose { on, range } => choose_tab(mut s, all, on, range),

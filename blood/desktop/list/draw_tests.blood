@@ -111,10 +111,12 @@ test "the workspace name, detail and divider line up and the trailing edge resum
     p.f.hand = .Some(desk.base.Hand {})
     p.f.window.w = 393.0
     p.f.list = .Some(ui.Rect.new(0.0, 0.0, 393.0, 700.0))
+    // Folded on the phone, so each session is one row with a line between them.
+    p.s.shut = [("", "a"), ("", "b"), ("", "c")]
     let w = ui.Scene.open<Msg>(512, 393.0, 700.0)
     w.prefer(.Instant)
     let _ = w.step_with(p, mut ui.Window.headless(.Dark), ui.OutlineText {}, draw_pulled)
-    let row = ui.Id.root().child("list").child("tree").child("rows").child("row").index(rows(p.f)[2].same())
+    let row = ui.Id.root().child("list").child("tree").child("rows").child("row").index(shown_rows(p.s, p.f)[2].same())
     let hit = row.child("entry").child("in")
     let name = w.rect_of(hit.child("labels").child("name")) ?? { assert false; return }
     let detail = w.rect_of(hit.child("labels").child("detail")) ?? { assert false; return }

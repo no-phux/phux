@@ -1,20 +1,24 @@
 namespace desk.list
 
-test "a compact session opens its tabs locally and search leaves the desktop folds alone" {
+test "a compact session shows its tabs until it is folded there, and search leaves the desktop folds alone" {
     let f = three()
     f.hand = .Some(desk.base.Hand {})
     f.window.w = 393.0
     f.computers[0].sessions[1].folded = true
     let s = State {}
     let out = desk.base.Out {}
-    let compact = shown_rows(s, f)
-    assert compact.len() == 4 && compact[2].summary && compact[2].mark is .Asks
-    assert compact[2].to is .Some(resume) && resume.pane is .None
-    update(mut s, f, .Fold { computer: "", key: "b", on: false }, mut out)
+    // Folded on the desktop, open on the phone: every tab can be seen from Sessions.
     let opened = shown_rows(s, f)
-    assert opened.len() == 6 && opened[3].pane is .Some(left) && left.id == 3
-    assert opened[4].to is .Some(to) && to.pane is .Some(right) && right.id == 4
-    assert heights(opened, f)[2] > heights(opened, f)[3]
+    assert opened.len() == 10 && opened[4].text == "b" && opened[5].pane is .Some(left) && left.id == 3
+    assert opened[6].to is .Some(to) && to.pane is .Some(right) && right.id == 4
+    assert heights(opened, f)[4] > heights(opened, f)[5]
+    update(mut s, f, .Fold { computer: "", key: "b", on: true }, mut out)
+    let compact = shown_rows(s, f)
+    assert compact.len() == 8 && compact[4].summary && compact[4].mark is .Asks
+    assert compact[4].to is .Some(resume) && resume.pane is .None
+    assert !out.asks.any({ a => a is .Fold { .. } })
+    update(mut s, f, .Fold { computer: "", key: "b", on: false }, mut out)
+    assert shown_rows(s, f).len() == 10
     update(mut s, f, .ToggleFilter, mut out)
     update(mut s, f, .Filter { text: "p4" }, mut out)
     update(mut s, f, .VisitMatch, mut out)
