@@ -5,7 +5,7 @@ namespace desk.finder
 pub fn needs_a_computer(c: desk.base.Command) -> bool {
     if c.group is .Plugin { return true }
     match c.name {
-        "check-computer" | "copy-diagnostics" | "links-here" | "links-to-phux" | "check-update" | "install-update" | "channels" => true,
+        "check-computer" | "copy-diagnostics" | "links-here" | "check-update" | "install-update" | "channels" => true,
         "pair-phone" | "phones" | "restore-sessions" | "open-old" | "start-server" | "restart-app" | "quit" => true,
         "paste-screenshot" | "choose-font" | "old-app" | "plugins" | "load-plugins" => true,
         _ => false,

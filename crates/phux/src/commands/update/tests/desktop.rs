@@ -1,10 +1,11 @@
-//! Phux Blood, when it is installed, follows the app that the channel names.
+//! The desktop app, when it is installed, follows the app that the channel names.
 use super::*;
 use crate::commands::update::desktop::{self, Desktop};
 use crate::commands::update::{apply, server_bundle};
 
 pub(super) type Tested = Result<(), Box<dyn std::error::Error>>;
 
+/// As an archive has it, which every phux finds.
 pub(super) const APP: &str = if cfg!(target_os = "macos") {
     "Phux Blood.app"
 } else {
@@ -29,6 +30,8 @@ pub(super) fn seed_app(place: &Path, marker: &str, build: &str) -> std::io::Resu
         fs::create_dir_all(path.parent().unwrap_or(&app))?;
         fs::write(path, format!("{text}\n"))?;
     }
+    #[cfg(target_os = "macos")]
+    super::name::seed_info(&app, "sh.phux.blood")?;
     Ok(app)
 }
 
@@ -156,7 +159,7 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
 
     let outcome = update(&fake, &bin, Some(app.clone()), &to_next())?;
     let moved = format!(
-        "desktop:  Phux Blood updated from before to {}; quit it and open it again",
+        "desktop:  Phux updated from before to {}; quit it and open it again",
         &APP_SHA[..7]
     );
     assert_eq!(outcome.lines().last(), Some(&moved));
@@ -168,7 +171,7 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
     // The next run finds it current and downloads no app again.
     let before = fake.downloads.borrow().len();
     let again = update(&fake, &bin, Some(app), &to_next())?;
-    let current = format!("desktop:  Phux Blood is current ({})", &APP_SHA[..7]);
+    let current = format!("desktop:  Phux is current ({})", &APP_SHA[..7]);
     assert_eq!(again.lines().last(), Some(&current));
     let later = fake.downloads.borrow();
     assert!(
@@ -278,11 +281,11 @@ fn an_app_that_the_channel_has_no_more_stays_and_that_is_said() -> Tested {
         let said: Vec<_> = outcome
             .lines()
             .into_iter()
-            .filter(|line| line.contains("Phux Blood"))
+            .filter(|line| line.contains("desktop:"))
             .collect();
         assert_eq!(
             said,
-            ["desktop:  the next channel has no Phux Blood now; yours stays as it is"]
+            ["desktop:  the next channel has no desktop app now; yours stays as it is"]
         );
     }
     assert_eq!(program(&app)?, "old\n");
@@ -294,7 +297,7 @@ fn an_app_that_the_channel_has_no_more_stays_and_that_is_said() -> Tested {
 }
 
 #[test]
-fn nothing_is_installed_or_touched_without_phux_blood() -> Tested {
+fn nothing_is_installed_or_touched_without_the_app() -> Tested {
     let scratch = tempfile::tempdir()?;
     let bin = seed_bin(scratch.path());
     let place = scratch.path().join("apps");
@@ -380,7 +383,7 @@ fn an_app_is_kept_when_the_new_one_is_missing_unsigned_or_of_another_build() -> 
     let cases = [
         (None, "404"),
         (Some((tag.as_str(), 9)), "sign"),
-        (Some(("blood.other", RELEASE_SEED)), "is not Phux Blood of"),
+        (Some(("blood.other", RELEASE_SEED)), "is not the app of"),
     ];
     for (published, why) in cases {
         let scratch = tempfile::tempdir()?;

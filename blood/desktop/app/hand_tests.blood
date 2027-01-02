@@ -347,7 +347,7 @@ test "a tap on a link shows all of where it goes first, whatever its text says" 
 test "a phone is not offered what only a computer can do, and each of those is a command" {
     let named: Vec<str> = []
     for c in all_commands() { if !(c.group is .Plugin) && desk.finder.needs_a_computer(c) { named.push(c.name.clone()) } }
-    let all: Vec<str> = ["check-computer", "copy-diagnostics", "links-here", "links-to-phux", "check-update", "install-update", "channels", "pair-phone", "phones", "restore-sessions", "open-old", "start-server", "restart-app", "quit", "paste-screenshot", "choose-font", "old-app", "plugins", "load-plugins"]
+    let all: Vec<str> = ["check-computer", "copy-diagnostics", "links-here", "check-update", "install-update", "channels", "pair-phone", "phones", "restore-sessions", "open-old", "start-server", "restart-app", "quit", "paste-screenshot", "choose-font", "old-app", "plugins", "load-plugins"]
     named.sort()
     all.sort()
     assert named == all

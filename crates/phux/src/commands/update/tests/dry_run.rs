@@ -54,7 +54,7 @@ fn a_dry_run_with_a_current_phux_changes_no_file() -> Tested {
     assert_eq!(dry.document()["channel_was"], "blood");
     let said = dry.lines().join("\n");
     assert!(!said.contains(renamed), "{said}");
-    assert!(said.contains("a newer Phux Blood is ready"), "{said}");
+    assert!(said.contains("a newer Phux app is ready"), "{said}");
 
     let done = run(&opts())?;
     let said = done.lines().join("\n");

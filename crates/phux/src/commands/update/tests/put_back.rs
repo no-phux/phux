@@ -1,4 +1,4 @@
-//! An update of Phux Blood that the power ended between its two renames.
+//! An update of the desktop app that the power ended between its two renames.
 use super::desktop::{APP, Tested, program, seed_app};
 use super::*;
 use crate::commands::update::desktop::{find, put_back};

@@ -4,11 +4,13 @@ namespace phux.update
 pub const APP_SHA: str = "dddddddddddddddddddddddddddddddddddddddd"
 
 pub fn seed_app(dir: str, marker: str, build: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let app = "${dir}/${layout().name}"
+    // As an archive has it, which every phux finds.
+    let app = "${dir}/${layout().packed}"
     for (file, text) in [(layout().program, marker.clone()), (layout().build, build.clone())] {
         std.sys.Fs.make_dir_all(place.folder("${app}/${file}"))?
         put_file("${app}/${file}", "${text}\n", 0o644)?
     }
+    if layout().has_id { put_file("${app}/Contents/Info.plist", info_of(OURS), 0o644)? }
     app
 }
 
@@ -62,11 +64,11 @@ test "the app goes to the one that the channel names, and back without a network
         assert looked.report(.None).desktop is .Some(d) && d.result == "available" && d.detail == .Some("ddddddd")
         assert marker_of(app) == "old"
         let o = went(root, to_next(), here)?
-        assert last(o.lines()) == "desktop:  Phux Blood updated from before to ddddddd; quit it and open it again"
+        assert last(o.lines()) == "desktop:  Phux updated from before to ddddddd; quit it and open it again"
         assert o.report(.None).desktop is .Some(d) && d.result == "updated"
         assert marker_of(app) == "new" && how_many("${root}/apps")? == 2
         let before = noted(root, "log").len()
-        assert last(went(root, to_next(), here)?.lines()) == "desktop:  Phux Blood is current (ddddddd)"
+        assert last(went(root, to_next(), here)?.lines()) == "desktop:  Phux is current (ddddddd)"
         let all = noted(root, "log")
         for i in before..all.len() { assert !all[i].contains("phux-desktop") }
 
@@ -100,7 +102,7 @@ test "a dry run says that a newer app is ready, and changes nothing" {
             let before = sh(all)?
             let o = went(root, Wish { dry_run: true, channel: .Some(.Stable), no_restart: true }, here)?
             assert o.action == (if current { Action.UpToDate } else { .Planned })
-            assert o.desktop == .Some(.Available("9.9.9")) && o.lines().contains("desktop:  a newer Phux Blood is ready (9.9.9)")
+            assert o.desktop == .Some(.Available("9.9.9")) && o.lines().contains("desktop:  a newer Phux app is ready (9.9.9)")
             assert sh(all)? == before && !before.is_empty() && !noted(root, "log").any({ l => l.contains("phux-desktop") })
         }
     }
@@ -115,7 +117,7 @@ test "the app that is kept is the one from before the program" {
         let app = here.desktop ?? ""
         let alone = went(root, to_next(), here)?
         // The channel has no app now: that is said, and it stays.
-        assert alone.desktop == .Some(.NotOffered(.Next)) && last(alone.lines()) == "desktop:  the next channel has no Phux Blood now; yours stays as it is"
+        assert alone.desktop == .Some(.NotOffered(.Next)) && last(alone.lines()) == "desktop:  the next channel has no desktop app now; yours stays as it is"
         let _ = publish_app(root, .Next, "next.${APP_SHA}", RELEASE_SEED)?
         let _ = went(root, to_next(), here)?
         let kept = "${root}/apps/${PREVIOUS}/app"
@@ -132,7 +134,7 @@ test "the app that is kept is the one from before the program" {
 
 test "an app that is missing, foreign, of another build, older or damaged replaces nothing" {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
-        for (case, part) in [("missing", "404"), ("foreign", "sign"), ("other", "is not Phux Blood of"), ("older", "older"), ("cut", "checksum mismatch"), ("empty", "checksum mismatch"), ("longer", "checksum mismatch")] {
+        for (case, part) in [("missing", "404"), ("foreign", "sign"), ("other", "is not the app of"), ("older", "older"), ("cut", "checksum mismatch"), ("empty", "checksum mismatch"), ("longer", "checksum mismatch")] {
             let dir = std.r#test.TempDir.new()?
             defer std.r#test.TempDir.close_quiet(move dir)
             let root = dir.path()

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// The Wayland `app_id` of Phux Blood, its quick window and the older desktop app,
+/// The Wayland `app_id` of the desktop app, its quick window and the app before it,
 /// as the regex both dialects match a window's class against in full.
 const APP_CLASS: &str = "sh\\.phux\\.(rune|blood(\\.quick)?)";
 

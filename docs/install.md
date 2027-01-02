@@ -46,6 +46,13 @@ curl -fsSL https://phux.sh/install | sh -s -- --app
 It shows the same sessions as the `phux` command, and `phux update`
 brings the newest of both.
 
+On a Mac you can have it from Homebrew too. It brings `phux` along, and
+`brew upgrade` brings the newest of both:
+
+```sh
+brew install --cask no-phux/tap/phux
+```
+
 <a id="windows-wsl"></a>
 
 ## On Windows

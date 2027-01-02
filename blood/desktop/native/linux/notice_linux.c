@@ -104,7 +104,7 @@ int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len) {
     }
     DBusMessageIter it;
     dbus_message_iter_init_append(msg, &it);
-    native_put_text(&it, "Phux Blood");
+    native_put_text(&it, "Phux");
     dbus_message_iter_append_basic(&it, DBUS_TYPE_UINT32, &replaces);
     native_put_text(&it, "");
     native_put_text(&it, f[1]);

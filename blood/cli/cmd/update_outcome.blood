@@ -24,7 +24,11 @@ pub struct Outcome {
     /// Whether the file of the channel has the new name from this run on, which is said once. What a way back brings has
     /// its own name for the channel.
     pub renamed: bool = false,
+    /// What was done so that the app has its name, for a person.
+    pub app_notes: Vec<str> = [],
 }
+
+pub fn about_the_app(note: str) -> str { "desktop:  ${note}" }
 
 /// What is installed is not what serves, if a server went back.
 pub fn Outcome.exit(o: Outcome) -> u8 { if o.servers.any({ s => s.went is .WentBack(_) }) { 2 } else { 0 } }
@@ -55,6 +59,7 @@ pub struct Report {
     pub server_handoff: Option<HandOff>,
     pub servers: Vec<phux.upgrade.ServedRow>,
     pub desktop: Option<DesktopRow>,
+    pub desktop_notes: Vec<str>,
     pub path_shadowed_by: Option<str>,
 }
 
@@ -93,7 +98,7 @@ pub fn Outcome.report(o: Outcome, shadow: Option<str>) -> Report {
         platform: Platform { target: p.computer.clone() },
         protocol: Protocols { current: PROTOCOL, target: protocol },
         artifact, binaries: o.programs.clone(), backup: o.backup.clone(), server_handoff: o.asked(),
-        servers: [s.row() for s in o.servers], desktop: if o.desktop is .Some(d) { .Some(d.row()) } else { .None }, path_shadowed_by: shadow.clone(),
+        servers: [s.row() for s in o.servers], desktop: if o.desktop is .Some(d) { .Some(d.row()) } else { .None }, desktop_notes: o.app_notes.clone(), path_shadowed_by: shadow.clone(),
     }
 }
 
@@ -121,6 +126,7 @@ pub fn Outcome.lines(o: Outcome) -> Vec<str> needs { phux.Io } {
     for s in o.servers { if s.line(o.plan.goes_to_one()) is .Some(line) { out.push(line) } }
     if o.desktop is .Some(d) { out.push(d.line()) }
     if o.renamed && o.channel_was is .Some(old) { out.push(new_name(old)) }
+    for note in o.app_notes { out.push(about_the_app(note)) }
     out
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs phux and Phux Blood from the archives of a numbered release, with scripts/install.sh --app as a person
+# Installs phux and its desktop app from the archives of a numbered release, with scripts/install.sh --app as a person
 # does, before anybody else can. The network is a folder, and the archives are signed with a key made here.
 #
 # usage: stable-install.sh DIST [PHUX]     DIST holds phux-vX.Y.Z-TARGET and phux-desktop-vX.Y.Z-TARGET
@@ -46,13 +46,15 @@ installs() { # INSTALLER
 # A try without Apple's certificate: the installer that people have must refuse the app, and a copy without that line goes on.
 if [ "${UNSIGNED:-false}" = true ] && [ "$(uname -s)" = Darwin ]; then
   if installs "$work/install.sh" 2>"$work/refused"; then fail "an app that Apple has not notarized was installed"; fi
-  grep -qF "Apple has not notarized this Phux Blood as ours; nothing was installed" "$work/refused" || fail "refused for another reason: $(cat "$work/refused")"
-  [ ! -e "$work/apps/$app" ] && [ ! -e "$work/bin/phux" ] || fail "something was installed all the same"
+  grep -qF "Apple has not notarized this app as ours; nothing was installed" "$work/refused" || fail "refused for another reason: $(cat "$work/refused")"
+  [ -z "$(ls -A "$work/apps")" ] && [ ! -e "$work/bin/phux" ] || fail "something was installed all the same"
   echo "ok    the app without Apple's notarization is refused"
   without_certificate "$work/install.sh"
 fi
 installs "$work/install.sh"
 
+# The CLI gives a Mac's app its name.
+[ "$(uname -s)" != Darwin ] || app=Phux.app
 [ "$(cat "$work/apps/$app/$build")" = "v$version" ] || fail "the app is of another release"
 [ "$(cat "$work/bin/.phux-blood-app")" = "$work/apps" ] || fail "phux update cannot find the app"
 [ "$(uname -s)" != Darwin ] || [ "$(plutil -extract CFBundleShortVersionString raw "$work/apps/$app/Contents/Info.plist")" = "$version" ] ||
