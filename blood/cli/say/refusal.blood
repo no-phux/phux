@@ -61,7 +61,7 @@ pub const LAST_IN_RUST: str = "v2.1.0"
 
 /// Missions are data of their sessions, so the server at `store` keeps them as they are.
 pub fn no_missions(store: str) -> Refusal {
-    refused("cli_error", "this phux has no missions", "your tasks are not lost: they are kept with their sessions, in ${store}\n`phux update --channel stable --version ${LAST_IN_RUST}` goes back to a phux that shows them", 1)
+    refused("plugin_off", state.MISSIONS, "they are with their sessions, in ${store}\n`phux update --channel stable --version ${LAST_IN_RUST}` goes back to a phux that shows them", 2)
 }
 
 /// It is in 1.x and not in 2.0, in no language. `instead` is what does most of it, if anything does.

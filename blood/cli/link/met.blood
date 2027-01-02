@@ -8,6 +8,7 @@ pub fn greeted(socket: str, computer: str, wait: u64, name: str = "phux") -> phu
     if place.is_line_one(socket) {
         fail phux.refused("no_server", "no server running at ${socket}", "a socket called `${place.LINE_ONE}` is one of phux 1.x; leave it out, or name another", 1)
     }
+    if fallen(socket, computer) is .Some(no) { fail no }
     try { tried(socket, computer, wait, name)? } catch { why => fail judged(socket, computer, wait, why) }
 }
 
@@ -23,7 +24,15 @@ pub fn tried(socket: str, computer: str, wait: u64, name: str = "phux") -> phux.
     phux.line.to(socket, computer, wait, name)?
 }
 
+/// One that fell still accepts while the system writes its crash report. It answers nobody, and would pass for one of 1.x.
+priv fn fallen(socket: str, computer: str) -> Option<phux.Refusal> needs { phux.Io } {
+    let h = place.holder.of("${socket}.lock")?
+    if !h.is_ending || !computer.is_empty() { return .None }
+    .Some(phux.refused("no_server", "the server at ${socket} has just ended", "wait for ${h.to_end()}", 1))
+}
+
 pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> phux.Refusal needs { phux.Io } {
+    if fallen(socket, computer) is .Some(no) { return no }
     match why {
         .Old => phux.link.old(computer),
         .Refused(no) if !computer.is_empty() && no.code is .SatelliteUnreachable => phux.there.cut_off(computer, no.message),

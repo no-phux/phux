@@ -1,0 +1,46 @@
+/// Who has a lock, and whether that process is ending. One that crashed keeps its files open until the system has
+/// written its crash report, and until then its lock looks like that of a server that runs.
+namespace place.holder
+
+@derive(Copy, Eq, Show)
+pub struct Holder { pub pid: u64, pub is_ending: bool }
+
+/// What is waited for, in a sentence.
+pub fn Holder.to_end(h: Holder) -> str { "the phux server before this one, process ${h.pid}, to end: the system may still be writing its crash report" }
+
+/// How long an ending one is waited for. A report of many gigabytes takes minutes.
+pub const ENDS_WITHIN: u64 = 300_000_000_000
+
+/// The process that locked the file at `path`. Only Linux says it; on a Mac nobody knows.
+pub fn of(path: str) -> Option<Holder> needs { std.sys.Fs } {
+    let file = place.at_end(path) ?? { return .None }
+    let pid = listed(std.sys.Fs.read_text("/proc/locks") ?? { return .None }, file.dev, file.inode)?
+    let (status, stat) = (std.sys.Fs.read_text("/proc/$pid/status") ?? "", std.sys.Fs.read_text("/proc/$pid/stat") ?? "")
+    // One that is gone closed its files. If the lock is still there, a program that it started has a copy, and nobody knows for how long.
+    if status.is_empty() { return .None }
+    .Some(Holder { pid, is_ending: is_reported(status) || is_leaving(stat) })
+}
+
+/// What `/proc/locks` says: `1: FLOCK  ADVISORY  WRITE 812 00:2a:5512 0 EOF`. Who only waits has an arrow before `FLOCK`.
+priv fn listed(text: str, dev: u64, inode: u64) -> Option<u64> {
+    for line in text.lines() {
+        let words: Vec<str> = [w.clone() for w in line.split(" ") if !w.is_empty()]
+        if words.len() < 6 || words[1] != "FLOCK" { continue }
+        let file = words[5].split(":")
+        if file.len() != 3 || (std.num.parse_u64(file[2]) ?? { continue }) != inode { continue }
+        let (major, minor) = (std.num.parse_u64_radix(file[0], 16) ?? { continue }, std.num.parse_u64_radix(file[1], 16) ?? { continue })
+        if (major, minor) == (dev >> 8 & 0xfff, dev & 0xff | dev >> 12 & 0xfff00) { return .Some(std.num.parse_u64(words[4]) ?? { return .None }) }
+    }
+    .None
+}
+
+/// Its crash report is being written.
+priv fn is_reported(status: str) -> bool { status.lines().any { line => line.starts_with("CoreDumping:") && line.ends_with("1") } }
+
+/// It has ended, or has begun to: bit 4 of its flags.
+priv fn is_leaving(stat: str) -> bool {
+    // The name can have anything in it, also brackets and spaces.
+    let words = stat[(stat.rfind(")") ?? { return false }) + 1..].trim().split(" ")
+    if words.len() < 7 { return false }
+    words[0] == "Z" || words[0] == "X" || (std.num.parse_u64(words[6]) ?? 0) & 4 != 0
+}

@@ -56,8 +56,8 @@ for `phux`, then quit Grok and start it again.
 - **Skip the plugin marketplace.** Grok gives that download 15 seconds and ours
   takes longer, so it timed out every time we tried. The command above fetches
   the plugin directly.
-- **Use Claude Code too?** Grok also loads Claude's plugins. Install this one as
-  well, or phux will think your Grok is a Claude.
+- **Use Claude Code too?** Grok also loads Claude's plugins, but the phux
+  hooks for Claude skip Grok. Install the Grok plugin for pane identity and mail.
 - To let your phone show the conversation, the plugin passes it to the phux
   server on your computer. `PHUX_AGENT_TRANSCRIPT=0` turns that off.
 - To remove it: `grok plugin uninstall phux`.
