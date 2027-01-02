@@ -207,6 +207,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.quick_focus(w)
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
+        .Frame { what } => a.windows[w].framing = .Some(what),
         .TuiInput { input } => if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
             t.view.handle_input(input, a.now, mut t.actions)
             a.windows[w].tui = .Some(move t)

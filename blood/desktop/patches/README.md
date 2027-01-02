@@ -42,6 +42,7 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 | 0018 | Blood's own tests of what the others change, so that CI can say what a new Blood breaks | ours |
 | 0019 | `view_pane_at` draws one moving cursor while the terminal, its text and its input position stay on the grid | ours |
 | 0020 | `Cmds.inert` lets a timer or socket end a wait without rebuilding a resting scene whose input routes are unchanged | ours |
+| 0021 | Wayland without xdg-decoration (GNOME): a window resizes from its edges, and `blood_linux_frame` moves, minimizes, maximizes and closes it from the buttons the app draws | ours |
 
 `bindings.sh` makes the C for the Wayland protocol of `../native` out of `wayland-protocols`. The build
 runs it; on Linux it needs that package beside `libwayland-dev`.

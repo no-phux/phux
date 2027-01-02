@@ -204,6 +204,58 @@ priv fn bar(w: Window, mut v: ui.View<Msg>) {
     v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Pass } }
 }
 
+/// The buttons of a window whose desktop draws no frame, as GNOME on Wayland does not: where a Mac has its
+/// own, in the room that `native.title_room` keeps for them. Above all else, as a Mac's are.
+priv fn frame_buttons(w: Window, mut v: ui.View<Msg>) {
+    if w.facts.mac || w.corner.w == 0.0 { return }
+    let f = w.facts
+    let room = ui.Insets { left: FRAME_BEFORE, top: 0.0, right: 0.0, bottom: 0.0 }
+    v.row("frame", ui.Box { w: .Hug, h: .Fixed { pt: std.num.max(HEAD, w.corner.h) }, gap: FRAME_GAP, align: .Center, style: v.style(ui.Style { pad: room }) }) { mut v =>
+        frame_button(f, "close", "Close Window", .Close, mut v, .Close)
+        frame_button(f, "minimize", "Minimize", .Minimize, mut v, .Frame { what: .Minimize })
+        frame_button(f, "maximize", "Maximize", .Maximize, mut v, .Frame { what: .Maximize })
+    }
+}
+
+/// As `native/linux/frame_linux.c` keeps room for them: three of 24 points, 4 apart, after 10.
+priv const FRAME_BUTTON: f32 = 24.0
+priv const FRAME_GAP: f32 = 4.0
+priv const FRAME_BEFORE: f32 = 10.0
+
+@derive(Copy, Eq)
+priv enum FrameMark { Close, Minimize, Maximize }
+
+priv fn frame_button(f: desk.base.Facts, key: str, name: str, mark: FrameMark, mut v: ui.View<Msg>, move msg: Msg) {
+    v.stack(key, ui.Box.fixed(FRAME_BUTTON, FRAME_BUTTON)) { mut v =>
+        let style = ui.Style { radius: FRAME_BUTTON / 2.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under) }
+        v.button_box("press", "", .Fill, .Fill, v.style(style), move msg)
+        v.describe_label(name)
+        let lit = v.is_hovered(v.scope_id().child("press"))
+        let ink = if lit { f.look.text } else { f.look.quiet }
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            // A canvas is drawn once for its name.
+            v.canvas_static("${key}-${lit}-${f.look.kind is .Dark}", ui.Size { w: 10.0, h: 10.0 }) { mut p => frame_mark(mark, ink, mut p) }
+        }
+    }
+}
+
+priv fn frame_mark(mark: FrameMark, ink: ui.Color, mut p: ui.canvas.Ctx) {
+    let pen = ui.canvas.StrokeStyle { width: 1.3, ink }
+    match mark {
+        .Close => {
+            p.line(ui.canvas.Pt.new(1.0, 1.0), ui.canvas.Pt.new(9.0, 9.0), pen)
+            p.line(ui.canvas.Pt.new(9.0, 1.0), ui.canvas.Pt.new(1.0, 9.0), pen)
+        },
+        .Minimize => p.line(ui.canvas.Pt.new(1.0, 5.5), ui.canvas.Pt.new(9.0, 5.5), pen),
+        .Maximize => {
+            p.line(ui.canvas.Pt.new(1.0, 1.0), ui.canvas.Pt.new(9.0, 1.0), pen)
+            p.line(ui.canvas.Pt.new(9.0, 1.0), ui.canvas.Pt.new(9.0, 9.0), pen)
+            p.line(ui.canvas.Pt.new(9.0, 9.0), ui.canvas.Pt.new(1.0, 9.0), pen)
+            p.line(ui.canvas.Pt.new(1.0, 9.0), ui.canvas.Pt.new(1.0, 1.0), pen)
+        },
+    }
+}
+
 /// The one node that has the keyboard while nothing is open over the panes.
 pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 
@@ -318,6 +370,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
             draw_tui(f, t, panes.icons, mut v)
         } else { within(w, panes, f, was, mut v) }
         window_overlay(w, f, panes, mut v)
+        frame_buttons(w, mut v)
         speech(w, panes, mut v)
         // It has no title bar, and what is behind it may look the same.
         if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }

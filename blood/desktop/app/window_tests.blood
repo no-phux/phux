@@ -76,6 +76,27 @@ test "a press on the empty part at the top is taken once" {
     assert a.windows[0].take_press() is .None
 }
 
+test "a button of a Linux window's own title bar is taken once" {
+    let a = app_with("")
+    let c: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.In { win: a.windows[0].id, msg: .Frame { what: .Maximize } }, mut c)
+    assert a.windows[0].take_frame() == .Some(.Maximize)
+    assert a.windows[0].take_frame() is .None
+}
+
+test "a Linux window that its desktop does not frame draws its own buttons in the corner" {
+    let a = app_with("")
+    let _ = a.windows[0].set_corner(100.0, 30.0)
+    let _ = a.settle()
+    let scene = ui.Scene.open<Event>(4096, 1000.0, 600.0)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) })
+    let row = ui.Id.root().child("w").child("window").child("frame")
+    let close = scene.rect_of(row.child("close")) ?? { assert false; return }
+    let most = scene.rect_of(row.child("maximize")) ?? { assert false; return }
+    assert close.x == 10.0 && most.right() <= 100.0
+}
+
 test "the card of a question keeps off the pane that asks" {
     let a = typing_app()
     a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })

@@ -167,9 +167,12 @@ pub extern service AppSys {
     priv fn watch_look() -> i32 = "phux_native_watch_look"
     @target(os = "macos")
     priv fn is_seen(window: u64) -> i32 = "phux_native_is_seen"
+    @target(os = "macos", os = "linux")
     priv fn title_room(window: u64, center: u32, mut wide: u32, mut high: u32) -> i32 = "phux_native_title_room"
-    @target(os = "macos")
+    @target(os = "macos", os = "linux")
     priv fn title_press(window: u64, clicks: u32) -> i32 = "phux_native_title_press"
+    @target(os = "linux")
+    priv fn frame(window: u64, what: u32) -> i32 = "phux_native_frame"
     @target(os = "macos")
     priv fn give_links(scheme: [u8], app: [u8]) -> i32 = "phux_native_give_links"
     @target(os = "macos")

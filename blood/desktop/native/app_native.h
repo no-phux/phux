@@ -62,10 +62,13 @@ uint64_t phux_native_app_event_take(uint8_t *out, uint64_t cap);
 /* Makes events of whether the system is dark and whether it wants less motion, now and at each change. After phux_native_app_start. */
 int32_t phux_native_watch_look(void);
 
-/* macOS. `window` is `ui`'s handle. `title.blood` says what they do. */
+/* macOS, and the title room and press also Linux (linux/frame_linux.c). `window` is `ui`'s handle. `title.blood`
+ * says what they do. */
 int32_t phux_native_is_seen(uint64_t window);
 int32_t phux_native_title_room(uint64_t window, uint32_t center, uint32_t *wide, uint32_t *high);
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks);
+/* Linux, in a window that the desktop does not frame: 2 minimizes it, 3 maximizes it or gives back its size. */
+int32_t phux_native_frame(uint64_t window, uint32_t what);
 
 /* Linux. A thing in a window as a screen reader gets it; the first is the window itself, with id 0. `role` is AT-SPI's
  * number, `states` has its bits. The texts are places in `text`, each with a NUL behind it: the window's title is
