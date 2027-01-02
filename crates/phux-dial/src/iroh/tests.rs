@@ -6,9 +6,7 @@ use tokio::io::AsyncReadExt as _;
 use super::*;
 use crate::tls::tests::{Issued, authority, issue};
 
-/// A loopback iroh server presenting `presented` inside each stream: it
-/// reads one bearer preamble and answers with the token it read.
-async fn server(presented: Issued) -> (iroh::Endpoint, Vec<SocketAddr>) {
+async fn bound() -> (iroh::Endpoint, Vec<SocketAddr>) {
     let endpoint = endpoint(
         Discovery::Local,
         Some(SecretKey::generate()),
@@ -19,6 +17,10 @@ async fn server(presented: Issued) -> (iroh::Endpoint, Vec<SocketAddr>) {
     .await
     .expect("server endpoint");
     let addrs = endpoint.bound_sockets();
+    (endpoint, addrs)
+}
+
+fn acceptor(presented: Issued) -> tokio_rustls::TlsAcceptor {
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(crate::tls::provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("versions")
@@ -29,7 +31,14 @@ async fn server(presented: Issued) -> (iroh::Endpoint, Vec<SocketAddr>) {
             config
         })
         .expect("server config");
-    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    tokio_rustls::TlsAcceptor::from(Arc::new(config))
+}
+
+/// A loopback iroh server presenting `presented` inside each stream: it
+/// reads one bearer preamble and answers with the token it read.
+async fn server(presented: Issued) -> (iroh::Endpoint, Vec<SocketAddr>) {
+    let (endpoint, addrs) = bound().await;
+    let acceptor = acceptor(presented);
     let accepting = endpoint.clone();
     tokio::spawn(async move {
         while let Some(incoming) = accepting.accept().await {
@@ -161,4 +170,74 @@ fn plan_parses_ids_and_refuses_unpinned_or_malformed_addresses() {
     );
     assert!(is_iroh(&address(&id)));
     assert!(!is_iroh("quic://example:4433"));
+}
+
+/// The server says that it has the token, and then it is told to refuse it.
+type Turns = Arc<[tokio::sync::Notify; 2]>;
+
+/// A server that refuses whoever shows it a token.
+async fn refuses(presented: Issued, turns: Turns) -> (iroh::Endpoint, Vec<SocketAddr>) {
+    let (endpoint, addrs) = bound().await;
+    let acceptor = acceptor(presented);
+    let accepting = endpoint.clone();
+    tokio::spawn(async move {
+        while let Some(incoming) = accepting.accept().await {
+            let Ok(connection) = incoming.await else {
+                continue;
+            };
+            let Ok((send, recv)) = connection.accept_bi().await else {
+                continue;
+            };
+            let Ok(mut stream) = acceptor.accept(tokio::io::join(recv, send)).await else {
+                continue;
+            };
+            let mut shown = [0_u8; 7];
+            stream.read_exact(&mut shown).await.ok();
+            turns[0].notify_one();
+            turns[1].notified().await;
+            connection.close(AUTH_FAILED_CODE.into(), b"unauthorized");
+        }
+    });
+    (endpoint, addrs)
+}
+
+/// The program does not get to run until the server has forgotten it.
+#[test]
+fn a_client_that_was_slow_hears_that_it_was_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let (issuer, ca) = authority();
+    let alone = || {
+        let mut runtime = tokio::runtime::Builder::new_current_thread();
+        runtime.enable_all().build()
+    };
+    let (here, there) = (alone()?, alone()?);
+    let presented = issue(&issuer, &ca);
+    let turns = Turns::default();
+    let told = Arc::clone(&turns);
+    let (says, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        there.block_on(async {
+            says.send(refuses(presented, told).await).ok();
+            std::future::pending::<()>().await;
+        });
+    });
+    let (server, addrs) = heard.recv()?;
+    let dial = local_dial(&server, addrs, &ca);
+    here.block_on(async {
+        let (link, mut stream) = super::dial(&dial).await?;
+        let (_never, slow) = std::sync::mpsc::channel::<()>();
+        turns[0].notified().await;
+        turns[1].notify_one();
+        slow.recv_timeout(Duration::from_secs(4)).ok();
+        assert!(stream.read_u8().await.is_err(), "it was refused");
+        // What iroh says in the end. If it keeps the refusal one day, `first` can go.
+        let forgotten = async {
+            while link.connection.close_reason() != Some(ConnectionError::Reset) {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), forgotten).await?;
+        let why = link.why();
+        assert!(matches!(why, Some(DialError::AuthRefused(_))), "{why:?}");
+        Ok(())
+    })
 }

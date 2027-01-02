@@ -89,10 +89,7 @@ impl QuicLink {
         match self {
             Self::Quinn { ended, .. } => ended.why(),
             #[cfg(feature = "iroh")]
-            Self::Iroh(link) => link
-                .connection
-                .close_reason()
-                .map(|reason| phux_dial::iroh::close_error(&reason)),
+            Self::Iroh(link) => link.why(),
         }
     }
 }
