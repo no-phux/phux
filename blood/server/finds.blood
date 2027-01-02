@@ -56,6 +56,14 @@ pub fn Shells.found(mut s: Shells, whom: For, said: Result<machine.Said, machine
     }
 }
 
+/// Whether there was output since the last look. Once it is over, the branch may be another one: not every shell marks
+/// where a command ends.
+pub fn Shells.was_output(mut s: Shells, i: u64) -> bool {
+    let is_loud = std.mem.replace(mut s.all[i].may_have_moved, false)
+    if std.mem.replace(mut s.all[i].was_loud, is_loud) && !is_loud { s.all[i].branch_is = s.all[i].branch_is.again() }
+    is_loud
+}
+
 priv fn Shells.found_ports(mut s: Shells, number: u32, said: Result<machine.Said, machine.Unsaid>) {
     let at = s.finds.ports.find_index({ one => one.0 == number }) ?? { return }
     let (request_id, generation) = s.finds.ports[at]

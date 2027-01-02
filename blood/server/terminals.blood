@@ -67,6 +67,8 @@ priv struct Shell {
     /// The one that its program said last, and whether there was output since the system was asked.
     said_folder: Option<str> = .None,
     may_have_moved: bool = false,
+    /// Whether there was some before that.
+    was_loud: bool = false,
     /// Of the checkout that it is in.
     branch_is: BranchRead = .Known,
     /// What the next run of it will know.
@@ -359,7 +361,7 @@ priv fn Shells.is_in(mut s: Shells, i: u64, folder: str) {
 
 /// Not every shell says where it is. The system is asked once it has put something out.
 pub fn Shells.finds_folder(mut s: Shells, i: u64, child: i32) needs { Shelled } {
-    if !std.mem.replace(mut s.all[i].may_have_moved, false) { return }
+    if !s.was_output(i) { return }
     let folder = folder_in_use(child) ?? { return }
     if folder.len() > LONGEST_PATH || s.all[i].folder == Option.Some(folder.clone()) { return }
     s.is_in(i, folder)
