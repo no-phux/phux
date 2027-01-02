@@ -1,4 +1,5 @@
 -- The commands of `rex` that need no client and no app of Rex. command.sh says what was typed, as a1, a2 and so on.
+-- `typed` is in command_keys.lua, which comes before this.
 -- Each ends with the code that Rex ends with: 2 when it was typed wrongly, 3 when there is no such thing, else 1.
 
 local TERMINAL = "com.superlogical.terminal"
@@ -175,40 +176,6 @@ local function new_split(flags, command, side)
   made(flags, anchor.session_id, answer, answer.block_ids[1])
 end
 
--- ---- Keys ----
-
-local KEYS = { enter = "\r", ["return"] = "\r", tab = "\t", escape = "\27", esc = "\27", space = " ", backspace = "\127", plus = "+" }
-local ARROWS = { up = "A", down = "B", right = "C", left = "D", home = "H", ["end"] = "F" }
-local NUMBERED = { insert = 2, delete = 3, page_up = 5, page_down = 6, f5 = 15, f6 = 17, f7 = 18, f8 = 19, f9 = 20, f10 = 21, f11 = 23, f12 = 24 }
-local FS = { f1 = "P", f2 = "Q", f3 = "R", f4 = "S" }
-local MODS = { shift = 1, alt = 2, opt = 2, option = 2, ctrl = 4, control = 4 }
-
--- What a terminal sends for a key such as ctrl+c or shift+left.
-local function typed(name)
-  local mods, key = 0, name
-  while true do
-    local mod, rest = key:match("^(%a+)%+(.+)$")
-    if not mod or not MODS[mod:lower()] then break end
-    mods, key = mods + MODS[mod:lower()], rest
-  end
-  local physical = key:match("^%[Key(%u)%]$") or key:match("^%[Digit(%d)%]$")
-  if physical then key = physical:lower() end
-  local low = key:lower()
-  local shift, alt, ctrl = mods % 2 == 1, mods % 4 >= 2, mods >= 4
-  local number = mods > 0 and tostring(mods + 1)
-  if ARROWS[low] then return "\27[" .. (number and "1;" .. number or "") .. ARROWS[low] end
-  if NUMBERED[low] then return "\27[" .. NUMBERED[low] .. (number and ";" .. number or "") .. "~" end
-  if FS[low] then return (number and "\27[1;" .. number or "\27O") .. FS[low] end
-  local said = KEYS[low] or (#key == 1 and key) or wrong("unknown key " .. name)
-  if low == "tab" and shift then said = "\27[Z" end
-  if shift and #key == 1 then said = said:upper() end
-  if ctrl then
-    local code = said:upper():byte()
-    said = said == " " and "\0" or #said == 1 and code >= 64 and code < 96 and string.char(code - 64) or wrong("ctrl goes with no such key: " .. name)
-  end
-  return alt and "\27" .. said or said
-end
-
 -- ---- The commands ----
 
 local function rows(all)
@@ -350,7 +317,10 @@ block["send-key"] = function(flags, rest)
   need(rest, 1, "send-key KEY...")
   if flags.action == "release" then return end
   local said = {}
-  for i, key in ipairs(rest) do said[i] = typed(key) end
+  for i, key in ipairs(rest) do
+    local keys, why = typed(key)
+    said[i] = keys or wrong(why)
+  end
   local one = block_of(flags)
   of_terminal("write", { session_id = one.session_id, block_id = one.block_id, data = table.concat(said) })
 end

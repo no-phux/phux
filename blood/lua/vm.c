@@ -396,6 +396,8 @@ static const uint8_t COMMAND[] = {
 #embed "command.sh"
 };
 static const uint8_t PROGRAM[] = {
+#embed "command_keys.lua"
+    , '\n',
 #embed "command.lua"
 };
 
