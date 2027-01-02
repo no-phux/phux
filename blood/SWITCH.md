@@ -44,9 +44,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - Over iroh, when pairing and for hub mail: a client that hears late why it was refused still says so, and not only that the
   connection was reset. Over QUIC it does.
 - Each kind killed, started again and upgraded: shares, linked computers, the conversation of an agent, tiles of a plugin.
-- One long soak with the release build: its memory, and the time until a typed letter is seen. In the first, of four hours, the
-  server went from 237 to 404 MB, as it never packed the history of its terminals. It does now (`blood/terminal/run/packing.blood`),
-  and the soak is to stay level in its second half.
 
 ## Goes in with the switch itself
 
