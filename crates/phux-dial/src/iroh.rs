@@ -11,7 +11,7 @@
 //! exchange too.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream};
@@ -193,9 +193,38 @@ pub struct IrohLink {
     pub endpoint: iroh::Endpoint,
     /// The connection to the server.
     pub connection: Connection,
+    first: Arc<OnceLock<ConnectionError>>,
 }
 
 impl IrohLink {
+    /// Keeps the first reason why it ends. Once the server has forgotten a
+    /// connection that it closed, iroh has "reset" in its place, as quinn does
+    /// ([`crate::quic::Ended`]): who was refused would hear of a lost connection.
+    fn of(endpoint: iroh::Endpoint, connection: Connection) -> Self {
+        let first = Arc::new(OnceLock::new());
+        let (keeps, ends) = (Arc::clone(&first), connection.weak_handle().closed());
+        tokio::spawn(async move {
+            if let Some(closed) = ends.await {
+                keeps.get_or_init(|| closed.reason);
+            }
+        });
+        Self {
+            endpoint,
+            connection,
+            first,
+        }
+    }
+
+    /// Why it ended, once it has.
+    #[must_use]
+    pub fn why(&self) -> Option<DialError> {
+        if let Some(why) = self.first.get() {
+            return Some(close_error(why));
+        }
+        let why = self.connection.close_reason()?;
+        Some(close_error(self.first.get_or_init(|| why)))
+    }
+
     /// Close the connection. The endpoint stays: every dial on this
     /// runtime shares it, and it delivers the close.
     pub fn close(&self) {
@@ -274,7 +303,7 @@ pub async fn dial(d: &IrohDial) -> Result<(IrohLink, IrohStream), DialError> {
             stream.flush().await
         }
         .await;
-        written.map_err(|err| lost(&link.connection, &err))?;
+        written.map_err(|err| lost(&link, &err))?;
     }
     Ok((link, stream))
 }
@@ -315,21 +344,17 @@ pub async fn dial_with_alpn(
             )));
         }
     };
-    let (send, recv) = connection
+    let link = IrohLink::of(endpoint, connection);
+    let (send, recv) = link
+        .connection
         .open_bi()
         .await
         .map_err(|err| close_error(&err))?;
     let stream = crate::quic::inner_session(tokio::io::join(recv, send), &d.inner, alpn, |err| {
-        lost(&connection, &err)
+        lost(&link, &err)
     })
     .await?;
-    Ok((
-        IrohLink {
-            endpoint,
-            connection,
-        },
-        stream,
-    ))
+    Ok((link, stream))
 }
 
 /// Enroll this device over iroh: one request inside the end-to-end session
@@ -363,18 +388,18 @@ pub async fn enroll_observed(
         .map_err(|err| DialError::Connect(format!("enrollment request: {err}")))?;
     let (link, mut stream) = dial_with_alpn(d, phux_protocol::policy::ENROLL_ALPN).await?;
     let exchanged = crate::enroll::exchange_inside(&mut stream, &encoded, &observe).await;
+    let exchanged =
+        exchanged.map_err(|err| link.why().unwrap_or_else(|| crate::enroll::io_lost(err)));
     link.connection.close(0_u32.into(), b"done");
     let _ = tokio::time::timeout(crate::enroll::CLOSE_DRAIN, link.connection.closed()).await;
-    crate::enroll::decoded(&exchanged.map_err(crate::enroll::io_lost)?)
+    crate::enroll::decoded(&exchanged?)
 }
 
 /// Classify a stream failure from the connection's close reason when it has
 /// one.
-fn lost(connection: &Connection, err: &std::io::Error) -> DialError {
-    connection.close_reason().map_or_else(
-        || DialError::Connect(format!("end-to-end TLS over iroh: {err}")),
-        |close| close_error(&close),
-    )
+fn lost(link: &IrohLink, err: &std::io::Error) -> DialError {
+    link.why()
+        .unwrap_or_else(|| DialError::Connect(format!("end-to-end TLS over iroh: {err}")))
 }
 
 /// Classify an iroh connection close like [`crate::quic::close_error`].
