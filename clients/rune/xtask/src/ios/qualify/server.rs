@@ -50,9 +50,14 @@ struct Pair {
 }
 
 /// Whether the server that wrote `log` is the one asked for: a phux without 2.0
-/// would serve 1.x at any socket.
+/// would serve 1.x at any socket. The one in Blood says its name only to a
+/// terminal, and in a file just that it started, as all do.
 pub(crate) fn came_up(line_two: bool, log: &str) -> Result<()> {
-    let is_two = log.contains("server: phux 2.0 (");
+    let is_one = log.contains("server: listening on ");
+    let is_two = !is_one
+        && ["server: phux 2.0 (", "phux server started"]
+            .iter()
+            .any(|said| log.contains(said));
     ensure!(
         is_two == line_two,
         "the wrong server came up; see server.log"
@@ -74,9 +79,7 @@ impl Lane {
         let phux = text(&self.phux);
         // Offline, so not --socket; HOME/config/state are this lane's own.
         let init = strings([&phux, "workload", "authority", "--init"]);
-        // A phux in Blood has no `workload` yet, and its `pair` makes the authority. Pairing needs it, so one that is
-        // missing fails there.
-        let _ = self.quiet(&init, Some(&env), STEP_SECS)?;
+        self.run(&init, STEP_SECS, Some(&env))?;
         Ok(env)
     }
 
@@ -112,10 +115,15 @@ impl Lane {
             ensure!(!late, "isolated dev server never listened");
             self.host.clock.sleep(0.1);
         }
-        came_up(
+        // It says so a moment after it has its socket.
+        let late = self.host.clock.now() + 5.0;
+        while let Err(wrong) = came_up(
             self.line_two,
             &fs::read_to_string(self.out.join("server.log"))?,
-        )?;
+        ) {
+            ensure!(self.host.clock.now() < late, wrong);
+            self.host.clock.sleep(0.1);
+        }
         self.pair_server(&env, &address)
     }
 
