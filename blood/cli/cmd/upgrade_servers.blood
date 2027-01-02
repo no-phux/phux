@@ -134,6 +134,8 @@ pub fn runs_at(socket: str) -> Runs needs { phux.Io } {
     loop {
         let .Some(pid) = server_pid(socket) else { return .Nothing }
         if place.is_line_one(socket) { return .Other(pid) }
+        // One that fell says nothing while the system writes its crash report.
+        if place.holder.of("${socket}.lock") is .Some(h) && h.is_ending { return .Nothing }
         let now = std.sys.Clock.now()
         if now >= until { return .Other(pid) }
         match try phux.met.tried(socket, "", until - now) {

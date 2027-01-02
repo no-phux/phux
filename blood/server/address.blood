@@ -4,10 +4,14 @@ namespace phuxd
 /// How long a server that ends may still hold the lock.
 priv const LOCK_NS: u64 = 3000000000
 priv const LOCK_AGAIN_NS: u64 = 50000000
+/// A wait as short as this one is nobody's business.
+priv const TELLS_AFTER_NS: u64 = 500000000
 /// A live server with many waiting at its door refuses as a dead one does, so one refusal says nothing.
 priv const PROBES: u64 = 4
 priv const PROBE_AGAIN_NS: u64 = 100000000
 priv const BACKLOG: i32 = 1024
+
+bundle Claims = { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.os.Libc }
 
 /// The socket of this server, and the lock that says so while it runs.
 pub linear struct Address {
@@ -54,7 +58,7 @@ priv fn bytes_over(dir: str, path: str) -> u64 {
 pub fn absolute(named: str) -> str needs { std.sys.Fs } { if named.starts_with("/") { named.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", named) } }
 
 /// For who has the socket already, whoever holds the lock. None of this can fail: programs would end.
-pub fn Address.anyhow(named: str) -> Option<Address> needs { std.sys.Fs, std.sys.Clock } {
+pub fn Address.anyhow(named: str) -> Option<Address> needs { Claims } {
     let path = absolute(named)
     if move (try lock(path)) is .Ok(fd) { return .Some(Address { path, lock: move fd }) }
     let held = std.sys.Fs.open("/dev/null", .Read) ?? { return .None }
@@ -68,7 +72,7 @@ pub fn Address.lets_go(move a: Address) needs { std.sys.Fs } {
 }
 
 /// Takes `named` for this server, unless another has it.
-pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { Refused } {
+pub fn Address.claim(named: str) -> Address needs { Claims } fails { Refused } {
     let path = absolute(named)
     let cut = path.rfind("/") ?? 0
     let dir = if cut == 0 { "/" } else { path[..cut].clone() }
@@ -87,7 +91,7 @@ pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std
 }
 
 /// Commands look at this lock to tell a busy server from a dead one, so its name is the one they know.
-priv fn lock(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+priv fn lock(path: str) -> std.os.Fd needs { Claims } fails { Refused } {
     let fd = std.sys.Fs.open("${path}.lock", .ReadWriteCreateNoFollow) catch { why => fail refused("${path}.lock can not be opened: $why") }
     let held: Option<str> = try { take(fd, path)?; .None } catch { Refused { why, .. } => .Some(why) }
     if held is .Some(why) {
@@ -97,17 +101,38 @@ priv fn lock(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails {
     fd
 }
 
-priv fn take(fd: std.os.Fd, path: str) needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+priv fn take(fd: std.os.Fd, path: str) needs { Claims } fails { Refused } {
     std.sys.set_file_mode(fd, 0o600) ?? {}
-    let until = std.sys.Clock.now() + LOCK_NS
+    let (begun, is_told) = (std.sys.Clock.now(), false)
+    let until = begun + LOCK_NS
     loop {
         match try std.sys.Fs.lock(fd, .ExclusiveNonBlocking) {
             .Ok(_) => return,
             .Err(e) => if !(e.kind is .WouldBlock) { fail refused("${path}.lock can not be locked") },
         }
-        if std.sys.Clock.now() >= until { fail refused("a phux server has ${path} already") }
+        let (now, holder) = (std.sys.Clock.now(), place.holder.of("${path}.lock"))
+        if holder is .Some(h) && h.is_ending && now - begun < place.holder.ENDS_WITHIN {
+            // Its files close only after the report, so the usual wait begins again.
+            until = now + LOCK_NS
+            if !is_told && now - begun >= TELLS_AFTER_NS { is_told = true; tells(.Info, "waiting for ${h.to_end()}") }
+        }
+        if now >= until { fail refused(who_has(path, holder)) }
         std.sys.Clock.sleep(std.time.nanos(LOCK_AGAIN_NS))
     }
+}
+
+priv fn who_has(path: str, by: Option<place.holder.Holder>) -> str {
+    match by {
+        .Some(h) if h.is_ending => "the phux server before this one, process ${h.pid}, has not ended within ${place.holder.ENDS_WITHIN / 60_000_000_000} minutes, and ${path} is still its own: the system may be writing its crash report",
+        .Some(h) => "a phux server has ${path} already: process ${h.pid}",
+        .None => "a phux server has ${path} already, or has not quite ended",
+    }
+}
+
+/// One that ends lets go of its socket first, and of its store a moment later.
+pub fn waits_for_store(path: str) needs { std.sys.Fs, std.sys.Clock } {
+    let until = std.sys.Clock.now() + place.holder.ENDS_WITHIN
+    while std.sys.Clock.now() < until && place.holder.of("$path.lock") is .Some(h) && h.is_ending { std.sys.Clock.sleep(std.time.nanos(LOCK_AGAIN_NS)) }
 }
 
 /// Listens there. What a dead server left is taken away. What answers is not, and neither is what is no

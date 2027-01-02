@@ -27,6 +27,16 @@ test "an action that talks is about the pane it began at" {
     assert c.talking.number == 2 && c.talking.anchor == .Some(at(2))
 }
 
+test "an unanchored dialogue survives pane removal and focus changes" {
+    let c = plugged()
+    let n = c.begin_talk_unanchored("e2e.surfaces")
+    assert n == 1 && c.talking.number == 1 && c.talking.anchor is .None
+    c.client.panes.clear()
+    c.settle_talk()
+    assert c.talking.number == 1
+    assert asks(mut c, .Notify { text: "moving", failure: false }).contains("\"notified\"")
+}
+
 test "a list and a line are answered, or put away" {
     let c = talking()
     let pick: Effect = .Pick { title: "Which\x1b[2J", items: [PickItem { id: "a b", label: "One" }, PickItem { id: "c", label: "Two" }] }

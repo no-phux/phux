@@ -21,6 +21,7 @@ Package {
         Dep { name: "mail", caps: [.Fs, .Clock, .Random, .Process], allow_ffi: true }
         Dep { name: "machine", caps: [], allow_ffi: true }
         Dep { name: "phuxd", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio], allow_ffi: true }
+        Dep { name: "state", caps: [] }
         Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }
         Dep { name: "share", caps: [], allow_ffi: true }
         Dep { name: "inside", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }

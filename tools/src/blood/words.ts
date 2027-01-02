@@ -1,6 +1,7 @@
 // The words that plugins bring to phux, as somebody types them: who answers to one, and that what runs is the script and
 // nothing of phux in between. Then `phux omarchy` in a home that looks like an Omarchy desktop.
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { hostname } from "node:os";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
 import { until } from "./packed.ts";
@@ -44,6 +45,7 @@ async function words(p: Person): Promise<void> {
   await p.does("plugin", "link", "--disabled", board);
   const off = await p.phux(["board", "show"]);
   same("the word of a plugin that is off", [off.code, off.out], [2, ""]);
+  has("what turns it on", off.err, "`phux plugin enable example.board` turns it on");
   await p.does("plugin", "enable", "example.board");
 
   const typed = ["a b", "$(id)", "", "--json", "--help", "'\"", "--", "*"];
@@ -112,8 +114,44 @@ async function words(p: Person): Promise<void> {
     has("a word that is phux's", (await p.phux([word, "show"])).err, "phux: error");
     await p.does("plugin", "unlink", "example.taken");
   }
+  const alone = plugin(p, "example.alone", "alone");
+  const says = manifest("example.alone", "alone");
+  p.write("example.alone/phux-plugin.toml", says.replace("[[", 'command_default = "show"\n[['));
+  await p.does("plugin", "link", alone);
+  for (const args of [[], ["--json", "x"]]) {
+    const given = ["first", ...args].map((word) => `<${word}>`).join("");
+    has("the word alone", (await p.does("alone", ...args)).out, `${given}\n`);
+  }
+  same("no action of it", (await p.phux(["alone", "nothing"])).code, 2);
+  has(
+    "the help of its word",
+    (await p.does("alone", "--help")).out,
+    "Without an action it runs show",
+  );
+  await p.does("plugin", "unlink", "example.alone");
+
   const bad = await p.phux(["plugin", "link", plugin(p, "example.bad", "Bad Word")]);
   has("a word that is none", bad.err, "plugin command must be one word");
+}
+
+/** The question before a session ends names what a plugin has there, also when the plugin is off. */
+async function keeps(p: Person): Promise<void> {
+  const keeper = plugin(p, "example.keeps", "keeps");
+  const said = manifest("example.keeps", "keeps");
+  const kept = '[[keeps]]\nkey = "KEY"\ntitle = "a page"\nline = "KEY"\n';
+  await p.does("new", "--json", "-s", "kept", "--", "sleep", "600");
+  const page = p.write("page.md", "# A page\n");
+  await p.does("show", page, "--session", "kept");
+  // `phux show` keeps in a value of the session which tile has the file (blood/cli/cmd/show.blood).
+  const what = [hostname().split(".")[0], "document", realpathSync(page)].join("\0");
+  const key = `show.${new Bun.CryptoHasher("sha256").update(what).digest("hex").slice(0, 32)}`;
+  p.write("example.keeps/phux-plugin.toml", said + kept.replaceAll("KEY", key));
+  await p.does("plugin", "link", "--disabled", keeper);
+  const asked = await p.phux(["kill", "kept"]);
+  same("a kill that nobody agreed to", [asked.code, asked.out], [2, ""]);
+  has("what goes with the session", asked.err, "and a page (The [31mBoard): ");
+  await p.does("kill", "--yes", "kept");
+  await p.does("plugin", "unlink", "example.keeps");
 }
 
 /** A program in a block may do no more through a plugin than by itself. */
@@ -130,6 +168,7 @@ async function agent(p: Person): Promise<void> {
       () => existsSync(socket),
       () => "the server",
     );
+    await keeps(p);
     const ended = (await p.does("spawn", "--retain", "--", "true")).out.trim();
     const said: string[] = [];
     for (const [name, typed] of [

@@ -63,12 +63,19 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// The dragged session is dimmed, and a line says where it lands.
+/// The dragged session is dimmed, and a line or box says where it lands.
 priv fn pulled_to(f: desk.base.Facts, l: Landing, room: f32, mut v: ui.View<Msg>) {
     let wide = if f.list is .Some(r) { r.w - 2.0 * PAD } else { 0.0 }
     let (top, end) = (std.num.max(l.from, 0.0), std.num.min(l.from + l.high, room))
     if end > top { desk.base.lifts(f, ui.Rect.new(0.0, top, wide, end - top), mut v) }
-    if l.to is .Some(to) && to.0 >= 0.0 && to.0 <= room { desk.base.lands(f, ui.Rect.new(0.0, to.0 - 1.0, wide, 2.0), mut v) }
+    match l.to {
+        .Some(.Reorder { y, .. }) => if y >= 0.0 && y <= room { desk.base.lands(f, ui.Rect.new(0.0, y - 1.0, wide, 2.0), mut v) },
+        .Some(.Computer { top: at, high, .. }) => {
+            let (a, b) = (std.num.max(at, 0.0), std.num.min(at + high, room))
+            if b > a { desk.base.lands(f, ui.Rect.new(0.0, a, wide, b - a), mut v) }
+        },
+        .None => {},
+    }
 }
 
 /// What a plugin says of the panes. A press shows the pane.

@@ -61,14 +61,15 @@ impl AgentDetector {
     /// Identity, cheap first: the periodic full recheck runs as always, and
     /// between rechecks a `tcgetpgrp` mismatch against [`Self::last_pgid`]
     /// triggers an early one. A recycled pgid is invisible here and left to
-    /// the full recheck.
+    /// the full recheck, and so is an `exec`, which keeps the pgid, unless a
+    /// hook's report waits to hear whose it is.
     pub(super) fn maybe_identify(
         &mut self,
         now: Instant,
         master_fd: Option<RawFd>,
         pane_child_pid: Option<i32>,
     ) -> Option<DetectOutcome> {
-        if now >= self.next_identify {
+        if now >= self.next_identify || self.hook_waits(now) {
             return self.reidentify(now, master_fd, pane_child_pid);
         }
         let probed = self.identity.pgid(master_fd);

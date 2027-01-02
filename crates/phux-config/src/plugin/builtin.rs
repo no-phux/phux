@@ -23,6 +23,7 @@ pub const BUILTIN_PLUGINS: &[&str] = &[
     "browser",
     "continuum",
     "host-stats",
+    "teleport",
     "usage",
 ];
 

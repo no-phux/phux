@@ -105,7 +105,7 @@ pub fn Host.down_of(h: Host, block: wire.Block) -> Option<wire.Down> {
     let i = h.maker_named(block.made_by.creator)
     let is_up = if i is .Some(at) { h.makers[at].generation is .Some(_) } else { false }
     if if runs { h.maker_of(block) is .Some(_) } else { is_up } { return .None }
-    let why = if i is .Some(at) { h.makers[at].why.clone() } else { "it has not connected yet" }
+    let why = if i is .Some(at) { h.makers[at].why.clone() } else { state.moved_out(block.made_by.creator) ?? "it has not connected yet" }
     .Some(wire.Down { why: .Known(.CreatorAway), note: .Some(why) })
 }
 

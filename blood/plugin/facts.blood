@@ -9,6 +9,7 @@ pub fn Manifest.json(m: Manifest) -> std.json.Value {
     o.push("min_phux_version", text(m.min_phux_version))
     o.push("description", text_or_null(m.description))
     if m.command is .Some(_) { o.push("command", text_or_null(m.command)) }
+    if m.command_default is .Some(_) { o.push("command_default", text_or_null(m.command_default)) }
     o.push("manifest_path", text(m.path))
     o.push("plugin_root", text(m.root))
     o.push("platforms", config.Setting.write(m.platforms))
@@ -24,6 +25,7 @@ pub fn Manifest.json(m: Manifest) -> std.json.Value {
     o.push("themes", config.Setting.write(m.themes))
     o.push("startup", listed_json([m.startup_json(s) for s in m.startup]))
     o.push("creators", config.Setting.write(m.creators))
+    if !m.keeps.is_empty() { o.push("keeps", config.Setting.write(m.keeps)) }
     o.push("talks", config.Setting.write(m.talks))
     o.push("ui", config.Setting.write(m.ui))
     o.push("skipped", config.Setting.write(m.skipped))

@@ -9,6 +9,8 @@ priv const MOST_SAID: u64 = 10
 
 /// Every variable of this client's that an action sees.
 priv const PASSED: [str; 9] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "PHUX_BIN"]
+/// Extra host variables passed when a plugin run requests host access.
+priv const HOST_PASSED: [str; 4] = ["USER", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "PHUX_PROFILE"]
 
 pub struct Acting {
     priv runs: Vec<(u64, bphux.state.PluginRun)> = [],
@@ -46,6 +48,7 @@ priv fn action_task(r: bphux.state.PluginRun, dir: str, tag: u64, place: str, ph
     create_dirs(state)
     let env: Vec<str> = []
     for name in PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("${name}=${v}") } }
+    if r.host_access { for name in HOST_PASSED { if std.sys.Env.var(name) is .Some(v) { env.push("${name}=${v}") } } }
     if !phux.is_empty() { env.push("PHUX_BIN=${phux}") }
     for v in [("PHUX_SOCKET", "/dev/null/phux-action.sock"), ("PHUX_PLUGIN_ID", r.plugin.clone()), ("PHUX_PLUGIN_ACTION_ID", r.action.clone()), ("PHUX_PLUGIN_ROOT", r.root.clone()),
         ("PHUX_PLUGIN_STATE", state), ("PHUX_ACTION_CONTEXT", r.context.clone())] { env.push("${v.0}=${v.1}") }

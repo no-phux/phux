@@ -145,6 +145,8 @@ final class Workspace extends ContextWrapper {
 
     synchronized void close() {
         closed = true;
+        // Other screens are dark.
+        surface.setDarkStatusBarIcons(false);
         worker.shutdownNow();
         copier.shutdownNow();
         for (ParcelFileDescriptor socket : pending.values()) discard(socket);

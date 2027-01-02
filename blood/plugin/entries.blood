@@ -22,6 +22,9 @@ pub struct Package {
     pub description: Option<str> = .None,
     /// The word that this plugin brings to `phux`: with `board`, `phux board show` runs the action `show`.
     pub command: Option<str> = .None,
+    /// The action that the word runs by itself, and with options behind it.
+    @config.Setting(key: "command_default")
+    pub command_default: Option<str> = .None,
     pub platforms: Option<Vec<Platform>> = .None,
     pub build: Vec<Build> = [],
     pub agents: Vec<Agent> = [],
@@ -39,6 +42,8 @@ pub struct Package {
     pub startup: Vec<Startup> = [],
     /// Programs that make tiles. The server starts one when a tile of it is asked for.
     pub creators: Vec<Creator> = [],
+    /// What it keeps with a session. The question before a session ends names it.
+    pub keeps: Vec<Keep> = [],
     /// Programs that read the conversations of agents. The server starts one while someone looks at a conversation.
     pub talks: Vec<Talk> = [],
     /// In-app UI for the desktop app: scripts in a confined engine with only the capabilities listed.

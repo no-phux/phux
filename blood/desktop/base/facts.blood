@@ -88,6 +88,8 @@ pub struct Facts {
     pub widgets: Vec<str> = [],
     pub plugin_ask: Option<PluginAsk> = .None,
     pub plugin_card: Option<PluginCard> = .None,
+    /// An enabled plugin action accepts a session dropped onto another computer.
+    pub can_drop_session: bool = false,
 }
 
 /// What was under the pointer when a button went down: an address, or a file with `:line:column`.

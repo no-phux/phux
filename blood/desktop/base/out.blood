@@ -96,6 +96,8 @@ pub enum Ask {
     Divide { of: Edge, ratio: f32 },
     /// Puts a session where another of its computer stands, which makes room. Both are keys.
     MoveSession { line: LineId, key: str, onto: str },
+    /// Drops a dragged session onto another computer for a session-drop plugin action.
+    DropSession { from_computer: str, from_line: LineId, session: str, session_key: str, to_computer: str },
     MoveTab { on: PaneRef, to: u64 },
     /// Folds the session of that key in the list, or unfolds it.
     Fold { computer: str, key: str, on: bool },

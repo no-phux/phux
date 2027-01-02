@@ -89,6 +89,15 @@ impl AgentDetector {
         Some(DetectOutcome::Reidentified { kind, name })
     }
 
+    /// Whether a hook spoke so lately for an agent not yet identified that
+    /// [`Self::take_pending_hook`] would still believe it.
+    pub(super) fn hook_waits(&self, now: Instant) -> bool {
+        self.identified.is_none()
+            && self.pending_hook.is_some_and(|(_, reported_at)| {
+                now.saturating_duration_since(reported_at) <= HOOK_IDENTITY_GRACE
+            })
+    }
+
     /// What a hook said before identity resolved, unless it said it too long
     /// ago.
     pub(super) fn take_pending_hook(&mut self, now: Instant) -> Option<DetectedState> {
