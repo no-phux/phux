@@ -50,7 +50,7 @@
   "phux-config": {
     "allow": 13,
     "unwrap": 70,
-    "expect": 259,
+    "expect": 258,
     "sleep": 2
   },
   "phux-core": {
@@ -236,7 +236,7 @@
   "phux": {
     "allow": 38,
     "unwrap": 633,
-    "expect": 358,
+    "expect": 355,
     "sleep": 55
   }
 }

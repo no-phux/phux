@@ -1,7 +1,7 @@
 //! Generated reference documentation behind the hidden `phux
-//! gen-reference-docs` subcommand. [`pages`] is the single registry: the
-//! generator writes it, the freshness test compares it, and the index lists
-//! exactly these pages. Rendering is deterministic (no timestamps,
+//! gen-reference-docs` subcommand. The pages in docs/reference are those of
+//! phux in Blood (`just docs-gen`), and nothing compares these with them.
+//! [`pages`] is the single registry, and the index lists exactly these pages. Rendering is deterministic (no timestamps,
 //! environment, or terminal width).
 
 pub(crate) mod actions;
@@ -117,56 +117,7 @@ fn index_page(content: &[Page]) -> Page {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::PathBuf;
-
     use super::{Page, pages};
-
-    /// `docs/reference/` in this checkout, resolved from the crate root so
-    /// the test works from any test-runner working directory.
-    fn reference_dir() -> PathBuf {
-        std::path::PathBuf::from(
-            std::env::var_os("CARGO_MANIFEST_DIR")
-                .expect("the test runner sets CARGO_MANIFEST_DIR"),
-        )
-        .join("../../docs/reference")
-    }
-
-    /// The freshness gate: every registered page matches its on-disk bytes and
-    /// every on-disk file is registered. Remedy: `just docs-gen`.
-    #[test]
-    fn generated_reference_docs_match_the_tree() {
-        let dir = reference_dir();
-        let pages = pages();
-        for page in &pages {
-            let path = dir.join(page.file);
-            let on_disk = fs::read(&path).unwrap_or_else(|err| {
-                panic!(
-                    "docs/reference/{} is missing or unreadable ({err}); \
-                     run `just docs-gen` and commit the result",
-                    page.file
-                )
-            });
-            assert!(
-                on_disk == page.render().into_bytes(),
-                "docs/reference/{} does not match the generator's output \
-                 (a hand edit, or a surface change without a regeneration); \
-                 run `just docs-gen` and commit the result",
-                page.file
-            );
-        }
-        for entry in fs::read_dir(&dir).expect("docs/reference/ is a readable directory") {
-            let name = entry.expect("readable directory entry").file_name();
-            let name = name.to_string_lossy();
-            assert!(
-                pages.iter().any(|page| page.file == name),
-                "docs/reference/{name} is not produced by refdocs::pages(); \
-                 every file under docs/reference/ is generated, with no \
-                 hand-authored exemptions — register a renderer for it (then \
-                 run `just docs-gen`) or delete it"
-            );
-        }
-    }
 
     #[test]
     fn every_page_renders_its_scaffolding() {

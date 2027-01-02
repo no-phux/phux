@@ -23,34 +23,27 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[hooks.<event>]]` | Event hooks: per event name, an array of `when` predicates each paired with an action to run on match. |
 | `[[plugins]]` | Declarative plugin manifests composed into this config; each entry names a `phux-plugin.toml` path and an enabled flag. |
 | `[builtin-plugins]` | First-party plugins compiled into phux, on or off by short name (`phux plugin enable NAME`); `phux config check` warns about a name phux does not ship, which loads nothing. |
+| `[plugin-settings]` | What a plugin wants to know from you, in a table named by its id: `[plugin-settings."com.phux.browser"]`. Only the plugin reads it, so its page says what may stand there. |
 | `[[satellites]]` | Federation satellites a hub routes to: name, endpoint, token-file path, certificate pin, the client certificate a paired satellite requires, and an optional `color` like `[[remote]]`'s. |
 | `[[connector]]` | Outbound relay links this server supervises: relay endpoint, token-file path, and certificate pin. |
 | `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, the enrolled identity's paths, and `link` (`full`, `mail-only`, or `share-only`). |
-| `[share]` | Share folders this hub serves. `enabled` is on unless set false, which refuses the share channel. Each `[[share.entries]]` folder needs `name` and `path`. `joined` is `rw` (the default), `ro`, or `none`: the access a full join receives. `exclude` drops named machines from that implicit grant. An empty list exposes nothing. |
-| `[[mirrors]]` | Displays and windows a 1.x server keeps mirrored. In 2.0 it is `phux spawn --window screen`. |
-| `[[producers]]` | Commands kept running as document producers, each in its own `producer-*` session, restarted with backoff and live-reloaded. |
 | `[[remote]]` | Remote phux servers this machine attaches to, written by `phux host add` and resolved by `phux attach <name>`; `color` overrides a host's automatic colour. |
 | `[host]` | This machine as clients draw it: `color` overrides its automatic colour (`phux host color --local`). |
 | `[[projects]]` | Named projects `phux project open <name>` resolves: a checkout path and an optional out-of-repo recipe. |
-| `[[sessions]]` | A colour for a session by name, drawn beside it in the sidebar: `color` is one of the host palette's ids. |
 | `[[icons]]` | An icon drawn before a pane's name, by foreground `process` or `cwd` glob; a program-set icon comes first. |
 | `[theme]` | Free-form color slots (`slot = "color"`) consumed by the renderer. |
 | `[experimental]` | Superseded by `[labs]`; `predictive-echo` here is still read when `[labs]` leaves it unset. |
 | `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
-| `[plugin-settings]` | What a plugin wants to know from you, in a table named by its id: `[plugin-settings."com.phux.browser"]`. Only the plugin reads it, so its page says what may stand there. |
 | `[browser]` | A certificate that browsers trust, beside the one that paired devices know: `certificate = "tailscale"`, or the paths of two PEM files as `certificate` and `key`. |
 | `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
-| `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's. |
-| `[organize]` | Who judges where panes belong, on a 1.x server: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
 | `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux while a client is attached, and the Blood desktop app from looking once a day. |
+| `[rune]` | Settings the desktop app reads at launch; a key set here wins over the choice saved in the app. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
 | `[lua]` | The Rex-compatible Lua file whose actions and keys the terminal client loads, and which `phux lua` checks and runs; see docs/lua.md. |
-| `[rune]` | Settings the desktop app reads at launch; a key set here wins over the choice saved in the app. |
-| `[limits]` | Server-enforced ceilings that are not a per-pane spawn default: the largest L3 metadata value the server stores at one key. |
 
 ## Scalar keys
 
@@ -73,22 +66,14 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `defaults.browser-shim` | unset — on when the server has no screen (not macOS, and neither `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off otherwise. `true` / `false` force it |
 | `defaults.clipboard-read` | `"deny"` |
 | `defaults.clipboard-write` | `"allow"` |
-| `defaults.cwd-inheritance` | `"inherit-focused"` |
-| `defaults.event-journal-bytes` | `1048576` |
-| `defaults.event-journal-entries` | `4096` |
 | `defaults.history-bytes` | `10485760` |
 | `defaults.history-limit` | `50000` |
 | `defaults.keep-awake` | `"off"` |
 | `defaults.lock-size` | `false` |
 | `defaults.mouse` | `true` |
-| `defaults.retain-on-exit` | `false` |
-| `defaults.retain-on-exit-max` | `256` |
-| `defaults.retain-on-exit-max-secs` | `86400` |
-| `defaults.retain-on-exit-secs` | `600` |
 | `defaults.session-name-template` | `"${cwd-basename}"` |
 | `defaults.shell-integration` | `false` |
 | `defaults.term` | `"auto"` |
-| `defaults.window-size` | `"smallest"` |
 | `developer.mode` | `false` |
 | `experimental.predictive-echo` | unset — deprecated: read only when `labs.predictive-echo` is unset |
 | `forward.agent` | `false` |
@@ -99,15 +84,12 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.prefix` | `"C-a"` |
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
-| `labs.block-model` | does nothing since phux 2.0 |
 | `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
 | `labs.flood-screens` | unset — off. `true` has the app follow a flooding pane as screens, then restore its history once output stops |
 | `labs.opencode-auto-view` | unset — off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline` |
 | `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in the app on desktop and phone |
 | `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature |
 | `labs.predictive-echo` | unset — the app only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it |
-| `labs.resync-logs` | does nothing since phux 2.0 |
-| `limits.metadata-value-bytes` | `262144` |
 | `notifications.blocked` | `true` |
 | `notifications.done` | `true` |
 | `notifications.from-programs` | `"notes"` |
@@ -115,34 +97,19 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `notifications.sound` | `false` |
 | `notifications.suppress-focused` | `true` |
 | `notifications.terminal-protocol` | `"auto"` |
-| `organize.jev` | `false` |
-| `organize.jev-key-command` | unset — `TYPESAFE_API_KEY` only. An argv whose trimmed stdout is the key, run when `jev = true` and the variable is unset |
-| `organize.offline` | `false` |
 | `policy.mode` | unset — `local`, and a configured remote listener, relay connector, or workload authority location refuses to start the server. `local` admits the owner socket only; `paired` requires an enrolled workload certificate on every TLS connection |
 | `policy.tailnet-owner` | `false` |
 | `restore.on-start` | `true` |
 | `restore.program-resume` | `false` |
 | `restore.scrollback` | `0` |
-| `share.bulk-delete-limit` | `20` |
-| `share.bulk-delete-window-secs` | `10` |
-| `share.enabled` | `true` |
-| `share.max-file-bytes` | `8388608` |
-| `share.max-share-bytes` | `10737418240` |
-| `share.trash-ttl-secs` | `3600` |
-| `share.write-rate-bytes` | `33554432` |
-| `share.write-rate-window-secs` | `10` |
 | `sidebar.agents-share` | `50` |
 | `sidebar.enabled` | `true` |
-| `sidebar.hosts` | `true` |
-| `sidebar.hosts-refresh-secs` | `10` |
 | `sidebar.position` | `"left"` |
 | `sidebar.rail` | `true` |
 | `sidebar.recent-first` | `false` |
 | `sidebar.width` | `20` |
 | `status.position` | `"top"` |
 | `update.check` | `true` |
-| `voice.timeout-secs` | unset — 30. Seconds before the transcriber is killed and the request refused |
-| `voice.transcriber` | unset — `TRANSCRIBE` is refused with a remedy. An argv; `{path}` is replaced by the uploaded clip's path and stdout is the transcript |
 
 ## What a 2.0 server does nothing with
 
@@ -179,7 +146,7 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 
 ## The annotated default config
 
-The base layer embedded in the binary (the files under `crates/phux-config/src/default/`, joined in order), verbatim. `phux config init` writes a fully-commented projection of it, and `phux config show --default` prints it.
+The base layer embedded in the binary (the files under `blood/config/shipped/`, joined in order), verbatim. `phux config init` writes a fully-commented projection of it, and `phux config show --default` prints it.
 
 ```toml
 # phux default configuration.

@@ -20,20 +20,18 @@ A method needs the verbs beside it ([who can do what](../authority.md)). A creat
 | `phux.chat` | `chat` | `INPUT` | `phux.tell/1` |
 | `phux.chat` | `chat` | `INPUT+ORGANIZE` | `add`, `remove` |
 | `phux.chat` | `chat` | `OBSERVE` | `read`, `text` |
-| `phux.mission` | `board` | `CREATE+INPUT+ORGANIZE` | `start`, `auto`, `auto_add` |
-| `phux.mission` | `board` | `INPUT+ORGANIZE` | `take`, `done`, `reopen`, `brief`, `auto_off` |
 | `phux.share` | `folder` | `INPUT` | `share.write`, `share.edit`, `share.move`, `share.remove`, `share.restore` |
 | `phux.share` | `folder` | `OBSERVE` | `share.list`, `share.read`, `share.grep`, `share.changes` |
 | `phux.terminal` | `shell` | `BIND` | `answer` |
 | `phux.terminal` | `shell` | `BIND+INPUT` | `ask`, `unask`, `notify`, `conversation`, `report` |
 | `phux.terminal` | `shell` | `INPUT` | `clipboard` |
 | `phux.terminal` | `shell` | `INPUT+SIGNAL` | `signal`, `end` |
-| `phux.terminal` | `shell` | `OBSERVE` | `ports`, `GET_SCREEN`, `text` |
+| `phux.terminal` | `shell` | `OBSERVE` | `GET_SCREEN`, `text`, `ports` |
 | `phux.terminal` | `command` | `BIND` | `answer` |
 | `phux.terminal` | `command` | `BIND+INPUT` | `ask`, `unask`, `notify`, `conversation`, `report` |
 | `phux.terminal` | `command` | `INPUT` | `clipboard` |
 | `phux.terminal` | `command` | `INPUT+SIGNAL` | `signal`, `end` |
-| `phux.terminal` | `command` | `OBSERVE` | `ports`, `GET_SCREEN`, `text` |
+| `phux.terminal` | `command` | `OBSERVE` | `GET_SCREEN`, `text`, `ports` |
 | `sh.phux.document` | `document` | `INPUT` | `write` |
 | `sh.phux.document` | `document` | `OBSERVE` | `text` |
 | `sh.phux.page` | `page` | `INPUT` | `navigate`, `back`, `forward`, `reload`, `click`, `drag`, `type`, `paste`, `key`, `scroll`, `write`, `find` |

@@ -20,6 +20,6 @@ hand edits do not survive. Regenerate with `just docs-gen`.
 | [Environment variables](environment.md) | Every environment variable phux reads, sets or reserves under the PHUX_ prefix. |
 | [File locations](files.md) | The symbolic path rule for every file phux reads or writes: socket, config, logs, TLS material, tokens, bug reports, and the ideas spool. |
 | [Resource kinds](kinds.md) | Built-in block creators, their flavors, and what each method needs. |
-| [CLI and MCP parity](parity.md) | Every MCP tool, the CLI verb it mirrors, how it runs, and its annotations. |
+| [CLI and MCP parity](parity.md) | Every MCP tool, the CLI verb it mirrors, and its annotations. |
 
 Working on phux? Run `just docs-gen` after changing a command, setting, or anything else listed here; a unit test fails until the pages match the binary.

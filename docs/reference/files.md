@@ -2,12 +2,6 @@
 
 Where phux keeps its socket, config, state, logs, and credentials.
 
-<!--
-GENERATED FILE - do not edit. A unit test byte-compares this page
-against `phux gen-reference-docs` output and fails on any drift, so
-hand edits do not survive. Regenerate with `just docs-gen`.
--->
-
 phux splits its files across the XDG base directories: config (hand-written, follows you between machines), data (installed packages), runtime (expected to disappear on reboot), and state (survives across runs but is not config). Paths below are symbolic; each rule names its fallback when the environment variable is unset.
 
 ## Profiles

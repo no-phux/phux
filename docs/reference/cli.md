@@ -10,6 +10,8 @@ hand edits do not survive. Regenerate with `just docs-gen`.
 
 One section per command, in the order `phux <command> --help` would print them. The version line and hidden subcommands are left out.
 
+A plugin may bring a word of its own, with its own help: `phux omarchy` is that of the plugin `omarchy`, which comes with phux.
+
 ## `phux`
 
 ```text
@@ -57,6 +59,7 @@ Tabs and panes:
   show          Show a file or a web page as a tile
   clipboard     Copy to or paste from your own clipboard
   reopen        Bring back the pane, tab or session closed last
+  data          Keep values with a session, a pane or the server
 
 Agents:
   agent         See and drive the agents running in panes
@@ -64,7 +67,6 @@ Agents:
   ask           Report that an agent is waiting on a human
   signal        Send a signal to a pane's process group
   chat          Words between people and agents
-  mission       See who does what for one goal, and what is done
   mail          Send, read, and acknowledge mail between agents
   claim         Claim paths so other agents leave them alone
   approvals     List actions held for approval
@@ -107,9 +109,8 @@ Maintain:
   channel       Show or switch the release channel
   plugin        Manage plugin manifests in the config
   theme         Install, list, and select colour themes
-  migrate       Have your coding agent bring your terminal keys into phux
   audit         Read and verify this host's signed audit log
-  omarchy       Fit phux into an Omarchy desktop
+  migrate       Have your coding agent bring your terminal keys into phux
   lua           Run Lua configuration, plugins, and scripts
   terminfo      Install xterm-phux, the terminfo entry for panes
 
@@ -388,6 +389,7 @@ Flags:
       --format <FORMAT>  How to read `--file`. `auto` picks JSON when the first
                          non-whitespace byte is `{`.
                          [possible values: auto, json, text]
+                         (default: auto)
   -h, --help             Print help
 
 Global flags:
@@ -2376,13 +2378,15 @@ plugins' keys merged exactly as the terminal UI merges them. Prefix-table keys
 are printed after the prefix (`C-a z`). Bindings the UI would skip (a key that
 does not parse, an unknown action, a conflict) are listed as warnings on stderr.
 
-Usage: phux config keys [--json] [ACTION]
+Usage: phux config keys [--titles] [--json] [ACTION]
 
 Arguments:
   [ACTION]  Only show bindings for this action, such as `split-pane`. An older
             name finds the action it stands for (`new-window` finds `new-tab`).
 
 Flags:
+      --titles         Print `KEYS → what it does`, one line for each thing, in
+                       the words of the which-key popup. A menu can show that.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
@@ -2758,6 +2762,140 @@ Examples:
 
 See also: `phux upload` and `phux download` move a file between this machine and
 a server.
+```
+
+## `phux data`
+
+```text
+Keep values with a session, a pane or the server
+
+A value is text of at most 64 KiB under a name, such as the tasks of a session.
+It belongs to the server, or to the session, tab or pane that `-t` names, and
+goes with it. Who may see that may read it, and who may change that may write
+it.
+
+A plugin begins its names with its own ID and a slash, such as
+`acme.notes/open`. Names that begin with `phux.` are the server's. `agent`,
+`show.` and `com.phux.` are used by phux itself, and `mission` by its missions.
+
+Each write gives a value a new revision. With `--revision` a write happens only
+if it is still that one, so of two that read and write at once none is lost: the
+second ends with exit status 3, and reads again.
+
+Usage: phux data <SUBCOMMAND>
+
+Commands:
+  get   Print a value as it is
+  list  List the values and their revisions [aliases: ls]
+  rm    Remove a value [aliases: remove]
+  set   Write a value
+  help  Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux data set acme.notes/open 'fix the redirect' -t work
+
+    $ phux data get acme.notes/open -t work
+
+    $ phux data list acme.notes/ -t work --json
+
+    $ phux data set acme.notes/open - -t work --revision 7 < notes.txt
+```
+
+## `phux data get`
+
+```text
+Print a value as it is
+
+Without one it prints nothing, and exits with 1. With `--json` its revision is 0
+then, which `set --revision 0` takes for "only if there is still none".
+
+Usage: phux data get [-t --target <TARGET>] [--json] <KEY>
+
+Arguments:
+  <KEY>  Its name.
+
+Flags:
+  -t, --target <TARGET>  The session, tab or pane that it belongs to. Default:
+                         the server.
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
+```
+
+## `phux data list`
+
+```text
+List the values and their revisions
+
+Usage: phux data list [-t --target <TARGET>] [--json] [PREFIX]
+
+Arguments:
+  [PREFIX]  Only those whose names begin so.
+
+Flags:
+  -t, --target <TARGET>  The session, tab or pane that they belong to. Default:
+                         the server.
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
+```
+
+## `phux data rm`
+
+```text
+Remove a value
+
+Usage: phux data rm [-t --target <TARGET>] [--revision <N>] <KEY>
+
+Arguments:
+  <KEY>  Its name.
+
+Flags:
+  -t, --target <TARGET>  The session, tab or pane that it belongs to. Default:
+                         the server.
+      --revision <N>     Only if its revision is still N. Else exit status 3.
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
+```
+
+## `phux data set`
+
+```text
+Write a value
+
+Usage: phux data set [-t --target <TARGET>] [--revision <N>] <KEY> <VALUE>
+
+Arguments:
+  <KEY>    Its name.
+  <VALUE>  The text. `-` reads it from stdin, which keeps what is long or
+           private off the command line.
+
+Flags:
+  -t, --target <TARGET>  The session, tab or pane that it belongs to. Default:
+                         the server.
+      --revision <N>     Only if its revision is still N; 0 if there is still
+                         none. Else exit status 3.
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux deny`
@@ -3509,7 +3647,7 @@ Arguments:
   <NEW_NAME>  New local label (does not rename the machine over the network).
 
 Flags:
-      --role <ROLE>
+      --role <ROLE>    Disambiguate a name present in both registries.
                        [possible values: remote, satellite]
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
@@ -3757,33 +3895,39 @@ Arguments:
   [-- EXTRA]…    Extra arguments appended to the agent command, after `--`.
 
 Flags:
-      --list               List launchable integrations from enabled plugins and
-                           exit.
-      --print              Resolve and print the launch argv (and cwd) without
-                           spawning a pane.
-      --acp                Use the integration's declared ACP agent, never
-                           terminal input.
-      --session <SESSION>  Existing session that owns a native agent and its
-                           guardian.
-      --json               Print JSON instead of text (`phux help json`).
-      --target <TARGET>    Existing local pane beside which to place the
-                           launched pane.
-      --split <SPLIT>      Placement axis: `horizontal` stacks the panes,
-                           `vertical` places them side-by-side (requires
-                           `--target`).
-                           [possible values: horizontal, h, vertical, v]
-                           (default: horizontal)
-      --ratio <RATIO>      Fraction of the split retained by TARGET (requires
-                           `--target`).
-                           (default: 0.5)
-  -c, --cwd <DIR>          Working directory for a `working_directory =
-                           "workspace"` template. Defaults to the current
-                           directory.
-  -h, --help               Print help
+      --list                     List launchable integrations from enabled
+                                 plugins and exit.
+      --print                    Resolve and print the launch argv (and cwd)
+                                 without spawning a pane.
+      --acp                      Use the integration's declared ACP agent, never
+                                 terminal input.
+      --session <SESSION>        Open a new tab in this existing local session.
+      --name <NAME>              Call the new tab NAME.
+      --retain                   Keep the pane with its last screen after the
+                                 agent exits, until somebody removes it.
+      --idempotency-key <HEX32>  Make the launch safe to retry: a repeat with
+                                 the same key (32 hex digits) and the same
+                                 request answers the first pane instead of
+                                 starting another agent.
+      --json                     Print JSON instead of text (`phux help json`).
+      --target <TARGET>          Existing local pane beside which to place the
+                                 launched pane.
+      --split <SPLIT>            Placement axis: `horizontal` stacks the panes,
+                                 `vertical` places them side-by-side (requires
+                                 `--target`).
+                                 [possible values: horizontal, h, vertical, v]
+                                 (default: horizontal)
+      --ratio <RATIO>            Fraction of the split retained by TARGET
+                                 (requires `--target`).
+                                 (default: 0.5)
+  -c, --cwd <DIR>                Working directory for a `working_directory =
+                                 "workspace"` template. Defaults to the current
+                                 directory.
+  -h, --help                     Print help
 
 Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
+      --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
     $ phux launch --list
@@ -4218,6 +4362,8 @@ Flags:
       --operation-id <KEY>  Durable retry identity: nonzero 32-hex. Reuse only
                             with identical sender, recipients, thread and body
                             in the same work store.
+      --letter-only         Only store it, and say it in no chat among the
+                            recipients.
       --as <ADDRESS>        Speak as this address instead of this pane.
       --json                Print JSON instead of text (`phux help json`).
   -h, --help                Print help
@@ -4370,343 +4516,6 @@ Examples:
     $ phux migrate --print
 
     $ phux migrate --agent codex --source tmux
-```
-
-## `phux mission`
-
-```text
-See who does what for one goal, and what is done
-
-A mission is a session with a goal and a list of tasks. What each agent does is
-read from its block at that moment, so nobody keeps it up to date. Without a
-subcommand it shows the mission of this session, or all there are. The tasks go
-when the session is killed, and `phux kill` names them first.
-
-Exit status: 0 success; 1 refused, or a check that failed; 2 the command line
-was refused.
-
-Usage: phux mission [FLAGS] [SUBCOMMAND]
-
-Commands:
-  add     Add a task and print its number
-  auto    Let the board start the next open task by itself
-  board   Open the board as a block that every client shows
-  done    Say that a task is done, and prove it
-  drop    Take a task off the list without doing it
-  import  Bring the tasks that phux 1.x kept on this computer
-  new     Give a session a goal
-  reopen  Open a task again that was done or dropped
-  say     Say in one line how a task goes
-  show    Show a task: its brief, what was said, and its proof
-  start   Start an agent in a new tab and give it a task
-  take    Say that a block does a task
-  help    Print this message or the help of the given subcommand(s)
-
-Flags:
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-  -w, --watch              Keep showing it as it changes, until Ctrl-C. With
-                           `--json`, one document a line.
-      --json               Print JSON instead of text (`phux help json`).
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-
-Examples:
-    $ phux mission new "Ship the login page"
-
-    $ phux mission add "fix the redirect" -m "It loses the query."
-
-    $ phux mission start 1 claude-code
-
-    $ phux mission done -- just test
-```
-
-## `phux mission add`
-
-```text
-Add a task and print its number
-
-Usage: phux mission add [-m --brief <TEXT>] <TITLE>
-
-Arguments:
-  <TITLE>  One line that names it.
-
-Flags:
-  -m, --brief <TEXT>       The brief: all that whoever does it has to know. `-`
-                           reads it from stdin.
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission auto`
-
-```text
-Let the board start the next open task by itself
-
-It starts the lowest open task, as `start` does, while fewer than HOW blocks do
-tasks. It starts the tasks that are open now, and those that you add: read what
-others wrote (`show N`) before you turn it on. One that somebody else adds or
-changes waits, and the board says so. An agent that starts so gets the title and
-the brief as they were then, or nothing.
-
-It stops at the first agent that ends, does not start, or is idle for two
-minutes with its task open, and says why. Others go on. An upgrade of the server
-keeps it on, and a restart does not. Only you turn it on, or a program in a
-block of yours. It opens a board if there is none; closing that ends it.
-
-Usage: phux mission auto [--with <INTEGRATION>] <HOW>
-
-Arguments:
-  <HOW>  Agents at once, or `off`, which ends no agent.
-
-Flags:
-      --with <INTEGRATION>  Integration that it launches. Default: that of the
-                            open board, else the only one there is.
-  -h, --help                Print help
-
-Global flags:
-      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>        Colour: auto (default), always, never
-  -s, --session <SESSION>   Its session. Default: this one, or the only one
-      --json                Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission board`
-
-```text
-Open the board as a block that every client shows
-
-It stands beside this one when this is typed in the mission's session, else in a
-new tab there. It shows the mission of the session that it is in. A person takes
-a task there, starts an agent on it, and says that it is done.
-
-Usage: phux mission board [--with <INTEGRATION>]
-
-Flags:
-      --with <INTEGRATION>  Integration that its Start button launches (from
-                            `phux launch --list`). Default: the only one there
-                            is.
-  -h, --help                Print help
-
-Global flags:
-      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>        Colour: auto (default), always, never
-  -s, --session <SESSION>   Its session. Default: this one, or the only one
-      --json                Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission done`
-
-```text
-Say that a task is done, and prove it
-
-Runs the command after `--` here. The task is done only if it ends with 0, and
-keeps the command, how long it took and the commit it ran on, and the block it
-was typed in. phux waits as long as it takes. Without a command it is done and
-not checked.
-
-Usage: phux mission done [-t --task <N>] [-m --note <TEXT>] [CHECK]…
-
-Arguments:
-  [CHECK]…  The check to run, after `--`.
-
-Flags:
-  -t, --task <N>           The task's number. Default: the one that this block
-                           does.
-  -m, --note <TEXT>        One line about it.
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission drop`
-
-```text
-Take a task off the list without doing it
-
-Usage: phux mission drop <N>
-
-Arguments:
-  <N>  The task's number.
-
-Flags:
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission import`
-
-```text
-Bring the tasks that phux 1.x kept on this computer
-
-Each comes once, however often this is said. What phux 1.x kept stays where it
-is, unchanged.
-
-Usage: phux mission import [REPO]
-
-Arguments:
-  [REPO]  Only those of this repository, as phux 1.x named it:
-          `github.com/acme/web`.
-
-Flags:
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission new`
-
-```text
-Give a session a goal
-
-Without `-s` it is the session that this is typed in, else the only one, if no
-other mission runs there. Said again it changes the goal and keeps the tasks.
-The session stays from then on when its last block closes.
-
-Usage: phux mission new <GOAL>
-
-Arguments:
-  <GOAL>  What all of it is for.
-
-Flags:
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission reopen`
-
-```text
-Open a task again that was done or dropped
-
-Usage: phux mission reopen <N>
-
-Arguments:
-  <N>  The task's number.
-
-Flags:
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission say`
-
-```text
-Say in one line how a task goes
-
-Usage: phux mission say [-t --task <N>] <TEXT>
-
-Arguments:
-  <TEXT>  What works now, and what is next.
-
-Flags:
-  -t, --task <N>           The task's number. Default: the one that this block
-                           does.
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission show`
-
-```text
-Show a task: its brief, what was said, and its proof
-
-Usage: phux mission show [N]
-
-Arguments:
-  [N]  The task's number. Default: the one that this block does.
-
-Flags:
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission start`
-
-```text
-Start an agent in a new tab and give it a task
-
-The agent is told to read the task with `phux mission show`; the brief is never
-on a command line.
-
-Usage: phux mission start [-c --cwd <DIR>] <ARGS>…
-
-Arguments:
-  <N>            The task's number.
-  [INTEGRATION]  Integration to launch (from `phux launch --list`). Default: the
-                 only one there is.
-  [-- EXTRA]…    More arguments for the agent, after `--`. What it is told comes
-                 after them.
-
-Flags:
-  -c, --cwd <DIR>          The folder it works in. Default: the current one.
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
-```
-
-## `phux mission take`
-
-```text
-Say that a block does a task
-
-Usage: phux mission take [--block <TARGET>] <N>
-
-Arguments:
-  <N>  The task's number.
-
-Flags:
-      --block <TARGET>     That block. Default: the one this is typed in.
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-  -s, --session <SESSION>  Its session. Default: this one, or the only one
-      --json               Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux mv`
@@ -4870,115 +4679,6 @@ Examples:
     $ phux notify-mode @4 off
 
     $ phux notify-mode '#watchers' on
-```
-
-## `phux omarchy`
-
-```text
-Fit phux into an Omarchy desktop
-
-`setup` makes phux at home on Omarchy (<https://omarchy.org>): its keys match
-Omarchy's tmux config, its colours follow the Omarchy theme, Super+Ctrl+Return
-opens it, and its server starts with the desktop session. `remove` undoes all of
-it; your own config.toml keeps winning.
-
-Usage: phux omarchy <SUBCOMMAND>
-
-Commands:
-  keys    Print every key binding as `KEYS → what it does`, one per line
-  remove  Undo `setup`: restore the previous distro and theme selection
-  setup   Put phux in place on this Omarchy desktop
-  status  Show which parts of the Omarchy integration are in place
-  help    Print this message or the help of the given subcommand(s)
-
-Flags:
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-
-Examples:
-    $ phux omarchy setup --dry-run
-
-    $ phux omarchy setup
-
-    $ phux omarchy status
-```
-
-## `phux omarchy keys`
-
-```text
-Print every key binding as `KEYS → what it does`, one per line
-
-The input Omarchy's `omarchy-menu-select` takes, so Super+Ctrl+K can show phux's
-keys in Omarchy's own menu.
-
-Usage: phux omarchy keys
-
-Flags:
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-```
-
-## `phux omarchy remove`
-
-```text
-Undo `setup`: restore the previous distro and theme selection
-
-Also deletes the hook, the layer, and the marked Hyprland blocks.
-
-Usage: phux omarchy remove [--dry-run] [--json]
-
-Flags:
-      --dry-run        Print what would change without writing anything.
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-```
-
-## `phux omarchy setup`
-
-```text
-Put phux in place on this Omarchy desktop
-
-Safe to run again. Installs and selects a distro layer with Omarchy's tmux keys,
-follows Omarchy's current theme unless your config picks one, adds a theme hook,
-and adds marked blocks to `~/.config/hypr/bindings.lua` and `autostart.lua`.
-Text outside the marked blocks is never touched.
-
-Usage: phux omarchy setup [--dry-run] [--json]
-
-Flags:
-      --dry-run        Print what would change without writing anything.
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-```
-
-## `phux omarchy status`
-
-```text
-Show which parts of the Omarchy integration are in place
-
-Usage: phux omarchy status [--json]
-
-Flags:
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux on`
@@ -6559,14 +6259,18 @@ Inspect a resource or wait for its process to exit
 
 `show` reads one resource's record. `wait` blocks until its process ends (exit
 0), reports one already gone (exit 1), or gives up at `--timeout` (exit 124),
-and prints a cursor that resumes it. `methods` lists what the resource answers.
-None of them attaches or resizes.
+and prints a cursor that resumes it. `methods` lists what the resource answers,
+and `call` uses one. `open` makes a tile of any kind, and `made` says what an
+earlier request made. None of them attaches or resizes.
 
 Usage: phux resource <SUBCOMMAND>
 
 Commands:
+  call     Use a method of a tile, as its buttons do
   list     List durable resources in a session, including headless processes
+  made     Show what an earlier request made, by the key that it was given
   methods  List the methods a resource answers on this server
+  open     Open a tile of any kind that a creator on this server makes
   show     Show one resource: kind, lifecycle, exit, process, tags, agent
   wait     Wait until a resource's process exits
   help     Print this message or the help of the given subcommand(s)
@@ -6584,6 +6288,38 @@ Examples:
     $ phux resource wait --timeout 60 @7
 
     $ phux resource methods @7
+
+    $ phux resource open phux.chat/chat
+
+    $ phux resource call @7 reload
+```
+
+## `phux resource call`
+
+```text
+Use a method of a tile, as its buttons do
+
+`phux resource methods` lists them. What it answers prints to stdout. A
+dangerous one asks first, or takes `--yes`. It is asked once: when the answer
+doesn't come, this ends with `outcome_unknown`, and it may have been done.
+
+Usage: phux resource call [FLAGS] <ARGS>…
+
+Arguments:
+  <TARGET>  Target selector.
+  <METHOD>  Its name.
+  [ARGS]    Its arguments, as JSON. `-` reads them from stdin. Default: `{}`.
+
+Flags:
+      --yes              Say yes to a dangerous method.
+      --format <FORMAT>  What its creator calls the format of the arguments,
+                         when it takes them only under a name of its own.
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux resource list`
@@ -6595,6 +6331,29 @@ Usage: phux resource list --session <KEY>
 
 Flags:
       --session <KEY>  Full destination session key.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux resource made`
+
+```text
+Show what an earlier request made, by the key that it was given
+
+For a script that started something with `--idempotency-key` and never heard
+what came of it. With nothing under that key it exits with 1, and then nothing
+was made.
+
+Usage: phux resource made [--json] <KEY>
+
+Arguments:
+  <KEY>  The 32 hex digits that were given with `--idempotency-key`.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -6622,6 +6381,43 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux resource open`
+
+```text
+Open a tile of any kind that a creator on this server makes
+
+KIND is `CREATOR/FLAVOR`, or the flavor alone when one creator has it. The tile
+opens beside `--target`, or as a new tab in `--session`. Without either it goes
+into the session of this pane, or the one that was shown last. Its number prints
+to stdout. A tile that can't start is taken away again. A terminal is opened
+with `phux spawn`.
+
+Usage: phux resource open [FLAGS] <KIND>
+
+Arguments:
+  <KIND>  `CREATOR/FLAVOR`.
+
+Flags:
+      --target <TARGET>  Existing pane beside which to place the tile.
+      --session <NAME>   Open a new tab in this session.
+      --split <SPLIT>    Placement axis: `horizontal` stacks the panes,
+                         `vertical` places them side-by-side (requires
+                         `--target`).
+                         [possible values: horizontal, h, vertical, v]
+                         (default: vertical)
+      --ratio <RATIO>    Fraction of the split retained by TARGET (requires
+                         `--target`).
+                         (default: 0.5)
+      --options <JSON>   What its creator is told, as JSON. `-` reads it from
+                         stdin. Default: what the creator says itself.
+      --json             Print JSON instead of text (`phux help json`).
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux resource show`
@@ -8413,6 +8209,7 @@ Commands:
   install  Install a theme from a git URL or a local directory
   list     List installed and plugin-provided themes; `*` marks the selected one
            [aliases: ls]
+  off      Select no theme: phux's own colours, or those of a distro, show again
   remove   Remove an installed theme by name [aliases: rm]
   set      Select a theme: write `[theme] name` (or `file`) and signal a reload
   show     Show a theme's resolved colours, or the selected theme's when NAME is
@@ -8468,6 +8265,24 @@ List installed and plugin-provided themes; `*` marks the selected one
 Usage: phux theme list [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux theme off`
+
+```text
+Select no theme: phux's own colours, or those of a distro, show again
+
+Usage: phux theme off [--file] [--json]
+
+Flags:
+      --file           Only stop following a colors.toml, so that a theme that
+                       the config names shows again
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 

@@ -9,7 +9,8 @@
 //! builds the argv from them (`crates/phux-mcp/src/cli_inputs.rs`). A tool
 //! that runs its verb only on a 2.0 server has a schema of its own, so of that
 //! verb only the names of the arguments are here. A test byte-compares the
-//! file with this rendering; remedy: `just docs-gen`.
+//! file with this rendering; remedy: `gen-reference-docs`
+//! of phux in Rust, and then `just docs-gen`, as the pages are not its own.
 
 use serde_json::{Map, Value, json};
 use usage::DoubleDash;
@@ -18,7 +19,7 @@ use usage::spec::CommandMeta;
 use crate::Cli;
 use phux_mcp::tool_table::{Exec, Surface, TOOLS};
 
-/// Where `just docs-gen` writes the file, relative to the checkout root.
+/// Where `gen-reference-docs` writes the file, relative to the checkout root.
 pub(crate) const FILE: &str = "crates/phux-mcp/src/cli_inputs.json";
 
 /// Render the file: one entry per verb that a tool may run, keys sorted at
@@ -180,7 +181,7 @@ fn sorted(value: Value) -> Value {
 mod tests {
     use std::path::PathBuf;
 
-    /// The checked-in file is this rendering. Remedy: `just docs-gen`.
+    /// The checked-in file is this rendering. Remedy: see above.
     #[test]
     fn checked_in_cli_inputs_match_the_usage_spec() {
         let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
@@ -188,7 +189,7 @@ mod tests {
             std::fs::read_to_string(root.join("../..").join(super::FILE)).unwrap_or_default();
         assert!(
             on_disk == super::render(),
-            "{} is stale; run `just docs-gen` and commit it",
+            "{} is stale; run `cargo run -p phux -- gen-reference-docs`, then `just docs-gen`, and commit it",
             super::FILE
         );
     }

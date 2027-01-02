@@ -84,9 +84,11 @@ A change is on disk before anyone hears of it
 ## Missions
 
 A mission is a session with a goal and a list of tasks, for several agents
-that work on one thing over hours:
+that work on one thing over hours. `phux mission` comes with the plugin phux
+Missions, which is off until you turn it on:
 
 ```sh
+phux plugin enable mission
 phux mission new "Ship the login page"
 phux mission add "fix the redirect" -m "It loses the query. Prove it with just test."
 phux mission start 1 claude-code     # a new tab with an agent that does task 1

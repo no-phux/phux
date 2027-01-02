@@ -84,6 +84,7 @@ beforeAll(() => {
     "docs/reference/cli.md",
     "# CLI\n\n## `phux agent`\n\n## `phux agent wait`\n\nUsage: phux agent <SUBCOMMAND>\n\n## `phux agent show`\n",
   );
+  write("plugins/board/phux-plugin.toml", 'id = "x.board"\ncommand = "board"\n');
   write(
     "docs/Parent/Leaf.md",
     '# Target\n\n## Build cache (mbx)\n\n## Repeat\n\n## Repeat\n\n<a id="explicit"></a>\n',

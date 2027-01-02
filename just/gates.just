@@ -167,7 +167,8 @@ docs-check *ARGS:
 [group('gates')]
 [doc('Regenerate reference pages from the CLI, config, and action catalogs.')]
 docs-gen:
-    cargo run -q -p phux --bin phux -- gen-reference-docs
+    bun tools/main.ts blood-ready phux target/blood/phux --without-page
+    target/blood/phux gen-reference-docs
 
 
 # Regenerate the design-token exports after editing crates/phux-design/tokens/src
