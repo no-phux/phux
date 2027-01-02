@@ -3,13 +3,28 @@ description: Install the verified jdix CLI for cache-only tools on Linux x86_64.
 runs:
   using: composite
   steps:
+    # Ours first, so that no job waits for GitHub's downloads. The digest below counts for either.
+    - id: ours
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/jdix.tar.gz
+        key: jdix-1.1.0-x86_64-linux
     - shell: bash
       run: |
         set -euo pipefail
+        archive="$RUNNER_TEMP/jdix.tar.gz"
+        digest=bd09897583dc601f3acced1bcd3e3bbbead860580bfd6cb1ed40c2d1e8133e14
+        if ! sha256sum -c - <<<"$digest  $archive"; then
+          curl -fsSL --retry 3 --retry-all-errors -o "$archive" \
+            https://github.com/jdx/jdix/releases/download/v1.1.0/jdix-x86_64-unknown-linux-musl.tar.gz
+          sha256sum -c - <<<"$digest  $archive"
+        fi
         cd "$(mktemp -d "$RUNNER_TEMP/jdix.XXXXXXXX")"
-        curl -fsSL --retry 3 --retry-all-errors -o jdix.tar.gz \
-          https://github.com/jdx/jdix/releases/download/v1.1.0/jdix-x86_64-unknown-linux-musl.tar.gz
-        echo 'bd09897583dc601f3acced1bcd3e3bbbead860580bfd6cb1ed40c2d1e8133e14  jdix.tar.gz' | sha256sum -c -
-        tar -xzf jdix.tar.gz jdix
+        tar -xzf "$archive" jdix
         ./jdix --version
         echo "$PWD" >> "$GITHUB_PATH"
+    - if: github.ref == 'refs/heads/main' && steps.ours.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/jdix.tar.gz
+        key: jdix-1.1.0-x86_64-linux
