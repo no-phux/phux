@@ -60,8 +60,7 @@ fn nobodys_mission_is_lost() -> Tested {
     crosses(&here, server.id(), &programs.blood)?;
     here.does(&["send-keys", &pane, "in Blood", "Enter"])?;
     let left = here.phux(&["snapshot", &tile])?;
-    let said = String::from_utf8_lossy(&left.stderr);
-    assert!(said.contains("Your tasks are kept."), "{said}");
+    assert!(left.err.contains("Your tasks are kept."), "{left:?}");
     let mail = [
         "mail", "send", "bob", "-m", "hello", "-t", "a", "--as", "ann",
     ];
