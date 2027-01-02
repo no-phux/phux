@@ -9,6 +9,10 @@ on:
         description: An earlier run of this workflow, whose builds are updated to these too
         required: false
         type: string
+      from-version:
+        description: A release that is out, such as 2.0.4, from which it is updated to these too
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -68,6 +72,7 @@ jobs:
     with:
       unsigned: true
       from-run: ${{ inputs.from-run }}
+      from-version: ${{ inputs.from-version }}
 
   stage:
     needs: [plan, cli-build, desk-build]

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Updates the phux and Phux Blood that people have to those of a numbered release, before it is out, while a server
+# Updates the phux and the desktop app that people have to those of a numbered release, before it is out, while a server
 # runs. `phux update` must end well, and what runs in the server goes on. It asks the phux of before, so then the new
 # one takes the server over by itself with `phux upgrade`. A release 1.x has no app, and its server goes on beside the
 # one of 2.0, with what runs in it.
 #
 # usage: stable-update.sh DIST FROM     each holds phux-vX.Y.Z-TARGET, phux-desktop-vX.Y.Z-TARGET and, for a Mac,
 #                                       phux-server-vX.Y.Z-TARGET. FROM is the release that is out.
+#
+# On a Mac the app is open meanwhile. It gets its name of now, and what led to it still does (renamed.sh). Then phux goes
+# back to FROM, which has to find the app too.
 #
 # In a try DIST may have the version of FROM: then it is served as the one after it. UNSIGNED=true is for a try without
 # Apple's certificate. Needs jq, minisign and perl.
@@ -23,7 +26,7 @@ for name in $(env | sed -nE 's/^((PHUX|XDG)_[A-Z0-9_]*)=.*/\1/p'); do unset "$na
 bin="$work/home/.local/bin"
 phux() { "$bin/phux" "$@"; }
 pid=
-trap 'phux server stop --yes >/dev/null 2>&1 || true; [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "${work:?}"' EXIT
+trap '[ -z "${open_pid:-}" ] || kill "$open_pid" 2>/dev/null || true; phux server stop --yes >/dev/null 2>&1 || true; [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "${work:?}"' EXIT
 export SERVED="$work/served" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" SHELL=/bin/sh
 export PHUX_NO_SERVICE=1 PHUX_NO_UPDATE_CHECK=1 PHUX_NO_AUTO_LISTEN=1 PHUX_REQUIRE_SIGNATURE=1
 mkdir -p "$SERVED" "$work/tools" "$HOME/.config/phux" "$work/apps"
@@ -59,7 +62,13 @@ installer_with_key "$work/key.pub" "$work/install.sh"
 # The app of before may be of a try too.
 [ "$mac$unsigned" != 11 ] || without_certificate "$work/install.sh"
 sh "$work/install.sh" ${with[@]+"${with[@]}"} --no-repo --no-modify-path --install-dir "$bin"
-[ -z "${with[*]-}" ] || [ "$(cat "$work/apps/$app/$build")" = "v$old" ] || fail "the app is not $old"
+# An app up to 2.1.0 has its former name on a Mac.
+was_app="$app" now_app="$app"
+if [ "$mac" -eq 1 ]; then
+  now_app=Phux.app
+  ! LC_ALL=C grep -aqF .phux-older-app "$bin/phux" || was_app=Phux.app
+fi
+[ -z "${with[*]-}" ] || [ "$(cat "$work/apps/$was_app/$build")" = "v$old" ] || fail "the app is not $old"
 takes_key "$bin/phux" "$(tail -n 1 "$work/key.pub")" "$unsigned"
 
 until_ok() { # COMMAND...: it may take 20 seconds
@@ -128,6 +137,12 @@ pid="$(server)"
 is_from "$old" || fail "the server runs $(runs)"
 goes_on "before the update" before
 echo "ok    $old is installed, and its server runs $(runs)"
+cp "$bin/phux" "$work/before"
+if [ "$mac" -eq 1 ]; then
+  # shellcheck source=packaging/blood-desktop/renamed.sh
+  source "$here/renamed.sh"
+  leads_to "$was_app"
+fi
 
 served=$new
 if [ "$new" = "$old" ]; then
@@ -140,8 +155,9 @@ fi
 serve_stable "$new" "$work/key"
 ends_well update
 is_installed "$new" "$served"
-[ "$(cat "$work/apps/$app/$build")" = "v$new" ] || fail "the app is still $(cat "$work/apps/$app/$build")"
-"$work/apps/$app/$program" --version
+[ "$(cat "$work/apps/$now_app/$build")" = "v$new" ] || fail "the app is not $new: $(ls -A "$work/apps")"
+"$work/apps/$now_app/$program" --version
+[ "$mac" -eq 0 ] || still_leads_to "$now_app" "$was_app" "$new" "after the update"
 until_ok is_from "$new" || fail "after the update the server runs $(runs)"
 goes_on "after the update" updated
 echo "ok    phux update brought $new and its app, and the server went on with it"
@@ -150,3 +166,12 @@ ends_well upgrade
 until_ok is_from "$new" || fail "after phux upgrade the server runs $(runs)"
 goes_on "after phux upgrade" upgraded
 echo "ok    the new phux took the server over by itself"
+
+# The server may stay with the later build, which then says so with a 2.
+phux update --rollback || [ "$?" -eq 2 ] || fail "phux update --rollback did not work"
+cmp "$work/before" "$bin/phux" || fail "phux is not that of $old again"
+[ "$(cat "$work/apps/$was_app/$build")" = "v$old" ] || fail "the app is not $old again: $(ls -A "$work/apps")"
+phux update --check | tee "$work/check"
+grep -q '^desktop:  .* is ready' "$work/check" || fail "the phux of $old does not find its app"
+[ "$mac" -eq 0 ] || still_leads_to "$was_app" "$now_app" "$old" "after the way back"
+echo "ok    phux went back to $old, and finds its app"

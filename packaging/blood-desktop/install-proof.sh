@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Installs a packed Phux Blood as a person does, uses it with a server of its own, updates it, goes back and
+# Installs the packed desktop app as a person does, uses it with a server of its own, updates it, goes back and
 # removes it, all with the published commands. Goes on after a failure; exits 1 if anything did not work.
 #
 # usage: install-proof.sh KIT DIST OUT_DIR     KIT is what proof-phux.sh made, DIST holds the app's archive
 #
 # The archive is the update. What is installed first is the same app under another build's name. SIGNED=1
 # wants Apple's certificate and notarization, and that Gatekeeper takes the app. FROM holds the archive of an
-# earlier build, to be installed first in its place. RUST_APP names an installed
-# app of Rust that must stay as it is, on a Mac. Needs jq, minisign and what linux-proof.sh needs. On a Mac it
+# earlier build, to be installed first in its place. OLDER_APP names the installed app before this one on a Mac,
+# which must be put aside whole. Needs jq, minisign and what linux-proof.sh needs. On a Mac it
 # writes to the Applications folder of the person who runs it.
 set -uo pipefail
 [ "$#" -eq 3 ] || { sed -n '5p' "$0" >&2; exit 2; }
-here="$(cd "$(dirname "$0")" && pwd)"
-root="$(cd "$here/../.." && pwd)"
+# shellcheck source=packaging/blood-desktop/served.sh
+source "$(dirname "$0")/served.sh"
 mkdir -p "$3"
 kit="$(cd "$1" && pwd)" dist="$(cd "$2" && pwd)" out="$(cd "$3" && pwd)"
 results="$out/results.txt"
@@ -25,10 +25,9 @@ check() { # NAME COMMAND...
   shift
   if said="$("$@" 2>&1)"; then say "ok    $name"; else say "FAIL  $name: $(tail -4 <<<"$said" | tr '\n' ' ' | cut -c1-600)"; fi
 }
-sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -c1-64; }
 
 work="$(mktemp -d)" && work="$(cd "$work" && pwd -P)" || exit 2
-server= two=
+server="" two=""
 trap 'for pid in $server $two; do kill "$pid" 2>/dev/null; done; rm -rf "${work:?}"' EXIT
 archive="$(find "$dist" -name 'phux-desktop-*.tar.gz')"
 stem="$(basename "$archive" .tar.gz)"
@@ -46,26 +45,13 @@ fi
 
 export SERVED="$work/served"
 mkdir -p "$SERVED" "$work/old" "$work/new" "$work/app" "$work/first" "$work/tools"
-cat >"$work/tools/curl" <<'CURL'
-#!/bin/sh
-out=- url=
-while [ "$#" -gt 0 ]; do
-  case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac
-  shift
-done
-file="$SERVED/${url##*/}"
-[ -f "$file" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
-if [ "$out" = - ]; then cat "$file"; else cp "$file" "$out"; fi
-CURL
-chmod 755 "$work/tools/curl"
+serving_curl "$work/tools/curl"
 # With an earlier phux that people have, its server is updated.
 cp "$kit/phux" "$work/old/phux"
 [ ! -f "$kit/earlier" ] || cp "$kit/earlier" "$work/old/phux"
 LC_ALL=C perl -pe "s/$old/$new/g" "$kit/phux" >"$work/new/phux"
 [ "$mac" -eq 0 ] || codesign --force --sign - "$work/new/phux" 2>/dev/null
 chmod 755 "$work"/{old,new}/*
-if [ "$mac" -eq 1 ]; then app="Phux Blood.app" build=Contents/Resources/phux-build program=Contents/MacOS/phux-blood
-else app=phux-blood build=phux-build program=phux-blood; fi
 tar -xzf "$archive" -C "$work/app" --strip-components 1
 check "the archive says which build it is" grep -qx "$channel.$new" "$work/app/$app/$build"
 if [ -n "$earlier" ]; then
@@ -124,28 +110,40 @@ export XDG_RUNTIME_DIR="$work/run" PATH="$work/tools:$bin:$PATH" PHUX_SOCKET="$w
 phux() { "$bin/phux" "$@"; }
 if [ "$mac" -eq 1 ]; then
   if [ -w /Applications ]; then place=/Applications; else place="$HOME/Applications"; fi
-  rust="${RUST_APP:-}"
+  older="${OLDER_APP:-}" aside="$place/.phux-older-app"
 else
   place="$HOME/.local/share"
-  rust="$place/phux-rune"
-  mkdir -p "$rust" "$place/applications"
-  echo rust >"$rust/phux-rune"
-  sed 's|^Exec=phux-rune|Exec=/bin/sh|' "$root/packaging/blood-desktop/sh.phux.rune.desktop" >"$place/applications/sh.phux.rune.desktop"
+  older="$place/applications/sh.phux.rune.desktop" aside="$place/applications/.phux-older-app"
+  mkdir -p "$place/phux-rune" "$place/applications"
+  echo older >"$place/phux-rune/phux-rune"
+  sed 's|^Exec=phux-rune|Exec=/bin/sh|' "$root/packaging/blood-desktop/sh.phux.rune.desktop" >"$older"
   xdg-mime default sh.phux.rune.desktop x-scheme-handler/phux
 fi
 installed="$place/$app"
 if [ -e "$installed" ]; then echo "install-proof.sh: $installed is there already" >&2; exit 2; fi
-others() { # What there is of the Rust app
-  { find "$rust" -type f -print0 | sort -z | xargs -0 cksum; [ "$mac" -eq 1 ] || cat "$place/applications/sh.phux.rune.desktop"; } | cksum
+settled() { # A phux up to 2.1.0 has a Mac's app by its former name
+  installed="$place/$app"
+  [ "$mac" -eq 0 ] || [ ! -f "$place/Phux.app/$build" ] || installed="$place/Phux.app"
 }
-[ -z "$rust" ] || before="$(others)"
+all_of() { { (cd "$1" 2>/dev/null && find . -type f -print0 | sort -z | xargs -0 cksum) || cksum <"$1"; } | cksum; } # FILE|DIR
+knows() { LC_ALL=C grep -aqF .phux-older-app "$bin/phux"; }
+one_app() { # Whether what phux shows is called Phux, and what was there before is aside, whole
+  [ "$mac" -eq 1 ] || grep -qx 'Name=Phux' "$place/applications/sh.phux.blood.desktop" || return 1
+  [ "$mac" -eq 0 ] || { [ "$installed" = "$place/Phux.app" ] && [ ! -e "$place/$app" ]; } || { ls -A "$place"; return 1; }
+  [ -z "$older" ] || [ "$(all_of "$aside")" = "$before" ]
+}
+[ -z "$older" ] || before="$(all_of "$older")"
 [ "$mac" -eq 0 ] || check "compile the probe" xcrun swiftc -O -swift-version 5 -o "$work/mac-probe" "$here/mac-probe.swift"
-links() { # rust|blood: that app opens them
+links() { # older|ours: that app opens them
   local got want
-  [ -n "$rust" ] || return 0
+  [ -n "$older" ] || return 0
   if [ "$mac" -eq 1 ]; then got="$("$work/mac-probe" handler phux)"; else got="$(xdg-mime query default x-scheme-handler/phux)"; fi
-  case "$1$mac" in blood1) want="$installed" ;; blood0) want=sh.phux.blood.desktop ;; rust1) want="$rust" ;; *) want=sh.phux.rune.desktop ;; esac
+  case "$1$mac" in ours1) want="$installed" ;; ours0) want=sh.phux.blood.desktop ;; older1) want="$older" ;; *) want=sh.phux.rune.desktop ;; esac
   [ "$got" = "$want" ] || { echo "$got opens them, not $want"; return 1; }
+}
+until_ok() { # COMMAND...: it may take 20 seconds
+  local tries=100
+  until "$@"; do tries=$((tries - 1)); [ "$tries" -gt 0 ] || return 1; sleep 0.2; done
 }
 is() { # PHUX [APP]: the builds that are installed
   [ "$(cat "$installed/$build")" = "$channel.${2:-$1}" ] && LC_ALL=C grep -aqF "$1" "$bin/phux"
@@ -170,7 +168,7 @@ if [ "$mac" -eq 1 ]; then
   if env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel "$channel" >"$out/ad-hoc.txt" 2>&1; then
     say "FAIL  the installer takes an app that is only sealed ad hoc"
   fi
-  check "an app that is only sealed ad hoc is refused, and that is said" grep -q 'Apple has not notarized this Phux Blood as ours; nothing was installed' "$out/ad-hoc.txt"
+  check "an app that is only sealed ad hoc is refused, and that is said" grep -q 'Apple has not notarized this app as ours; nothing was installed' "$out/ad-hoc.txt"
   check "and nothing of it is there" bash -c '! [ -e "$1" ] && ! [ -e "$2" ]' _ "$installed" "$bin/phux"
   if [ "${SIGNED:-0}" != 1 ] || [ -z "$earlier" ]; then
     installer="$kit/install-unsigned.sh"
@@ -183,9 +181,15 @@ line="$(grep -E '^curl .*/install .*--app$' "$root/docs/blood-desktop.md") --cha
 cp "$installer" "$SERVED/install"
 say "      $line"
 check "install it with the line of docs/blood-desktop.md" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" bash -o pipefail -c "${line:?}"
+settled
 check "the app and phux are of one build" is "$old" "$old_app"
-check "the Rust app still opens phux:// links" links rust
-[ "$mac" -eq 1 ] || check "the menu shows Phux Blood" grep -qx 'Name=Phux Blood' "$place/applications/sh.phux.blood.desktop"
+if knows; then
+  check "one app is there, called Phux, and the older one is aside" one_app
+  check "it opens phux:// links in place of the older one" until_ok links ours
+else
+  say "      the phux before this one is installed: it leaves the older app"
+  check "the older app still opens phux:// links" links older
+fi
 "$bin/phux" server >"$out/server.log" 2>&1 &
 server=$!
 for _ in $(seq 100); do phux ls >/dev/null 2>&1 && break; sleep 0.1; done
@@ -196,10 +200,6 @@ check "start a session" "$bin/phux" new --json -s proof -- /bin/sh
 # Where phux looks for it by itself, so an update has to find it.
 two() { "$bin/phux" --socket "$XDG_RUNTIME_DIR/phux/phux2.sock" "$@"; }
 two_pid() { two status --json | jq -er .pid; }
-until_ok() { # COMMAND...: it may take 20 seconds
-  local tries=100
-  until "$@"; do tries=$((tries - 1)); [ "$tries" -gt 0 ] || return 1; sleep 0.2; done
-}
 shows() { two snapshot "$1" | grep -qx "$2"; }
 says() { # SESSION WORD: a command there says it
   two send-keys "$1" "echo ${2:0:1}''${2:1}" Enter && until_ok shows "$1" "$2"
@@ -238,14 +238,13 @@ two_goes_on "before an update"
 [ "$mac" -eq 0 ] || check "it runs from its app" bash -c 'ps -o command= -p "$1" | grep -F "/Versions/Current/phux Server.app/"' _ "$two"
 
 check "the person gives it the links" "$installed/$program" --open-links
-check "Phux Blood opens phux:// links" links blood
-[ -z "$rust" ] || check "and gives them back" "$installed/$program" --open-links sh.phux.rune
-check "the Rust app opens them again" links rust
+check "it opens phux:// links" links ours
 
 updates() { # FILE ARGUMENT...
   local file="$out/$1"
   shift
   phux update "$@" >"$file" 2>&1 || say "FAIL  phux update $*: $(tail -3 "$file" | tr '\n' ' ')"
+  settled
 }
 upgrades() { # WHEN: what phux update did was asked by the phux of before, and this is the new one
   check "$1, the new phux takes the server of 2.0 over by itself" two upgrade
@@ -269,12 +268,13 @@ if [ "$channel" != blood ]; then
 fi
 publish "$new" "$new"
 updates check.txt --check
-check "phux update --check says that there is a newer app" grep -q 'a newer Phux Blood is ready' "$out/check.txt"
+check "phux update --check says that there is a newer app" grep -qE 'a newer Phux (Blood|app) is ready' "$out/check.txt"
 updates update.txt
-check "phux update brings the app, and says so" grep -q 'Phux Blood updated' "$out/update.txt"
+check "phux update brings the app, and says so" grep -qE 'Phux( Blood)? updated' "$out/update.txt"
 check "both are the new build" is "$new"
+check "one app is there, called Phux, and the older one is aside, whole" one_app
 check "the session goes on" goes_on
-check "the update did not take the links" links rust
+check "it opens phux:// links under its name" until_ok links ours
 # The new build, which nobody has opened here before. The one of before went through this when it was new.
 use updated
 if [ "$mac" -eq 1 ]; then
@@ -291,8 +291,9 @@ if [ "$mac" -eq 1 ]; then
 fi
 
 updates rollback.txt --rollback
-check "phux update --rollback says that the app went back" grep -q "Phux Blood went back" "$out/rollback.txt"
+check "phux update --rollback says that the app went back" grep -q "Phux went back" "$out/rollback.txt"
 check "both are the old build again" is "$old" "$old_app"
+[ "$mac" -eq 0 ] || knows || check "the phux of before finds the app by its former name" test "$installed" = "$place/$app"
 # A build of before may not read what a later one hands over. Then the server says so, and goes on. Any other
 # refusal is a fault. This branch goes when the build that is out writes what the one before it reads.
 if grep -q 'phux2.sock: the running server refused the handoff: .*cannot resume this server' "$out/rollback.txt"; then
@@ -342,15 +343,15 @@ if [ "$channel" = blood ]; then
 fi
 publish "$new"
 updates taken-back.txt
-check "phux update says when the channel has no app any more" grep -q 'has no Phux Blood now' "$out/taken-back.txt"
+check "phux update says when the channel has no app any more" grep -q 'has no desktop app now' "$out/taken-back.txt"
 check "and leaves both as they are" is "$new"
 
 # As docs/install-options.md says it.
-rm -rf "${place:?}/${app:?}" "${place:?}/.phux-blood-previous"
+rm -rf "${installed:?}" "${place:?}/.phux-blood-previous"
 [ "$mac" -eq 1 ] || rm -f "${place:?}/applications/sh.phux.blood.desktop"
 check "nothing of it stays" bash -c '! find "$1" -maxdepth 2 -iname "*phux*blood*" | grep .' _ "$place"
-[ -z "$rust" ] || check "the Rust app has every file as before" test "$(others)" = "$before"
+[ "$mac" -eq 1 ] || check "the program of the older app is still there" grep -qx older "$place/phux-rune/phux-rune"
 check "the session goes on without it" goes_on
 updates update-without.txt
-check "phux update no longer speaks of it" bash -c '! grep -i "phux blood" "$1"' _ "$out/update-without.txt"
+check "phux update no longer speaks of it" bash -c '! grep "^desktop:" "$1"' _ "$out/update-without.txt"
 if grep -q '^FAIL' "$results"; then exit 1; fi

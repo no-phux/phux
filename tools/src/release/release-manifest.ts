@@ -356,7 +356,7 @@ function publishDesktop(channel: CommitChannel, sha: string, dist: string): void
   uploadBuilt(channel, dist, built);
   publishManifest(manifest(channel, phux, now(), desktopEntry(version, sha)), current);
   prune(channel, [sha, previous || sha], DESKTOP_FAMILIES);
-  console.log(`published Phux Blood ${version} at ${sha} on ${channel}`);
+  console.log(`published the desktop app ${version} at ${sha} on ${channel}`);
 }
 
 /**
@@ -407,10 +407,10 @@ export const releaseManifest: Command = {
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
   next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel;
-                                           with --no-desktop the channel has no Phux Blood after it;
+                                           with --no-desktop the channel has no desktop app after it;
                                            --built-by RUN names the run that built it in the notes
   next-desktop|blood-desktop --sha SHA --dist DIR
-                                           publish Phux Blood built at SHA to that channel
+                                           publish the desktop app built at SHA to that channel
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
