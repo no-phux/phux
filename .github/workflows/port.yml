@@ -1,0 +1,24 @@
+# Only for the rehearsal: there and back on a Mac, with the archive that the rehearsal built.
+name: port
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  back:
+    name: there and back on a Mac
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-aarch64-apple-darwin
+          path: dist
+          run-id: "53296864964"
+          github-token: ${{ github.token }}
+      - run: brew install --quiet minisign
+      - run: bash packaging/blood-desktop/there-and-back.sh dist "$(jq -r .version .config/released-phux.json)"

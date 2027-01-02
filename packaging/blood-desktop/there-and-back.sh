@@ -46,7 +46,10 @@ takes_key "$bin/phux" "$(tail -n 1 "$work/key.pub")"
 
 # A server that others reach over QUIC, and a device that is paired with it and has a phux and a home of its own.
 at="127.0.0.1:$((20000 + RANDOM % 20000))"
-PHUX_WS_SECURE=1 PHUX_SSH="$HOME.box/ssh" phux server --session first --quic "$at" >"$work/server.log" 2>&1 &
+# On a Mac the server is the program in its own app, as phux itself starts it.
+serving="$bin/phux"
+[ "$mac" -eq 0 ] || serving="$HOME/Library/Application Support/sh.phux/Server/Versions/v$stable/phux Server.app/Contents/MacOS/phux"
+PHUX_WS_SECURE=1 PHUX_SSH="$HOME.box/ssh" "$serving" server --session first --quic "$at" >"$work/server.log" 2>&1 &
 serves=$!
 until_ok phux status --json >/dev/null 2>&1 || fail "no server: $(cat "$work/server.log")"
 begins
