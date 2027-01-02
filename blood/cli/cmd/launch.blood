@@ -29,9 +29,9 @@ pub struct Launch {
     /// Call the new tab NAME.
     @phux.Verb(flag: "--name", value: "NAME", conflicts: "--list, --print, --acp, --target")
     pub name: Option<str>,
-    /// Keep the pane inspectable after the agent exits, as in `phux spawn`.
-    @phux.Verb(flag: "--retain", value: "DURATION", bare: "0", conflicts: "--list, --print, --acp")
-    pub retain: Option<phux.spawn.Keep>,
+    /// Keep the pane with its last screen after the agent exits, until somebody removes it.
+    @phux.Verb(flag: "--retain", conflicts: "--list, --print, --acp")
+    pub retain: bool,
     /// Make the launch safe to retry: a repeat with the same key (32 hex digits) and the same request answers the first
     /// pane instead of starting another agent.
     @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--list, --print, --acp")
@@ -119,7 +119,7 @@ pub fn run(c: Launch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let env: Vec<phux.Assignment> = if talk is .Some(t) { [t.variable.clone()] } else { [] }
     let record: Option<str> = if talk is .Some(t) { .Some(t.record.clone()) } else { .None }
     let o = phux.link.terminal(argv, .Some(found.cwd.clone()), env, record)?
-    if c.retain is .Some(_) { o.block.on_end = .Keep }
+    if c.retain { o.block.on_end = .Keep }
     let made = l.put(o, operation, at)?
     let id = made.number()?
     if out.json { out.answer(Launched { terminal_id: id, integration: found.integration.clone(), plugin: found.plugin.clone(), argv }); return 0 }

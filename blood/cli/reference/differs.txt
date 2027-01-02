@@ -100,8 +100,8 @@
 +                                  terminal input.
 +       --session <SESSION>        Open a new tab in this existing local session.
 +       --name <NAME>              Call the new tab NAME.
-+       --retain [DURATION]        Keep the pane inspectable after the agent
-+                                  exits, as in `phux spawn`.
++       --retain                   Keep the pane with its last screen after the
++                                  agent exits, until somebody removes it.
 +       --idempotency-key <HEX32>  Make the launch safe to retry: a repeat with
 +                                  the same key (32 hex digits) and the same
 +                                  request answers the first pane instead of
