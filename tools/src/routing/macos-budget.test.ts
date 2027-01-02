@@ -199,7 +199,9 @@ test("dynamic matrices cannot silently reduce the Apple budget", () => {
   for (const matrix of [
     expression,
     { include: expression },
+    { include: [expression] },
     { shard: [1, 2], exclude: expression },
+    { shard: [1, 2], exclude: [expression] },
   ]) {
     const legs = (runner: string) =>
       appleLegs("build", { "runs-on": runner, strategy: { matrix } });

@@ -98,6 +98,7 @@ function bootstrapCompiler(pin: BloodPin, stage: string): string {
       "-fsSL",
       "--retry",
       "3",
+      "--retry-all-errors",
       "--connect-timeout",
       "20",
       "--max-time",

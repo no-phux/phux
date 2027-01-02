@@ -67,7 +67,7 @@ runs:
         set -euo pipefail
         out="$RUNNER_TEMP/wgpu-native"
         zip="$RUNNER_TEMP/wgpu-native.zip"
-        curl -fsSL --retry 3 -o "$zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$TAG/wgpu-linux-$ARCH-release.zip"
+        curl -fsSL --retry 3 --retry-all-errors -o "$zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$TAG/wgpu-linux-$ARCH-release.zip"
         echo "$DIGEST  $zip" | sha256sum --check
         unzip -qo "$zip" 'include/*' 'lib/*.so' -d "$out"
         (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)

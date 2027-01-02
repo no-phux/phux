@@ -41,9 +41,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
   rehearsal before `next` switches, and not first with what `next` gives out.
 - The iPhone app at this server, over QUIC and over WSS, left and opened again.
-- Over iroh, when pairing and for hub mail: a client that hears late why it was refused still says so, and not only that the
-  connection was reset. Over QUIC it does.
-- Each kind killed, started again and upgraded: shares, linked computers, the conversation of an agent, tiles of a plugin.
 
 ## Goes in with the switch itself
 

@@ -59,7 +59,15 @@ function download(tag: string, archive: string, directory: string): void {
   const gh = ["gh", "release", "download", tag, "-R", REPO, "-p", archive];
   if (sh([...gh, "-D", directory, "--clobber"]).code === 0) return;
   const url = `https://github.com/${REPO}/releases/download/${tag}/${archive}`;
-  const limits = ["--retry", "3", "--connect-timeout", "20", "--max-time", "600"];
+  const limits = [
+    "--retry",
+    "3",
+    "--retry-all-errors",
+    "--connect-timeout",
+    "20",
+    "--max-time",
+    "600",
+  ];
   step(["curl", "-fsSL", ...limits, url, "-o", archive], directory);
 }
 

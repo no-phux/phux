@@ -1,5 +1,5 @@
 {
-  ".": "2.2.0",
+  ".": "2.2.2",
   "integrations/pi": "0.14.0",
   "integrations/opencode-v2": "0.17.1",
   "integrations/claude": "0.10.1",
