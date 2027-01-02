@@ -1,0 +1,343 @@
+/// WASM FFI surface for the live in-browser phux workspace. Holds the real `bphux` client
+/// (`Core`, `Input`, `Screen`) wired directly in-process to the in-memory Protocol 2 `Server`,
+/// exposing the same FFI contract as `blood/web` plus `phux_focus_session` and `phux_summary`.
+namespace live
+
+priv struct Tab {
+    core: bphux.state.Core,
+    input: bphux.input.Input,
+    screen: bphux.screen.Screen,
+    server: Server,
+    seed: Vec<u8>,
+    light: bool = false,
+    greeted: bool = false,
+    whole: bool = true,
+    second: i64 = 0,
+    send: std.bytes.Bytes,
+    cells: std.bytes.Bytes,
+    told: std.bytes.Bytes,
+    opens: std.bytes.Bytes,
+    why: std.bytes.Bytes,
+    summary: std.bytes.Bytes,
+}
+
+// What `phux_step` answers, added up (identical bitmask to `blood/web`).
+priv const ENDED: u32 = 1
+priv const ELSEWHERE: u32 = 2
+priv const MORE: u32 = 4
+priv const PLACED: u32 = 8
+priv const GREETED: u32 = 16
+priv const WATCHES: u32 = 32
+
+priv const MAX_PUMP_ROUNDS: u64 = 16
+
+priv fn outer(light: bool) -> bphux.screen.Outer {
+    let (ink, paper) = if light { (0x1Fu8, 0xFFu8) } else { (0xE6u8, 0x11u8) }
+    bphux.screen.Outer {
+        light,
+        foreground: .Some(bphux.screen.Rgb { r: ink, g: ink, b: ink }),
+        background: .Some(bphux.screen.Rgb { r: paper, g: paper, b: paper }),
+    }
+}
+
+priv fn begun(cols: u64, rows: u64, seed: [u8], now_ns: u64) -> bphux.state.Core {
+    let core = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed.to_vec())
+    core.now_ns = now_ns
+    core
+}
+
+/// Opens a live in-browser phux workspace backed by an in-memory Protocol 2 server.
+@export("phux_open")
+pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], _comes: u32, now_ns: u64) -> u64 {
+    let target = std.text.from_utf8_lossy(name)
+    let core = begun(cols.to_u64(), rows.to_u64(), seed, now_ns)
+    core.opens = true
+    core.look_everywhere()
+    core.meet(bphux.server.Link.new(if target.is_empty() { "work" } else { target }, .Joins))
+    let config: Vec<str> = []
+    let input = bphux.input.Input.new(config)
+    let screen = bphux.screen.Screen.new([], outer(false))
+    core.client.sidebar_from = screen.look.sidebar_from()
+    let server = Server.new()
+    std.hot.box_new<Tab>(Tab {
+        core,
+        input,
+        screen,
+        server,
+        seed: seed.to_vec(),
+        send: std.bytes.Bytes.new(),
+        cells: std.bytes.Bytes.new(),
+        told: std.bytes.Bytes.new(),
+        opens: std.bytes.Bytes.new(),
+        why: std.bytes.Bytes.new(),
+        summary: std.bytes.Bytes.new(),
+    })
+}
+
+/// Closes the live workspace and frees its resources.
+@export("phux_close")
+pub fn close(handle: u64) { let _ = std.hot.try_box_drop<Tab>(handle) }
+
+/// Feeds terminal input (Kitty keys, SGR mouse, pastes, focus) into `bphux.input.Input`.
+@export("phux_type")
+pub fn typed(handle: u64, bytes: [u8], now_ns: u64) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.core.now_ns = now_ns
+    t.input.feed(bytes, now_ns)
+}
+
+/// Resizes the canvas in character cells and pixel cell size.
+@export("phux_resize")
+pub fn resize(handle: u64, cols: u32, rows: u32, width: u32, height: u32) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.core.cell = .Some((width.to_u64(), height.to_u64()))
+    t.core.resize_window(std.num.max(cols.to_u64(), 1), std.num.max(rows.to_u64(), 1))
+    t.screen.anew()
+    t.whole = true
+}
+
+/// Switches between dark and light themes.
+@export("phux_colors")
+pub fn colors(handle: u64, light: bool) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.light = light
+    t.dress()
+}
+
+/// Switches directly to a named session in-memory (helper for surrounding page chrome).
+@export("phux_focus_session")
+pub fn focus_session(handle: u64, name: [u8], now_ns: u64) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    let want = std.text.from_utf8_lossy(name)
+    if want.is_empty() || want == t.core.client.session.name { return }
+    t.core.now_ns = now_ns
+    t.core.go = .Some(.Name { name: want })
+}
+
+/// Refreshes the compact JSON workspace summary (readable at `which = 5`) and returns its length.
+@export("phux_summary")
+pub fn summary(handle: u64) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return 0 }
+    defer std.hot.box_put<Tab>(handle, move t)
+    t.refresh_summary()
+    t.summary.len().to_u32()
+}
+
+/// Advances input, pumps Protocol 2 frames between client and in-memory server, and paints cells.
+@export("phux_step")
+pub fn step(handle: u64, now_ns: u64, local_secs: i64) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return ENDED }
+    defer std.hot.box_put<Tab>(handle, move t)
+    if (if t.core.wake() is .Some(due) { now_ns >= due } else { false }) || local_secs != t.second { t.whole = true }
+    t.second = local_secs
+    t.core.now_ns = now_ns
+    t.act()
+    t.core.settle()
+    t.refuse()
+    if std.mem.take(mut t.core.opening) is .Some(o) { t.open_page(o) }
+    t.maybe_switch(now_ns)
+    t.pump(now_ns)
+    t.fit_panes()
+    t.pump(now_ns)
+    t.paint(local_secs)
+    t.core.contents_shown()
+    t.refresh_summary()
+    t.state()
+}
+
+/// In how many milliseconds `phux_step` has work due even if nothing happens.
+@export("phux_wait")
+pub fn wait(handle: u64, now_ns: u64) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return 1000 }
+    defer std.hot.box_put<Tab>(handle, move t)
+    let at = now_ns + 1_000_000_000
+    for due in [t.core.wake(), t.input.wake(t.core.client)] { if due is .Some(d) { at = std.num.min(at, d) } }
+    if at <= now_ns { 0 } else { ((at - now_ns + 999_999) / 1_000_000).to_u32() }
+}
+
+/// Byte length of output buffer `which`: 0 `send`, 1 `cells`, 2 `told`, 3 `opens`, 4 `why`, 5 `summary`.
+@export("phux_size")
+pub fn size(handle: u64, which: u32) -> u32 {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return 0 }
+    defer std.hot.box_put<Tab>(handle, move t)
+    (match which {
+        0 => t.send.len(),
+        1 => t.cells.len(),
+        2 => t.told.len(),
+        3 => t.opens.len(),
+        4 => t.why.len(),
+        _ => t.summary.len(),
+    }).to_u32()
+}
+
+/// Copies output buffer `which` into `to` and empties it.
+@export("phux_take")
+pub fn take(handle: u64, which: u32, mut to: [u8]) {
+    let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
+    defer std.hot.box_put<Tab>(handle, move t)
+    let from = t.out(which)
+    for i in 0..std.num.min(to.len(), from.len()) { to[i] = from.byte(i) }
+}
+
+priv fn Tab.out(mut t: Tab, which: u32) -> std.bytes.Bytes {
+    match which {
+        0 => std.mem.take(mut t.send),
+        1 => std.mem.take(mut t.cells),
+        2 => std.mem.take(mut t.told),
+        3 => std.mem.take(mut t.opens),
+        4 => std.mem.take(mut t.why),
+        _ => std.mem.take(mut t.summary),
+    }
+}
+
+priv fn Tab.dress(mut t: Tab) {
+    t.screen.restyle([], outer(t.light))
+    t.screen.anew()
+    t.whole = true
+}
+
+priv fn Tab.refresh_summary(mut t: Tab) {
+    t.summary.clear()
+    t.summary.push_str(t.server.summary_json())
+}
+
+priv fn Tab.act(mut t: Tab) {
+    let now = t.core.now_ns
+    if t.input.wake(t.core.client) is .Some(at) {
+        if now >= at {
+            for a in t.input.tick(t.core.client, now) { t.core.act(a); t.whole = true }
+        }
+    }
+    while t.core.placed && t.core.go is .None && t.input.next(t.core.client, t.screen, now) is .Some(acts) {
+        if acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || t.reads_back() { t.whole = true }
+        for a in acts { t.core.act(a) }
+    }
+}
+
+priv fn Tab.reads_back(t: Tab) -> bool {
+    let .Some(id) = t.core.client.focus() else { return false }
+    if t.core.client.pane(id) is .Some(p) { p.scroll != 0 } else { false }
+}
+
+priv fn Tab.refuse(mut t: Tab) {
+    let asked = !t.core.errands.is_empty() || !t.core.running.is_empty()
+    t.core.errands.clear()
+    t.core.running.clear()
+    if asked { t.core.say(.Warning, "This needs a local phux install (try: curl -fsSL https://phux.sh/install | sh)") }
+}
+
+priv fn Tab.open_page(mut t: Tab, o: bphux.state.Opening) {
+    if o.port is .Some(_) { t.core.say(.Warning, "Local ports are only reachable from your own machine"); return }
+    t.opens.clear()
+    t.opens.push_str(o.url)
+}
+
+/// Performs an instant in-process reconnect when the user switches or creates a session.
+priv fn Tab.maybe_switch(mut t: Tab, now_ns: u64) {
+    if std.mem.take(mut t.core.leave_for) is .Some((_, name)) {
+        t.core.go = .Some(.Name { name })
+    }
+    let .Some(to) = std.mem.take(mut t.core.go) else { return }
+    let label = match to {
+        .Name { name } => name.clone(),
+        .Create { name, .. } => name.clone(),
+        .Last | .Id { .. } => "work",
+    }
+    t.server.reset_connection()
+    t.greeted = false
+    let link = std.mem.take(mut t.core.link)
+    let next_link = bphux.net.link_to(to, link, .Joins)
+    let cell = t.core.cell
+    let new_core = begun(t.core.client.cols, t.core.client.rows, t.seed, now_ns)
+    let old_core = std.mem.replace(mut t.core, begun(1, 1, t.seed, now_ns))
+    t.core = bphux.net.carried(move new_core, mut old_core, .Some(move next_link), 0)
+    t.core.cell = cell
+    t.screen.anew()
+    t.whole = true
+    t.server.log_event("switch", "{\"session\":${std.json.encode(label)}}")
+}
+
+/// Pumps all queued Protocol 2 frames between `t.core.out` and `t.server.out` until quiescent.
+priv fn Tab.pump(mut t: Tab, now_ns: u64) {
+    for _ in 0..MAX_PUMP_ROUNDS {
+        let progressed = false
+        if !t.core.out.is_empty() {
+            progressed = true
+            let outgoing = std.mem.take(mut t.core.out)
+            let bytes = outgoing.view_of()
+            let at: u64 = 0
+            while at < bytes.len() {
+                let n = (try { bphux.frame_len(bytes, at)? } catch { std.Malformed { .. } => .None }) ?? { break }
+                let kind = bytes[at + 4]
+                let body = bytes[at + 5..at + 4 + n]
+                t.server.receive(kind, body, now_ns)
+                at += 4 + n
+            }
+        }
+        if !t.server.out.is_empty() {
+            progressed = true
+            let incoming = std.mem.take(mut t.server.out)
+            let bytes = incoming.view_of()
+            let at: u64 = 0
+            while at < bytes.len() {
+                let n = (try { bphux.frame_len(bytes, at)? } catch { std.Malformed { .. } => .None }) ?? { break }
+                let kind = bytes[at + 4]
+                let body = bytes[at + 5..at + 4 + n]
+                if kind != bphux.PONG {
+                    try {
+                        t.core.apply(kind, body)?
+                        if kind == bphux.HELLO_OK { t.greeted = true; t.dress() }
+                    } catch { std.Malformed { .. } => t.core.say(.Warning, "Malformed Protocol 2 frame from in-memory server") }
+                }
+                at += 4 + n
+            }
+        }
+        t.core.settle()
+        if !progressed { break }
+    }
+}
+
+/// Computes pane rects and tells `Core.fit` so `VIEW_OPEN` frames are emitted before painting.
+priv fn Tab.fit_panes(mut t: Tab) {
+    if !t.core.placed { return }
+    t.core.area = t.screen.area(t.core.client)
+    let tiling = t.screen.tiling(t.core.client)
+    if tiling.too_small() { return }
+    let spots: Vec<bphux.state.Spot> = []
+    for p in tiling.tiles { spots.push(bphux.state.Spot { pane: p.pane.clone(), rect: p.rect }) }
+    t.core.fit(spots)
+    t.core.dress(t.screen.look.theme.buttons())
+}
+
+priv fn Tab.paint(mut t: Tab, local_secs: i64) {
+    t.told.push_bytes(t.core.tty.view_of())
+    t.core.tty.clear()
+    let whole = std.mem.replace(mut t.whole, false) || t.core.touched || t.screen.pictures.busy()
+    let printed = t.core.printed
+    t.core.touched = false
+    t.core.printed = false
+    if !whole && !printed { return }
+    if !t.core.placed { return }
+    t.fit_panes()
+    t.screen.pictures.now_ns = t.core.now_ns
+    t.screen.show(t.core.client, whole, local_secs, mut t.cells, mut t.told)
+}
+
+priv fn Tab.state(mut t: Tab) -> u32 {
+    if t.core.client.connection is .Ended { why } {
+        t.why.clear()
+        t.why.push_str(why)
+        return ENDED
+    }
+    let all: u32 = 0
+    if t.core.go is .Some(_) { all |= ELSEWHERE }
+    if t.screen.pictures.busy() { all |= MORE }
+    if t.core.placed { all |= PLACED }
+    if t.greeted { all |= GREETED }
+    if t.core.client.watches { all |= WATCHES }
+    all
+}

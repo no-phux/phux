@@ -1,0 +1,186 @@
+/// Seeded live workspace, pane factory, and interactive input routing for `blood/live`.
+namespace live
+
+priv const SHELL_PROMPT: str = "\x1b[1;36m~/phux\x1b[0m \x1b[2m(main)\x1b[0m \x1b[32m$\x1b[0m "
+priv const MINI_PROMPT: str = "\x1b[1;35mphall@mini\x1b[0m \x1b[2m~/srv\x1b[0m \x1b[32m$\x1b[0m "
+
+priv const README_BANNER: str = "\x1b[1;37mphux\x1b[0m \x1b[2m· terminal, agent & tool multiplexer (protocol 2.0 in wasm)\x1b[0m\r\n\x1b[2m────────────────────────────────────────────────────────────────\x1b[0m\r\n\x1b[36minstall\x1b[0m  curl -fsSL https://phux.sh/install | sh\r\n\x1b[36mdesktop\x1b[0m  phux --app        \x1b[2m(native GPU client)\x1b[0m\r\n\x1b[36mweb\x1b[0m      phux web          \x1b[2m(stream your machine to a browser)\x1b[0m\r\n\r\n\x1b[1mkeys\x1b[0m     \x1b[33mC-a Space\x1b[0m palette  \x1b[33mC-a %\x1b[0m split  \x1b[33mC-a \"\x1b[0m split down\r\n         \x1b[33mC-a x\x1b[0m close  \x1b[33mC-a c\x1b[0m new tab  \x1b[33mC-a s\x1b[0m sessions  \x1b[2mclick any pane\x1b[0m\r\n\r\n\x1b[2mTry typing: help · phux ls · phux status · phux new demo\x1b[0m\r\n"
+
+priv const AGENT_BANNER: str = "\x1b[1;33m● claude\x1b[0m \x1b[2m· ~/phux · blood/live\x1b[0m\r\n\x1b[2m──────────────────────────────────────────\x1b[0m\r\n\x1b[2m▸\x1b[0m Read \x1b[36mblood/client/server/wire.blood\x1b[0m\r\n\x1b[2m▸\x1b[0m Wired in-memory Protocol 2 server\r\n\x1b[32m+  142 lines\x1b[0m \x1b[2min blood/live/server.blood\x1b[0m\r\n\r\n\x1b[1;33m? Needs approval\x1b[0m  Run \x1b[1mblood test .\x1b[0m in live workspace?\r\n  \x1b[32m[1/y]\x1b[0m Allow once   \x1b[36m[2]\x1b[0m Allow session   \x1b[31m[n]\x1b[0m Reject\r\n\x1b[2m› \x1b[0m"
+
+priv const EVENTS_BANNER: str = "\x1b[1;36m◈ events\x1b[0m \x1b[2m· protocol 2.0 stream (live)\x1b[0m\r\n\x1b[2m──────────────────────────────────────────\x1b[0m\r\n"
+
+priv const MINI_API_BANNER: str = "\x1b[1;35m◆ mini\x1b[0m \x1b[2m· mac-mini.tailnet · arm64-darwin\x1b[0m\r\n\x1b[2m──────────────────────────────────────────\x1b[0m\r\n\x1b[32m●\x1b[0m api-edge     \x1b[2m:8443   up 14d   0.4ms p50\x1b[0m\r\n\x1b[32m●\x1b[0m phux-server  \x1b[2mv2.0    2 sessions  5 panes\x1b[0m\r\n\x1b[32m●\x1b[0m runner-arm64 \x1b[2midle    last job ok (11s)\x1b[0m\r\n\r\n\x1b[2mTry: status · logs · phux ls · uname · help\x1b[0m\r\n"
+
+priv const MINI_BUILD_BANNER: str = "\x1b[1;35m◆ mini · build\x1b[0m \x1b[2m· remote worker log\x1b[0m\r\n\x1b[2m──────────────────────────────────────────\x1b[0m\r\n\x1b[2m02:14:01\x1b[0m blood build --release --target wasm32\r\n\x1b[2m02:14:04\x1b[0m \x1b[32m✓\x1b[0m compiled bphux + live (opt=z)\r\n\x1b[2m02:14:05\x1b[0m \x1b[32m✓\x1b[0m phux-edge relay connected via tailnet\r\n\x1b[2m02:14:05\x1b[0m \x1b[36m▸\x1b[0m watching for remote builds...\r\n"
+
+/// Populates the initial `work` and `mini` sessions so the workspace is alive from frame 1.
+pub fn Server.seed_workspace(mut s: Server) {
+    // Session 1: `work` (default active session, 3 cleanly tiled panes)
+    let work_key = s.fresh_key(1)
+    let dev_tab = s.fresh_key(2)
+
+    let readme = s.make_pane(work_key, "readme", "phux · overview", "~/phux", .Shell)
+    readme.foreground = "zsh"
+    readme.buf.push_str(README_BANNER)
+    readme.buf.push_str(SHELL_PROMPT)
+    let readme_key = readme.key
+
+    let claude = s.make_pane(work_key, "claude", "claude · blood/live", "~/phux", .Agent)
+    claude.activity = "needs_you"
+    claude.agent = "claude"
+    claude.foreground = "claude"
+    claude.own_shell = false
+    claude.ask = .Some(Ask {
+        id: "approve-patch",
+        revision: 1,
+        title: "Run blood test on live workspace?",
+        body: "claude wants to run `blood test .` in ~/phux/blood/live to verify the in-memory Protocol 2 server.",
+        options: [
+            ("allow", "Allow once", "Run blood test . now"),
+            ("always", "Allow session", "Allow blood test commands in this session"),
+            ("reject", "Reject", "Cancel and wait for instructions"),
+        ],
+    })
+    claude.buf.push_str(AGENT_BANNER)
+    let claude_key = claude.key
+
+    let events = s.make_pane(work_key, "events", "events · protocol 2.0", "~/phux", .Events)
+    events.foreground = "phux"
+    events.own_shell = false
+    events.activity = "working"
+    events.buf.push_str(EVENTS_BANNER)
+    let events_key = events.key
+    s.events_pane = events_key
+
+    s.panes.push(move readme)
+    s.panes.push(move claude)
+    s.panes.push(move events)
+
+    // Left 54%: readme shell; Right 46%: claude (top 56%) over events (bottom 44%).
+    let right_col = bphux.server.Layout.Split {
+        dir: .Vertical,
+        share: 5600,
+        first: .Leaf { stack: bphux.server.Stack { blocks: [claude_key], front: 0 } },
+        second: .Leaf { stack: bphux.server.Stack { blocks: [events_key], front: 0 } },
+    }
+    let work_layout = bphux.server.Layout.Split {
+        dir: .Horizontal,
+        share: 5400,
+        first: .Leaf { stack: bphux.server.Stack { blocks: [readme_key], front: 0 } },
+        second: right_col,
+    }
+    s.sessions.push(Session {
+        key: work_key,
+        name: "work",
+        directory: "~/phux",
+        tabs: [ServerTab { key: dev_tab, session: work_key, name: "dev", layout: work_layout }],
+        created: 1700000001000,
+        shown: 1700000002000,
+    })
+
+    // Session 2: `mini` (second session representing a remote machine)
+    let mini_key = s.fresh_key(1)
+    let prod_tab = s.fresh_key(2)
+
+    let mini_api = s.make_pane(mini_key, "mini · api", "phall@mini · ~/srv", "~/srv", .Remote)
+    mini_api.foreground = "ssh"
+    mini_api.branch = "prod"
+    mini_api.buf.push_str(MINI_API_BANNER)
+    mini_api.buf.push_str(MINI_PROMPT)
+    let mini_api_key = mini_api.key
+
+    let mini_build = s.make_pane(mini_key, "mini · build", "mini · worker", "~/srv", .Build)
+    mini_build.foreground = "blood"
+    mini_build.own_shell = false
+    mini_build.activity = "working"
+    mini_build.branch = "prod"
+    mini_build.buf.push_str(MINI_BUILD_BANNER)
+    let mini_build_key = mini_build.key
+
+    s.panes.push(move mini_api)
+    s.panes.push(move mini_build)
+
+    let mini_layout = bphux.server.Layout.Split {
+        dir: .Horizontal,
+        share: 5500,
+        first: .Leaf { stack: bphux.server.Stack { blocks: [mini_api_key], front: 0 } },
+        second: .Leaf { stack: bphux.server.Stack { blocks: [mini_build_key], front: 0 } },
+    }
+    s.sessions.push(Session {
+        key: mini_key,
+        name: "mini",
+        directory: "~/srv",
+        tabs: [ServerTab { key: prod_tab, session: mini_key, name: "prod", layout: mini_layout }],
+        created: 1700000000000,
+        shown: 1700000000500,
+    })
+
+    s.active_session = .Some(work_key)
+    s.active_tab = .Some(dev_tab)
+    s.active_pane = .Some(readme_key)
+
+    s.log_event("hello", "{\"proto\":\"2.0\",\"mode\":\"wasm\",\"sessions\":2}")
+    s.log_event("ask", "{\"pane\":\"@2\",\"agent\":\"claude\",\"state\":\"needs_you\"}")
+}
+
+priv fn Server.make_pane(mut s: Server, session: bphux.server.Key, name: str, title: str, directory: str, kind: PaneKind) -> Pane {
+    let key = s.fresh_key(3)
+    let alias = s.fresh_alias()
+    Pane {
+        key,
+        alias,
+        session,
+        name: name.clone(),
+        title: title.clone(),
+        directory: directory.clone(),
+        kind,
+        buf: std.bytes.Bytes.new(),
+    }
+}
+
+/// Creates a fresh interactive shell pane for splits, new tabs, and new sessions.
+pub fn Server.new_shell_pane(mut s: Server, session: bphux.server.Key, name: str, directory: str) -> Pane {
+    let p = s.make_pane(session, name, "${name} · ${directory}", directory, .Shell)
+    p.buf.push_str("\x1b[2mphux pane @${p.alias} · type `help` or `phux ls`\x1b[0m\r\n")
+    p.buf.push_str(SHELL_PROMPT)
+    p
+}
+
+// --- Interactive input routing ---
+
+/// Handles one key press decoded from `terminal.event/1`.
+pub fn Server.handle_key(mut s: Server, i: u64, code: u32, mods: u16, text: str, unshifted: u32, now_ns: u64) {
+    if i >= s.panes.len() { return }
+    let kind = s.panes[i].kind
+    match kind {
+        .Shell | .Remote => s.shell_key(i, code, mods, text, unshifted, now_ns),
+        .Agent => s.agent_key(i, code, mods, text, unshifted, now_ns),
+        .Events => s.events_key(i, code, text),
+        .Build => s.build_key(i, code, text),
+    }
+}
+
+/// Handles pasted text decoded from `terminal.event/1`.
+pub fn Server.handle_paste(mut s: Server, i: u64, text: str, now_ns: u64) {
+    if i >= s.panes.len() { return }
+    for ch in text.chars() {
+        if ch == 10 || ch == 13 {
+            s.handle_key(i, bphux.input.K_ENTER, 0, "", 13, now_ns)
+        } else if ch >= 32 && ch < 127 {
+            let letter = std.text.from_scalar(ch)
+            s.handle_key(i, 0, 0, letter, ch, now_ns)
+        }
+    }
+}
+
+priv fn prompt_of(kind: PaneKind) -> str {
+    if kind is .Remote { MINI_PROMPT } else { SHELL_PROMPT }
+}
+
+priv fn typed_char(text: str, unshifted: u32, mods: u16) -> str {
+    if (mods & (bphux.input.CTRL | bphux.input.ALT | bphux.input.SUPER)) != 0 { return "" }
+    if !text.is_empty() { return text.clone() }
+    if unshifted >= 32 && unshifted < 127 { return std.text.from_scalar(unshifted) }
+    ""
+}
