@@ -96,6 +96,6 @@ test "what this phux lacks is called so, and nothing that it has" {
 
 test "whoever asks for missions reads that they are kept, and where" {
     let no = phux.no_missions("/home/ann/.local/state/phux.two/main")
-    assert no.message == "this phux has no missions"
-    assert no.remedy.starts_with("your tasks are not lost: they are kept with their sessions, in /home/ann/.local/state/phux.two/main\n")
+    assert no.code == "plugin_off" && no.exit == 2 && no.message == "Missions come back as a plugin. Your tasks are kept."
+    assert no.remedy.starts_with("they are with their sessions, in /home/ann/.local/state/phux.two/main\n")
 }

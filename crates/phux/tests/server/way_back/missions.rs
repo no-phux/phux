@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use super::{Programs, Tested, crosses, makes, says};
 use crate::line::Computer;
 
@@ -46,6 +48,11 @@ fn nobodys_mission_is_lost() -> Tested {
     here.does(&["mission", "say", "half of it", "-t", "1"])?;
     here.does(&["mission", "done", "-t", "2", "--", "echo", "fine"])?;
     here.does(&["mission", "drop", "3"])?;
+    let tile: Value = serde_json::from_str(&says(
+        &here,
+        &["mission", "board", "-s", "work", "--json"],
+    )?)?;
+    let tile = format!("@{}", tile["terminal_id"]);
     let board = || says(&here, &["mission", "--json"]);
     let was = board()?;
     for word in ["half of it", "echo", "dropped", "two lines"] {
@@ -54,6 +61,9 @@ fn nobodys_mission_is_lost() -> Tested {
 
     crosses(&here, server.id(), &programs.blood)?;
     here.does(&["send-keys", &pane, "in Blood", "Enter"])?;
+    let left = here.phux(&["snapshot", &tile])?;
+    let said = String::from_utf8_lossy(&left.stderr);
+    assert!(said.contains("Your tasks are kept."), "{said}");
     let mail = [
         "mail", "send", "bob", "-m", "hello", "-t", "a", "--as", "ann",
     ];
