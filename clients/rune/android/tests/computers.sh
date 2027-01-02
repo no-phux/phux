@@ -33,6 +33,7 @@ javac --release 17 -cp "$tmp:$api" -d "$tmp/typing" tests/typing/*.java
 java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.TypingTest
 java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.IconsTest
 java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.PageTest
+java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.HoldTest
 
 # Link only the recognizer, without the Android renderer or a running JVM.
 jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}
@@ -50,7 +51,7 @@ esac
 "${BLOOD_CC:-clang}" -std=gnu2x -O2 -ffunction-sections "$strip" \
     -I"$jdk/include" -I"$jdk/include/$platform" -I"$ui/.." tests/gestures.c -lm -o "$tmp/gestures"
 "$tmp/gestures"
-echo "Android swipe recognition passed"
+echo "Android swipe and hold recognition passed"
 
 # The Activity itself, which loads the transport. An empty library stands in for that.
 "${BLOOD_CC:-clang}" -shared -x c /dev/null -o "$tmp/libphux_rune_android.$lib"

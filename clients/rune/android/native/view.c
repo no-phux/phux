@@ -29,6 +29,7 @@ extern void phux_native_save(uint64_t);
 extern void phux_native_back(uint64_t);
 extern void phux_native_resize(uint64_t, float, float, float, bool);
 extern void phux_native_hand(uint64_t, float, float, float, float, bool);
+extern void phux_native_hold(uint64_t, float, float);
 extern void phux_native_event(uint64_t, uint32_t, uint32_t, int32_t, int32_t, uint64_t);
 extern uint32_t phux_native_turn(uint64_t);
 extern uint32_t phux_native_writes(uint64_t);
@@ -54,7 +55,7 @@ static _Thread_local struct {
     float font_scale, density;
     struct {
         float x, y, dx, dy, direction;
-        bool finger, swiping;
+        bool finger, swiping, held;
     } touch;
     uint32_t writes;
 } view;
@@ -116,6 +117,16 @@ uint64_t blood_android_snapshot(uint64_t h, uint8_t *out, size_t cap) {
     return 0;
 }
 
+static void send_order(const uint8_t *data, size_t n) {
+    JNIEnv *env = view.env;
+    jbyteArray bytes = (*env)->NewByteArray(env, n);
+    if (!bytes)
+        return;
+    (*env)->SetByteArrayRegion(env, bytes, 0, n, (const jbyte *)data);
+    (*env)->CallVoidMethod(env, view.owner, view.order, bytes);
+    (*env)->DeleteLocalRef(env, bytes);
+}
+
 static void orders(uint64_t h) {
     JNIEnv *env = view.env;
     uint8_t small[1024];
@@ -130,15 +141,9 @@ static void orders(uint64_t h) {
                 return;
             phux_native_order(h, data, n);
         }
-        jbyteArray bytes = (*env)->NewByteArray(env, n);
-        if (bytes)
-            (*env)->SetByteArrayRegion(env, bytes, 0, n, (const jbyte *)data);
+        send_order(data, n);
         if (data != small)
             free(data);
-        if (!bytes)
-            return;
-        (*env)->CallVoidMethod(env, view.owner, view.order, bytes);
-        (*env)->DeleteLocalRef(env, bytes);
     }
 }
 
@@ -163,8 +168,20 @@ static void connected(uint64_t h, uint32_t line) {
         phux_native_no_way(h, line, lost, sizeof lost - 1);
 }
 
+// The finger has rested. As on the iPhone it selects, unless it carries something: then, and once it
+// scrolls or is gone, `pane` is false. What it does next goes to Blood as moves, and is no tap.
+static void hold(uint64_t h) {
+    static const uint8_t felt[] = "{\"what\":\"hold\"}";
+    if (!view.pane)
+        return;
+    view.pane = false;
+    view.touch.held = true;
+    phux_native_hold(h, view.touch.x, view.touch.y);
+    send_order(felt, sizeof felt - 1);
+}
+
 // Workspace.java sends these through BloodView.postEvent, in order with touch.
-enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY, BACK, PASTE, LOOK };
+enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY, BACK, PASTE, LOOK, HOLD };
 static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uint64_t now, bool reduced) {
     uint32_t n = 0;
     if (len >= 4)
@@ -200,6 +217,9 @@ static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uin
     case LOOK:
         if (look(bytes, len))
             phux_native_look(h, view.dark, reduced, view.font_scale);
+        break;
+    case HOLD:
+        hold(h);
         break;
     }
 }
@@ -270,12 +290,27 @@ static bool finish_swipe(uint64_t h, const uint8_t *bytes, size_t len) {
         phux_native_swipe(h, view.touch.x, view.touch.y, view.touch.dx, true);
 }
 
+// A finger can leave its place before BloodView hears, with the next tick, that it is held.
+static void drag(uint64_t h, uint32_t phase, int32_t a, int32_t b, uint64_t now) {
+    view.touch.x += a / 16.f;
+    view.touch.y += b / 16.f;
+    uint32_t kind = phase == UI_WHEEL_PHASE_ENDED ? BLOOD_ANDROID_EV_UP
+        : phase == UI_WHEEL_PHASE_CANCELLED       ? BLOOD_ANDROID_EV_BLUR
+                                                  : BLOOD_ANDROID_EV_MOVE;
+    phux_native_event(h, kind, 0, view.touch.x * 16, view.touch.y * 16, now);
+    view.touch.held = kind == BLOOD_ANDROID_EV_MOVE;
+}
+
 // BloodView has already removed touch slop. Only the first finger scroll
 // can claim navigation; wheel events and momentum have no finger phase.
 static bool swipe(uint64_t h, uint32_t mods, int32_t a, int32_t b, uint64_t now,
                   const uint8_t *bytes, size_t len) {
     view.pane = false;
     uint32_t phase = (mods & UI_WHEEL_PHASE_MASK) >> UI_WHEEL_PHASE_SHIFT;
+    if (view.touch.held && phase) {
+        drag(h, phase, a, b, now);
+        return true;
+    }
     if (!view.touch.finger || !phase)
         return false;
     if (phase == UI_WHEEL_PHASE_BEGAN)
@@ -302,12 +337,15 @@ static void keyboard(uint64_t h, uint32_t kind) {
         }
         view.pane = false;
         view.touch.finger = false;
+        view.touch.held = false;
     }
     uint32_t writes = phux_native_writes(h);
     bool tap = kind == BLOOD_ANDROID_EV_UP && view.pane && writes == 1;
     if (tap || (writes != view.writes && writes != 1))
         (*view.env)->CallVoidMethod(view.env, view.owner, view.input, writes);
     view.writes = writes;
+    if (kind == BLOOD_ANDROID_EV_UP)
+        view.pane = view.touch.held = false;
 }
 
 uint32_t blood_android_event(uint64_t h, uint32_t kind, uint32_t mods, int32_t a, int32_t b, uint64_t now,
@@ -331,5 +369,5 @@ uint32_t blood_android_event(uint64_t h, uint32_t kind, uint32_t mods, int32_t a
     }
     uint32_t flags = kind == BLOOD_ANDROID_EV_TICK ? turn(h) : BLOOD_ANDROID_REQ_WANTS_FRAME;
     keyboard(h, kind);
-    return flags;
+    return view.touch.held ? flags | BLOOD_ANDROID_REQ_CAPTURE : flags;
 }

@@ -54,7 +54,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Context of one BloodView. Only its render thread enters the shared phone ABI. */
 final class Workspace extends ContextWrapper {
     // The external event codes in view.c.
-    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6, BACK = 7, PASTE = 8, LOOK = 9;
+    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6, BACK = 7, PASTE = 8, LOOK = 9, HOLD = 10;
     final FrameLayout view;
     private final BloodView surface;
     private final View editor;
@@ -102,6 +102,7 @@ final class Workspace extends ContextWrapper {
         look = Look.of(getResources().getConfiguration());
         view = new FrameLayout(this);
         surface = new BloodView(this);
+        Hold.listen(this, surface, HOLD);
         view.addView(surface);
         editor = new Editor();
         view.addView(editor, 1, 1);
@@ -232,6 +233,7 @@ final class Workspace extends ContextWrapper {
             case "copy": clip.setPrimaryClip(ClipData.newPlainText("phux", text)); break;
             case "paste": answer(n, Clip.text(clip)); break;
             case "ring": case "tap": view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); break;
+            case "hold": view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); break;
             case "link": openLink(Uri.parse(text)); break;
             case "attach": attach(n); break;
         }
