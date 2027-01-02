@@ -74,6 +74,9 @@ pub fn program_at(at: &OsStr, home: &Path) -> Command {
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .env("SHELL", "/bin/sh")
+        // Panes get what /etc/environment says, unless the server has it: on
+        // the computers of GitHub that names their own settings.
+        .env("XDG_CONFIG_HOME", home.join(".config"))
         // It listens where the test says and nowhere else.
         .env("PHUX_NO_AUTO_LISTEN", "1")
         // Its way to a linked computer; a test writes it.
