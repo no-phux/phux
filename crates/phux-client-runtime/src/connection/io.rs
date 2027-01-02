@@ -47,7 +47,7 @@ pub(crate) use stream::{StreamRead, StreamWrite};
 use child::ChildLink;
 pub(crate) use child::Explain;
 
-use read::{read_ws_frames, refused_or, try_read_stream_frames, try_read_ws_frame};
+use read::{failed, read_ws_frames, try_read_stream_frames, try_read_ws_frame};
 
 /// Why reading or writing an established link failed.
 ///
@@ -146,6 +146,7 @@ impl Io {
         endpoint: quinn::Endpoint,
         connection: quinn::Connection,
         stream: phux_dial::quic::DialedStream,
+        plan: &phux_dial::quic::QuicDial,
     ) -> Self {
         let relayed = !matches!(stream, phux_dial::quic::DialedStream::Plain { .. });
         let (reader, writer) = host_halves(stream);
@@ -153,6 +154,8 @@ impl Io {
             ended: phux_dial::quic::Ended::of(&connection),
             endpoint,
             connection,
+            plan: Box::new(plan.clone()),
+            heard: std::sync::atomic::AtomicBool::new(false),
             relayed,
         };
         Self::framed(reader, writer, Some(link), None)
@@ -308,9 +311,12 @@ impl Io {
 
     pub(crate) async fn write_frame(&mut self, frame: &[u8]) -> Result<(), LinkError> {
         match self {
-            Self::Stream { writer, quic, .. } => write_all_within_budget(writer.as_mut(), frame)
-                .await
-                .map_err(|error| refused_or(error, quic.as_ref())),
+            Self::Stream { writer, quic, .. } => {
+                match write_all_within_budget(writer.as_mut(), frame).await {
+                    Err(error) => Err(failed(error, quic.as_ref()).await),
+                    written => written,
+                }
+            }
             Self::Ws { writer, .. } => {
                 budgeted(
                     message_budget(frame.len()),
@@ -329,9 +335,10 @@ impl Io {
         frames: &[F],
     ) -> Result<(), LinkError> {
         if let Self::Stream { writer, quic, .. } = self {
-            return write_stream_batch(writer.as_mut(), frames)
-                .await
-                .map_err(|error| refused_or(error, quic.as_ref()));
+            return match write_stream_batch(writer.as_mut(), frames).await {
+                Err(error) => Err(failed(error, quic.as_ref()).await),
+                written => written,
+            };
         }
         for frame in frames {
             self.write_frame(frame.as_ref()).await?;
