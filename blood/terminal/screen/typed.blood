@@ -23,7 +23,7 @@ priv fn Screen.first_typed(s: Screen) -> Option<u64> {
 pub fn Screen.typed_line(mut s: Screen) -> Option<str> {
     let first = s.first_typed()?
     let (end, text) = (std.num.min(s.past() + s.size.rows.to_u64(), first + ROWS), "")
-    engine.open_rows(mut s.term, false, first - std.num.min(first, 1), first)
+    engine.open_rows(mut s.term, false, first - std.num.min(first, 1), end - 1)
     for row in first..end {
         let here = typed_on(s, row)
         if here.is_empty() || text.len() > CHARS * 4 { break }
