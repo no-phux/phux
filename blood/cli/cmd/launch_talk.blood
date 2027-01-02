@@ -51,17 +51,18 @@ pub fn check_name(what: str, name: str) fails { config.Trouble } {
 }
 
 /// A random UUID, of version 4.
-priv fn new_id() -> str needs { phux.Io } { uuid(phux.link.chance(), phux.link.chance(), 0x4000) }
+priv fn new_id() -> str needs { phux.Io } { uuid(phux.link.chance(), phux.link.chance()) }
 
-/// The UUID, of version 8, for what is asked for under this key. Others don't learn the key from it.
+/// The UUID for what is asked for under this key, in the same form, as agents check what they are given. Others don't learn
+/// the key from it.
 priv fn id_of(key: wire.OperationId) -> str {
     let digest = std.crypto.sha256(std.bytes.of_str("phux launch ${key.text()}"))
-    uuid(std.bytes.load_u64_be(digest, 0), std.bytes.load_u64_be(digest, 8), 0x8000)
+    uuid(std.bytes.load_u64_be(digest, 0), std.bytes.load_u64_be(digest, 8))
 }
 
-priv fn uuid(high: u64, low: u64, version: u64) -> str {
+priv fn uuid(high: u64, low: u64) -> str {
     let (a, b) = ("", "")
-    a.push_hex_u64(high & 0xffffffffffff0fff | version, 16)
+    a.push_hex_u64(high & 0xffffffffffff0fff | 0x4000, 16)
     b.push_hex_u64(low & 0x3fffffffffffffff | 0x8000000000000000, 16)
     "${a[..8]}-${a[8..12]}-${a[12..]}-${b[..4]}-${b[4..]}"
 }
@@ -70,5 +71,5 @@ test "what is asked for twice under one key is one conversation" {
     let (one, other) = (wire.OperationId { hi: 1, lo: 2 }, wire.OperationId { hi: 1, lo: 3 })
     let id = id_of(one)
     assert id == id_of(one) && id != id_of(other) && id.len() == 36
-    assert id.byte(14) == '8' && "89ab".contains(id[19..20])
+    assert id.byte(14) == '4' && "89ab".contains(id[19..20])
 }
