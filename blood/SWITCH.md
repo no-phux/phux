@@ -55,9 +55,10 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## Goes in with the switch itself
 
-- `next.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.
+- `blood.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.
 - `packaging/upgrade-published.sh` fails where it now only says that it tried nothing.
-- Whatever publishes waits for the judge, and a numbered release asks for it at its commit, as for its other checks.
+- `blood.yml`, which gives out `next`, waits for the judge, and a numbered release asks for it at its commit, as for
+  its other checks.
 - The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
 - `port.yml` runs `blood-packed` on the archive of phux in Blood, and with it the check of a device whose access was taken away,
   which no CI runs on Blood yet.
