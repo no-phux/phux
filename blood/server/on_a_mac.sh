@@ -92,10 +92,12 @@ said $? "an upgrade to a program that is new at its place"
 
 # What a program copies goes to who looks at it.
 attach() {
-    if [ "$mac" = 1 ]; then script -q -F "$here/seen" "$phux" attach one; else script -qfc "'$phux' attach one" "$here/seen"; fi
+    # A new terminal has no size on a Mac.
+    if [ "$mac" = 1 ]; then TERM=xterm-256color script -q -F "$here/seen" /bin/sh -c "stty rows 24 cols 80; exec '$phux' attach one"; else script -qfc "'$phux' attach one" "$here/seen"; fi
 }
 mkfifo "$here/keys"
-attach <"$here/keys" >/dev/null 2>&1 &
+# A Mac counts a named pipe as a socket, which `script` doesn't take.
+cat "$here/keys" | attach >/dev/null 2>&1 &
 exec 3>"$here/keys"
 sleep 2
 "$phux" send-keys one "printf from-pane | '$phux' clipboard copy" Enter
