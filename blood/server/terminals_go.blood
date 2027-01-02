@@ -8,7 +8,9 @@ priv const SECRET: str = "secret"
 /// The signals and clipboards that it got.
 priv const SENT: str = "signals"
 /// What the next run will know is beside them, each part under its name.
-priv const LAST: [str; 5] = ["directory", "conversation", "program", "token", "asked"]
+priv const LAST: [str; 5] = ["directory", "conversation", "program", "token", ASKED]
+/// The server in Rust reads a list here, and takes over nothing when it finds null.
+priv const ASKED: str = "asked"
 
 /// Nobody types in them any more.
 pub fn Shells.leaves(mut s: Shells, now: u64) {
@@ -42,8 +44,10 @@ priv fn Shells.notes_down(mut s: Shells, one: Shell) {
     if one.leaves.secret != "" { s.note_down(one.n, SECRET, std.json.encode(one.leaves.secret)) }
     s.note_down(one.n, SENT, once_json(one.sent))
     let last = std.json.Value.parse(std.json.encode(one.leaves.now)) ?? { return }
-    for name in LAST { s.ts.set_note(one.n, name, last.get_view(name).cloned() ?? std.json.Value.Null) }
+    for name in LAST { s.ts.set_note(one.n, name, last.get_view(name).cloned() ?? nothing_of(name)) }
 }
+
+priv fn nothing_of(name: str) -> std.json.Value { std.json.Value.parse(if name == ASKED { "[]" } else { "null" }) ?? .Null }
 
 priv fn Shells.note_down(mut s: Shells, n: u64, name: str, text: str) { s.ts.set_note(n, name, std.json.Value.parse(text) ?? { return }) }
 
