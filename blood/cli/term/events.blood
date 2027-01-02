@@ -160,7 +160,14 @@ priv fn of_letter(b: u8) -> Option<u32> {
     match b { 'A' => .Some(78), 'B' => .Some(75), 'C' => .Some(77), 'D' => .Some(76), 'H' => .Some(71), 'F' => .Some(69), 'P' | 'Q' | 'R' | 'S' => .Some(F1 + (b - 'P').to_u32()), _ => .None }
 }
 
-/// `1;5A` and `3~`.
+/// F1 to F12 by the number that a terminal sends, which leaves out 16 and 22. 0 for any other.
+priv fn function_key(number: str) -> u32 {
+    let numbers = ["11", "12", "13", "14", "15", "17", "18", "19", "20", "21", "23", "24"]
+    for i in 0..numbers.len() { if number == numbers[i] { return F1 + i.to_u32() } }
+    0
+}
+
+/// `1;5A`, `3~` and `15~`.
 priv fn of_sequence(held: Vec<u8>, last: u8) -> Option<Key> {
     let parts = [p.clone() for p in std.text.from_utf8_lossy(held).split(";")]
     let held_down = if parts.len() > 1 { std.text.parse_u64(parts[1]) ?? 1 } else { 1 }
@@ -168,7 +175,7 @@ priv fn of_sequence(held: Vec<u8>, last: u8) -> Option<Key> {
     let mods = (if bits & 1 != 0 { SHIFT } else { 0 }) | (if bits & 2 != 0 { ALT } else { 0 }) | (if bits & 4 != 0 { CTRL } else { 0 })
     if last == 'Z' { return .Some(Key { code: TAB, mods: SHIFT }) }
     let code = if last == '~' {
-        match parts[0] { "1" | "7" => 71, "2" => 72, "3" => 68, "4" | "8" => 69, "5" => 74, "6" => 73, _ => 0 }
+        match parts[0] { "1" | "7" => 71, "2" => 72, "3" => 68, "4" | "8" => 69, "5" => 74, "6" => 73, _ => function_key(parts[0]) }
     } else { of_letter(last) ?? 0 }
     if code == 0 { .None } else { .Some(Key { code, mods }) }
 }

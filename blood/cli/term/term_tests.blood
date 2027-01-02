@@ -19,6 +19,13 @@ test "keys have their names and what is held with them" {
     assert keys_of(["A"]) == [.Key(phux.events.Key { code: 20, mods: phux.events.SHIFT, used: phux.events.SHIFT, text: "A", plain: .Some('a') })]
 }
 
+test "the keys F1 to F12 are read as a terminal sends them" {
+    let (r, out): (phux.events.Reader, Vec<phux.events.Event>) = (phux.events.Reader.new(), [])
+    r.feed(b"\x1bOP\x1b[15~\x1b[17~\x1b[21~\x1b[23~\x1b[24~\x1b[15;5~\x1b[16~", mut out)
+    let f: fn(u32) -> phux.events.Event = { n => phux.events.Event.Key(phux.events.Key { code: phux.events.F1 + n - 1 }) }
+    assert out == [f(1), f(5), f(6), f(10), f(11), f(12), .Key(phux.events.Key { code: phux.events.F1 + 4, mods: phux.events.CTRL })]
+}
+
 test "a name with a letter wrong is no text" {
     assert why_not("Entr").contains("one letter off `Enter`")
     assert why_not("F25").contains("F1 to F24")
