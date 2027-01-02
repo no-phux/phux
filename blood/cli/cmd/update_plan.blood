@@ -47,19 +47,22 @@ pub fn published_label(b: Build, version: Option<Version>) -> str {
     if b is .Commit { .. } && version is .Some(v) { b.label(v) } else { b.tag() }
 }
 
-/// Another commit of the same branch says nothing of which was first. Those that are not known pass, and one that this
+/// All commits are of one branch, whatever channel they were built for, and another one says nothing of which was first. Those that are not known pass, and one that this
 /// build knows to be older never does.
 pub fn change_of(installed: Build, target: Build, ancestors: Vec<str>) -> Change {
-    if installed.channel() == target.channel() && installed.commit() is .Some(own) && target.commit() is .Some(sha) && known_older(own, ancestors, own, sha) { return .Other }
+    if installed.commit() is .Some(own) && target.commit() is .Some(sha) && known_older(own, ancestors, own, sha) { return .Other }
     if installed == target { .Same } else if is_newer(installed, target) { .Upgrade } else { .Other }
 }
 
 /// Whether `target` comes before `present` on the branch, by what the build `own` knows of it: `ancestors`, the newest
 /// first. The program and the desktop app are held to it alike.
-pub fn known_older(own: str, ancestors: Vec<str>, present: str, target: str) -> bool {
-    let .Some(now) = place_of(own, ancestors, present) else { return false }
-    let .Some(then) = place_of(own, ancestors, target) else { return false }
-    then > now
+pub fn known_older(own: str, ancestors: Vec<str>, present: str, target: str) -> bool { known_order(own, ancestors, present, target) is .Some(.Less) }
+
+/// How `target` stands to `present` there, if the build knows both.
+pub fn known_order(own: str, ancestors: Vec<str>, present: str, target: str) -> Option<std.Ordering> {
+    let .Some(now) = place_of(own, ancestors, present) else { return .None }
+    let .Some(then) = place_of(own, ancestors, target) else { return .None }
+    .Some(now.cmp(then))
 }
 
 priv fn place_of(own: str, ancestors: Vec<str>, sha: str) -> Option<u64> {

@@ -6,7 +6,14 @@
 namespace phux.update
 
 pub fn execute(w: Wish, here: Here) -> Outcome needs { Outside, phux.Io } fails { phux.Refusal } {
+    // An install writes the new name.
+    let old = old_name(here.install)
     let out = of_program(w, here)?
+    if old is .Some(was) && was.follows() == out.plan.channel {
+        out.channel_was = old
+        out.renamed = !w.dry_run && out.action is .Installed | .UpToDate
+        if out.renamed { let _ = rename_channel(here.install) }
+    }
     // Also when the program is the newest: the app comes some minutes after it.
     out.desktop = match out.action {
         .RolledBack => app_back(here, out.plan),

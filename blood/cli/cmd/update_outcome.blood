@@ -19,6 +19,11 @@ pub struct Outcome {
     pub backup: Option<str> = .None,
     pub servers: Vec<phux.upgrade.Served> = [],
     pub desktop: Option<Desktop> = .None,
+    /// The name that the install had for its channel, when that has another now.
+    pub channel_was: Option<Channel> = .None,
+    /// Whether the file of the channel has the new name from this run on, which is said once. What a way back brings has
+    /// its own name for the channel.
+    pub renamed: bool = false,
 }
 
 /// What is installed is not what serves, if a server went back.
@@ -30,6 +35,7 @@ pub struct Report {
     pub schema_version: u32 = 2,
     pub action: str,
     pub channel: str,
+    pub channel_was: Option<str>,
     pub current_version: str,
     pub current_sha: Option<str>,
     pub current_label: str,
@@ -80,7 +86,7 @@ pub fn Outcome.report(o: Outcome, shadow: Option<str>) -> Report {
         .Some(Artifact { archive: a.name.clone(), archive_url: a.url.clone(), checksum_url: a.sidecar(), signature_url: a.signature(), sha256: o.digest.clone() })
     } else { .None }
     Report {
-        action: o.action.name(), channel: p.channel.name(), current_version: p.current.text(), current_sha: p.installed.commit(),
+        action: o.action.name(), channel: p.channel.name(), channel_was: if o.channel_was is .Some(c) { .Some(c.name()) } else { .None }, current_version: p.current.text(), current_sha: p.installed.commit(),
         current_label: from.clone(), target_label: p.target_label(), from, to: o.installed(), latest_version: latest_tag, latest_sha,
         target_version: p.target.tag(), update_available: p.change is .Upgrade,
         install: InstallRow { source: i.source.name(), executable: i.program.clone(), mutable: i.is_ours(), native_command: i.native() },
@@ -114,6 +120,7 @@ pub fn Outcome.lines(o: Outcome) -> Vec<str> needs { phux.Io } {
     out.append_cloned(o.action_lines())
     for s in o.servers { if s.line(o.plan.goes_to_one()) is .Some(line) { out.push(line) } }
     if o.desktop is .Some(d) { out.push(d.line()) }
+    if o.renamed && o.channel_was is .Some(old) { out.push(new_name(old)) }
     out
 }
 
@@ -153,6 +160,6 @@ priv fn Outcome.summary(o: Outcome) -> str {
     match o.plan.change {
         .Same => if pinned { "already on the requested release ${target}" } else { "already on the latest release" },
         .Other => if pinned { "requested downgrade: ${current} -> ${target}" } else { "${target} is older than ${current}; not downgrading" },
-        .Upgrade => if o.plan.installed.channel() != o.plan.target.channel() { "channel switch: ${current} -> ${target}" } else { "an update is available: ${current} -> ${target}" },
+        .Upgrade => if o.plan.installed.channel().follows() != o.plan.target.channel().follows() { "channel switch: ${current} -> ${target}" } else { "an update is available: ${current} -> ${target}" },
     }
 }
