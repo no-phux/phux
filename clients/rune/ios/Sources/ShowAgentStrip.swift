@@ -928,6 +928,7 @@ final class LiquidStrip {
 }
 
 /// Breaks the display link's retain on the strip: once the strip is gone the link stops itself.
+@MainActor
 private final class LinkTarget: NSObject {
     weak var strip: LiquidStrip?
 
@@ -936,13 +937,8 @@ private final class LinkTarget: NSObject {
     }
 
     @objc func tick(_ link: CADisplayLink) {
-        MainActor.assumeIsolated {
-            guard let strip else {
-                link.invalidate()
-                return
-            }
-            strip.tick(link)
-        }
+        guard let strip else { return link.invalidate() }
+        strip.tick(link)
     }
 }
 
