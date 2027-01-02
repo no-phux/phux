@@ -50,7 +50,6 @@ same commit. `stable` changes when the list is empty.
   ends a session, as its own computer may have other plugins, and a phone has none.
 - The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
   the whole plugin for them, unless it says `manifest = 2`.
-- `phux skill` no longer tells every agent to keep a mission.
 - `docs/organization.md` says that missions are a plugin that is off at first, and that `phux plugin enable mission` turns it on.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
