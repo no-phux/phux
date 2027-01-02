@@ -143,14 +143,19 @@ priv fn begins_app(home: str, told: Told) -> Holder needs { Io } fails { Gone } 
             .Err(no) => { cannot(no.why); for one in move program { ends(move one) }; (move changes).close(); (move screen).close(); (move p).close(); fail no },
         }
     }
-    let name = if options.argv.is_empty() { "Screen" } else { last_of(options.argv[0].split("/")) }
+    let name = if options.argv.is_empty() { "Screen" } else { called(options.argv[0]) }
     let over: Option<std.os.Fd> = if program.is_empty() { .None } else { terminal.watched(program[0].pid().to_i32()) }
     let app: Vec<App> = []
     app.push(App { p, changes, program: move program, ends: move over, name: name.clone() })
     Holder { v: View { screen: of_wayland(move screen), size: told.size, title: name }, app: move app }
 }
 
-priv fn last_of(all: Vec<str>) -> str { all[all.len() - 1].clone() }
+/// What people call a program: the last part of its path, and no `.app`.
+pub fn called(program: str) -> str {
+    let all = program.split("/")
+    let name = all[all.len() - 1].clone()
+    if name.ends_with(".app") && name.len() > 4 { name[..name.len() - 4].clone() } else { name }
+}
 
 priv fn begins(p: Private, home: str, told: Told) -> (Screen, Link) needs { Io } fails { Gone } {
     resize(p.socket, told.size)?

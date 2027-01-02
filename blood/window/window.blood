@@ -2,8 +2,11 @@
 /// touches one tile. That one is asked for each picture, so never more than the newest waits.
 namespace window
 
-/// How long a screen has to come up. The other process gives up before that, and says why.
+/// How long a screen has to come up, and a program on it. The other process gives up before that, and says why.
 priv const STARTS_WITHIN: u64 = 25_000 * tile.MS
+priv const PROGRAM_STARTS_WITHIN: u64 = WAITS + 5000 * tile.MS
+/// Whoever waits longer for a program reads what it is.
+priv const SAYS_IT_STARTS_AFTER: u64 = 2000 * tile.MS
 /// One that is through with nothing for so long hangs.
 priv const ANSWERS_WITHIN: u64 = 20_000 * tile.MS
 /// Over what somebody allowed, for what it takes to end at all.
@@ -20,6 +23,9 @@ pub struct Window {
     priv tx: std.bytes.Bytes = std.bytes.Bytes.new(),
     has_begun: bool = false,
     by: u64 = tile.NEVER,
+    /// What it starts, and when it says so.
+    program: str = "",
+    tells_at: u64 = tile.NEVER,
     outlets: Vec<tile.Outlet> = [],
     hands: tile.Hands = tile.Hands.new(),
     /// A picture is due though nothing changed.
@@ -46,7 +52,9 @@ impl tile.Tile for Window {
     fn begin(start: tile.Start, now: u64) -> Self {
         let stage = if start.flavor == APP { "window" } else { "screen" }
         let (argv, about) = match try starting(start) { .Ok(both) => both, .Err(no) => return Window { says: [.CanNot { stage, why: no.why }] } }
-        Window { stage, by: now + STARTS_WITHIN, outlets: [tile.Outlet.of(o.0, o.1) for o in outputs()], says: [.Run { argv, files: [(START, about)] }] }
+        let program = if start.flavor == APP { started_by_name(start.options) } else { "" }
+        let (within, tells_at) = if program.is_empty() { (STARTS_WITHIN, tile.NEVER) } else { (PROGRAM_STARTS_WITHIN, now + SAYS_IT_STARTS_AFTER) }
+        Window { stage, by: now + within, program, tells_at, outlets: [tile.Outlet.of(o.0, o.1) for o in outputs()], says: [.Run { argv, files: [(START, about)] }] }
     }
 
     fn does(mut t: Self, move order: tile.Order, now: u64) {
@@ -78,9 +86,10 @@ impl tile.Tile for Window {
         t.goes_on(now)
     }
 
-    fn due(t: Self) -> u64 { std.num.min(t.by, if t.doubted is .Some(since) { since + ANSWERS_WITHIN } else { tile.NEVER }) }
+    fn due(t: Self) -> u64 { std.num.min(std.num.min(t.by, t.tells_at), if t.doubted is .Some(since) { since + ANSWERS_WITHIN } else { tile.NEVER }) }
 
     fn wakes(mut t: Self, now: u64) {
+        if t.tells_at <= now { t.tells_at = tile.NEVER; t.is_called_now(wire.Status { title: tile.status_line(t.program), note: tile.status_line("Starting ${t.program}…") }) }
         if t.by <= now { t.by = tile.NEVER; t.why = .Some("its screen does not start"); t.says.push(.Kill(now)) }
         // It ends with all that it started, and can be run again.
         if t.doubted is .Some(since) { if since + ANSWERS_WITHIN <= now { t.doubted = .None; t.owes = false; t.says.push(.Kill(now)) } }
@@ -140,7 +149,7 @@ priv fn Window.goes_on(mut t: Window, now: u64) {
 
 priv fn Window.heard(mut t: Window, what: u8, body: Vec<u8>, now: u64) {
     match what {
-        STARTED => { t.has_begun = true; t.by = tile.NEVER; t.says.push(.Started) },
+        STARTED => { t.has_begun = true; t.by = tile.NEVER; t.is_up(); t.says.push(.Started) },
         CANNOT => { t.why = .Some(std.text.from_utf8_lossy(body)); t.says.push(.Kill(now + LEAVES_WITHIN)) },
         STATUS => t.is_now(body),
         THERE => t.doubted = .None,
@@ -154,8 +163,25 @@ priv fn Window.is_now(mut t: Window, body: Vec<u8>) {
     let .Ok(v) = try std.json.Value.parse_bytes(body) else { return }
     let text = tile.text_of(v, "title") ?? ""
     let note: Option<str> = if v.get_view("note") is .Some(_) { tile.status_line(tile.text_of(v, "note") ?? "") } else { .None }
-    t.status = wire.Status { title: tile.status_line(text), note }
-    t.says.push(.Status(t.status.clone()))
+    t.tells_at = tile.NEVER
+    t.is_called_now(wire.Status { title: tile.status_line(text), note })
+}
+
+priv fn Window.is_called_now(mut t: Window, status: wire.Status) {
+    t.status = status.clone()
+    t.says.push(.Status(status.clone()))
+}
+
+/// It starts no more: it runs, or never will.
+priv fn Window.is_up(mut t: Window) {
+    let has_said = !t.program.is_empty() && t.tells_at == tile.NEVER && t.status.note == tile.status_line("Starting ${t.program}…")
+    t.tells_at = tile.NEVER
+    if has_said { t.is_called_now(wire.Status { title: t.status.title.clone() }) }
+}
+
+priv fn started_by_name(options: wire.Opaque) -> str {
+    let Options { argv, .. } = Options.read(options) ?? { return "" }
+    if argv.is_empty() { "" } else { called(argv[0]) }
 }
 
 priv fn Window.drawn(mut t: Window, body: Vec<u8>) {
@@ -185,7 +211,7 @@ priv fn Window.ended(mut t: Window, never: Option<str>, log: str) {
     t.doubted = .None
     t.by = tile.NEVER
     for number in std.mem.take(mut t.asked) { t.says.push(.Answer(number, tile.failed("the screen is gone"))) }
-    if !t.has_begun { t.says.push(.CanNot { stage: t.stage.clone(), why: t.why.clone() ?? never.clone() ?? "what holds its screen ended" }); return }
+    if !t.has_begun { t.is_up(); t.says.push(.CanNot { stage: t.stage.clone(), why: t.why.clone() ?? never.clone() ?? "what holds its screen ended" }); return }
     // One that was killed or that hung said nothing. Then the tile stays, and can be run again.
     t.says.push(.Over(t.over.clone() ?? if t.is_asked_to_end { .Finished(wire.OutcomeFinished { ok: true }) } else { .Unobserved }))
 }
