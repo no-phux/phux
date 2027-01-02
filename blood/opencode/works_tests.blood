@@ -1,0 +1,285 @@
+/// What is done in OpenCode for a talk, and how a session begins with that.
+namespace opencode
+
+priv const MAKE: str = "POST /session"
+priv const SAY: str = "POST /session/ses_1/prompt"
+priv const REMOVE: str = "DELETE /session/ses_1"
+priv const FIRST: str = "msg_01010101010101010101010101010101"
+priv const TOLD: str = "{\"entry\":\"msg_01010101010101010101010101010101\"}"
+
+test "a message is said once, and the next does not overtake it" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        let s = sees()
+        s.goes(w)
+        change(w, { mut o => o.cuts = 2 })
+        for (n, text) in [(2u64, "one"), (3, "two")] { let line = s.phux.tell(n, named_by((n - 1).to_u8()), text); s.gives(line) }
+        s.goes(w)
+        assert s.done.len() == 2 && s.done[0].1 == Result.Ok(TOLD)
+        assert [text_in((std.json.Value.parse(body) ?? std.json.Value.Null), "text") ?? "" for (_, body) in posts(w)] == ["one", "one", "one", "two"]
+        assert posts(w)[0].1 == j("{'id':'$FIRST','text':'one'}")
+        assert s.tells(w, 1, "one") == TOLD
+        assert s.tells(w, 1, "other") == "no: OpenCode has another message of this name"
+    }
+}
+
+test "a message that is refused is not said again" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        let s = sees()
+        s.goes(w)
+        for text in ["", " \n", "x".repeat(agents.MOST_TELL + 1)] { assert s.tells(w, 1, text).starts_with("no: ") }
+        assert posts(w).is_empty()
+        for status in [400u16, 404, 409] {
+            answers(w, SAY, status, "{'_tag':'Error','message':'no\\u001b[1m!'}")
+            assert s.tells(w, 1, "a") == "no: no!"
+        }
+        assert posts(w).len() == 3
+    }
+}
+
+test "a message that gets no answer may have been said, and that is told" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        let s = sees()
+        s.goes(w)
+        change(w, { mut o => o.cuts = 1000 })
+        assert s.tells(w, 1, "a") == "unknown: the connection to OpenCode ended" && posts(w).len() > 5
+        change(w, { mut o => o.is_down = true })
+        assert s.tells(w, 1, "a") == "no: $DOWN" && s.stops(w) == "no: $DOWN"
+        // Phux waits no more for one that came so long ago, so it is not said behind its back.
+        change(w, { mut o => o.is_down = false })
+        let (before, line) = (posts(w).len(), s.phux.tell(20, named_by(9), "late"))
+        s.t.wires.lines.push(Line { text: line, at: 0 })
+        s.goes(w)
+        assert s.last().starts_with("no: ") && posts(w).len() == before
+    }
+}
+
+test "what a person wants before the talk is there is done first" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        has(w, "/session/active", "{'data':{'ses_1':{}}}")
+        has(w, "/session/ses_1/permission", "{'data':[{${asks(w, ROOT, "per_1")}}]}")
+        answers(w, "POST /session/ses_1/interrupt?resume=true", 200, "{'interrupted':true}")
+        let s = sees()
+        let line = s.phux.stop(2)
+        s.gives(line)
+        s.goes(w)
+        assert s.last() == "{\"stopped\":true}"
+        // It says no to what nobody here has read yet.
+        assert posts(w)[0] == ("POST /session/ses_1/permission/per_1/reply", j("{'decision':'reject'}")) && paths(w)[1] == "POST /session/ses_1/interrupt?resume=true"
+    }
+}
+
+/// The agent started another one, which started one more. All are its own, and a stranger is not.
+test "those that the agent started belong to it" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        for (id, parent) in [("ses_2", "'ses_1'"), ("ses_3", "'ses_2'"), ("ses_other", "null")] { has(w, "/session/$id", "{'data':{'id':'$id','parentID':$parent,'location':{'directory':'/a'}}}") }
+        has(w, "/session/active", "{'data':{'ses_3':{},'ses_other':{}}}")
+        has(w, "/session/ses_3/permission", "{'data':[{${asks(w, "ses_3", "per_3")}}]}")
+        has(w, "/session/ses_3/form", "{'data':[]}")
+        let s = sees()
+        s.goes(w)
+        assert s.state().busy && s.titles() == ["per_3"]
+        assert text_in(s.asked[0], "body") == Option.Some("Asked by an agent that this one started\nDirectory: /tmp\n\nls")
+        // Another begins, and one that was there works again.
+        for (id, parent, ask) in [("ses_4", "ses_3", "per_4"), ("ses_2", "", "per_2"), ("ses_5", "ses_other", "per_5"), ("ses_other", "", "per_6")] {
+            if parent != "" { s.event("session.created", id, ",'parentID':'$parent'") }
+            s.t.wires.heard.push(.Event(j("{'type':'permission.asked','data':{${asks(w, id, ask)}}}")))
+        }
+        s.goes(w)
+        assert s.titles() == ["per_3", "per_4", "per_2"]
+        let yes = "POST /session/ses_4/permission/per_4/reply"
+        answers(w, yes, 204, "")
+        assert s.picks(w, "per_4", "once") == "{\"taken\":true}" && posts(w) == [(yes, j("{'decision':'once'}"))] && s.titles() == ["per_3", "per_2"]
+        assert s.picks(w, "per_6", "once") == "{\"taken\":false}"
+
+        change(w, { mut o => o.posts = [] })
+        has(w, "/session/active", "{'data':{'ses_1':{},'ses_3':{},'ses_other':{}}}")
+        for (id, is) in [(ROOT, false), ("ses_3", true)] { answers(w, "POST /session/$id/interrupt?resume=true", 200, "{'interrupted':$is}") }
+        assert s.stops(w) == "{\"stopped\":true}"
+        // A permission that is left open stays on the screen of its terminal.
+        assert paths(w) == ["POST /session/ses_3/permission/per_3/reply", "POST /session/ses_2/permission/per_2/reply", "POST /session/ses_3/interrupt?resume=true", "POST /session/ses_1/interrupt?resume=true"]
+        // Nobody says that its question went with it.
+        has(w, "/session/ses_3/permission", "{'data':[]}")
+        s.event("session.execution.interrupted", "ses_3")
+        s.goes(w)
+        assert !s.state().busy && s.titles() == ["per_2"]
+        has(w, "/session/active", "{'data':{}}")
+        assert s.stops(w) == "{\"stopped\":false}"
+    }
+}
+
+/// The one that started it was there before the talk, and nothing was heard of it since.
+test "one that a silent one starts belongs to it too" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        for (id, parent) in [("ses_2", ROOT), ("ses_3", "ses_2")] { has(w, "/session/$id", "{'data':{'id':'$id','parentID':'$parent','location':{'directory':'/a'}}}") }
+        let s = sees()
+        s.goes(w)
+        s.event("session.created", "ses_3", ",'parentID':'ses_2'")
+        s.t.wires.heard.push(.Event(j("{'type':'permission.asked','data':{${asks(w, "ses_3", "per_3")}}}")))
+        s.goes(w)
+        assert s.titles() == ["per_3"]
+    }
+}
+
+test "an answer says what became of it" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        has(w, "/session/ses_1/permission", "{'data':[{${asks(w, ROOT, "per_1")}},{${asks(w, ROOT, "per_2")}}]}")
+        let s = sees()
+        s.goes(w)
+        let path = "POST /session/ses_1/permission/per_1/reply"
+        answers(w, path, 400, "{'message':'no'}")
+        assert s.picks(w, "per_1", "reject") == "no: no" && s.picks(w, "per_1", "ever") == "no: $UNFIT"
+        change(w, { mut o => o.cuts = 1 })
+        assert s.picks(w, "per_1", "reject").starts_with("unknown: ")
+        answers(w, path, 409, "{'message':'late'}")
+        assert s.picks(w, "per_1", "reject") == "{\"taken\":false}" && s.titles() == ["per_2"]
+        // Somebody answered in the terminal.
+        s.event("permission.replied", ROOT, ",'requestID':'per_2'")
+        s.t.wires.heard.push(.Event(j("{'type':'form.created','data':{'form':{'id':'frm_1','sessionID':'ses_1','title':'Q','fields':[{'key':'a','type':'string'}]}}}")))
+        s.goes(w)
+        assert s.titles() == ["frm_1"]
+        s.event("form.cancelled", ROOT, ",'id':'frm_1'")
+        s.goes(w)
+        assert s.asked.is_empty()
+    }
+}
+
+test "questions stay when all is read again" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        has(w, "/session/ses_1/permission", "{'data':[{${asks(w, ROOT, "per_1")}},{${asks(w, ROOT, "per_2")}}]}")
+        let s = sees()
+        s.goes(w)
+        s.event("session.message.content.updated", ROOT)
+        s.goes(w)
+        assert s.loads == 2 && s.titles() == ["per_1", "per_2"]
+        has(w, "/session/ses_1/permission", "{'data':[]}")
+        s.event("session.message.content.updated", ROOT)
+        s.goes(w)
+        assert s.loads == 3 && s.asked.is_empty()
+    }
+}
+
+// ---- A session that is not there before the first message ----
+
+/// It is there, reached and empty, and says what will run.
+pub fn Sees.is_empty(mut s: Sees) -> bool {
+    let (state, cut) = (s.state(), s.cut())
+    cut.entries.is_empty() && !cut.older && !state.busy && state.phase == .Live && state.agent == Option.Some("build") && state.model == Option.Some("m (high)")
+}
+
+test "the first message begins it" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    lacks(w, THERE)
+    provide { Fake(w) } {
+        let s = sees(true)
+        s.goes(w)
+        assert s.is_empty() && s.state().title is .None && s.stops(w) == "{\"stopped\":false}" && posts(w).is_empty()
+        says(w, user(FIRST, "one"))
+        assert s.tells(w, 1, "one") == TOLD
+        // It has no field but these: OpenCode takes rights there too.
+        assert posts(w) == [(MAKE, j("{'id':'ses_1','location':{'directory':'/work'},'agent':'build','model':{'providerID':'here','id':'m','variant':'high'}}")), (SAY, j("{'id':'$FIRST','text':'one'}"))]
+        assert s.texts() == ["one"] && s.state().title == Option.Some("A talk")
+        // Once it is there it is one as any other.
+        assert s.tells(w, 1, "one") == TOLD && paths(w) == [MAKE, SAY, SAY]
+        lacks(w, THERE)
+        s.event("session.deleted", ROOT)
+        s.goes(w)
+        assert s.over == Option.Some("this session is not there any more")
+    }
+}
+
+/// Phux says it before it asks for what is there.
+test "the first message can come before the talk" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    lacks(w, THERE)
+    provide { Fake(w) } {
+        let s = sees(true)
+        let line = s.phux.tell(2, named_by(1), "one")
+        s.gives(line)
+        says(w, user(FIRST, "one"))
+        s.goes(w)
+        assert s.last() == TOLD && paths(w) == [MAKE, SAY] && s.texts() == ["one"]
+    }
+}
+
+/// Its answer is lost, and it is there all the same.
+test "it is begun again until that is known" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    lacks(w, THERE)
+    provide { Fake(w) } {
+        let s = sees(true)
+        s.goes(w)
+        change(w, { mut o => o.cuts = 2 })
+        assert s.tells(w, 1, "one") == TOLD && paths(w) == [MAKE, MAKE, MAKE, SAY]
+    }
+}
+
+test "one that begins elsewhere is read" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    lacks(w, THERE)
+    provide { Fake(w) } {
+        let s = sees(true)
+        s.goes(w)
+        says(w, user("msg_1", "typed"))
+        has(w, "/session/ses_1", "{'data':{'id':'ses_1','title':'Typed','agent':'plan'}}")
+        s.event("session.created", ROOT)
+        s.goes(w)
+        assert s.texts() == ["typed"] && s.state().agent == Option.Some("plan") && posts(w).is_empty()
+    }
+}
+
+test "what is refused leaves no session" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    lacks(w, THERE)
+    has(w, "/session/ses_1/message?limit=1", "{'data':[],'cursor':{}}")
+    provide { Fake(w) } {
+        let s = sees(true)
+        s.goes(w)
+        answers(w, MAKE, 400, "{'message':'no such model'}")
+        assert s.tells(w, 1, "one") == "no: no such model" && paths(w) == [MAKE]
+        lacks(w, MAKE)
+        answers(w, SAY, 404, "{'message':'the directory is gone'}")
+        assert s.tells(w, 1, "one") == "no: the directory is gone" && paths(w) == [MAKE, MAKE, SAY, REMOVE]
+        // It is as it was before, and another message begins it.
+        assert s.is_empty()
+        lacks(w, SAY)
+        assert s.tells(w, 1, "one") == TOLD && paths(w).slice(4, 6) == [MAKE, SAY]
+    }
+}
+
+/// The person has typed something there meanwhile.
+test "what somebody said in it stays" {
+    for (messages, inbox) in [(user("msg_1", "typed"), ""), ("", "{'id':'msg_1','type':'user','payload':{'text':'a'}}")] {
+        let w = world()
+        defer std.sync.Shared.release_mutex<World>(move w)
+        lacks(w, THERE)
+        has(w, "/session/ses_1/message?limit=1", "{'data':[$messages],'cursor':{}}")
+        has(w, "/session/ses_1/inbox", "{'data':[$inbox]}")
+        answers(w, SAY, 409, "{'message':'no'}")
+        provide { Fake(w) } {
+            let s = sees(true)
+            s.goes(w)
+            assert s.tells(w, 1, "one") == "no: no" && !paths(w).contains(REMOVE)
+        }
+    }
+}

@@ -1,0 +1,18 @@
+/// `phux creator opencode`: phux starts it while somebody looks at a conversation with OpenCode, or wants something of it.
+namespace opencode
+
+pub bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio }
+
+/// Answers phux until that is gone.
+pub fn run() -> u8 needs { Io } {
+    let .Some(file) = service_file(std.sys.Env.var("XDG_STATE_HOME"), std.sys.Env.var("HOME")) else {
+        std.sys.Stdio.eprintln("phux: error: creator opencode: HOME is not set")
+        return 1
+    }
+    provide { Live(file) } {
+        let t = Talk {}
+        while !t.wires.is_over { let until = t.turn(); Far.wait(mut t.wires, until) }
+        Far.hangs_up(mut t.wires)
+    }
+    0
+}
