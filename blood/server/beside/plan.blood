@@ -39,9 +39,14 @@ pub struct Offer {
     pub argv: Vec<str>,
     pub owner: Option<Owner> = .None,
     pub opens: Vec<wire.Opens> = [],
+    /// What it says of itself, where that is known before it runs.
+    pub declares: Option<wire.Declaration> = .None,
     /// Who made this flavor before, if the blocks of that one are its own now.
     pub was: Option<wire.FlavorRef> = .None,
 }
+
+/// Whether it says that somebody may open one of its blocks.
+pub fn Offer.says_it_opens(o: Offer) -> bool { if o.declares is .Some(d) { d.flavors.any { f => f.opens } } else { false } }
 
 pub struct Plan {
     pub lasting: Vec<Lasting> = [],

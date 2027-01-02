@@ -17,7 +17,7 @@ pub fn answer(json: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std
 /// The fields of a call or of options. Who has nothing to say may say nothing. `known` are those that there can be.
 pub fn fields(given: wire.Opaque, known: [str]) -> std.json.Value fails { NotRun } {
     if given.bytes.is_empty() { return std.json.Value.parse("{}") ?? { fail NotRun { why: "no object" } } }
-    let v = std.json.Value.parse_bytes(given.bytes) catch { why => fail NotRun { why: "that is no JSON: $why" } }
+    let v = std.json.Value.parse_bytes(given.bytes) catch { why => fail NotRun { why: "that is no JSON: ${why.format()}" } }
     let .Object { keys, .. } = v else { fail NotRun { why: "that is no object" } }
     for i in 0..v.len() { let name = keys[i].clone(); if !known.any({ k => k == name }) { fail NotRun { why: "unknown field `${shown(name, 80)}`" } } }
     v

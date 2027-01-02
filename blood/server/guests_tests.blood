@@ -132,3 +132,15 @@ test "a refusal names the permission that is missing for a screen" {
         std.test.assert_eq("who only looks", h.says_why_not(looks, .Input), look)
     }
 }
+
+test "who asks for another is told who it is here itself" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let i = greets(mut h, "", .Some(["*@global"]))
+        assert h.clients[i].caller.actor.principal is .Credential(_)
+        let to = std.bytes.Bytes.new()
+        h.take_out(h.clients[i].id, mut to, 0)
+        let .HelloOk(said) = first(mut to)? else { assert false; return }
+        assert said.you is .Some(you) && you.party == wire.Open.Known(.Principal(.Known(.Owner)))
+    }
+}

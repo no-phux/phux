@@ -29,7 +29,7 @@ pub fn open_folder(options: Options, home: str) -> (Folder, std.os.DirFd) needs 
 pub fn opened(path: str) -> std.os.DirFd needs { Disk } fails { No } {
     let root = std.os.DirFd.open_dir("/") catch { _ => fail no("it can't be opened") }
     defer std.os.DirFd.close_quiet(move root)
-    folder_for(root, path[1..], path) catch { _ => fail no("it can't be opened") }
+    folder_for(root, path[1..], path) catch { why => fail no(if why.fault is .Missing { "the folder is not there" } else { "it can't be opened" }) }
 }
 
 /// Whether a name in any folder of it is not shared. Nobody is told of one.

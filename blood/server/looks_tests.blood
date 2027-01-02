@@ -66,7 +66,7 @@ test "what a checkout is asked has to be whole, and changes nothing" {
     provide { std.sys.Host } {
         let h = bare_host()?
         let i = greets(mut h, "")
-        for (folder, op, why) in [("/", "\"stage\",\"paths\":[\"a\"]", "only reads it"), ("/", "\"unstage\",\"paths\":[\"a\"]", "only reads it"), ("here", "\"status\"", "its whole path"), ("/", "\"show\"", "can't be read"), ("/", "\"push\"", "can't be read")] {
+        for (folder, op, why) in [("/", "\"stage\",\"paths\":[\"a\"]", "only reads it"), ("/", "\"unstage\",\"paths\":[\"a\"]", "only reads it"), ("here", "\"status\"", "its whole path"), ("/", "\"show\"", "`show` needs `sha`"), ("/", "\"push\"", "asked for status, diff"), ("/", "5", "can't be read: ")] {
             assert asks(mut h, i, "host.checkout", "{\"folder\":\"$folder\",\"request\":{\"op\":$op}}").contains(why)
         }
         assert h.lookups.asked.is_empty()

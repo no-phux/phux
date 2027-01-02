@@ -40,7 +40,7 @@ priv const JOINED: u8 = 0x80
 
 pub fn Shells.screen(mut s: Shells, i: u64, args: wire.Opaque) -> wire.Opaque fails { terminal.Refused } {
     if args.format != "terminal.screen/1" { fail no_because("GET_SCREEN is asked in terminal.screen/1") }
-    let asked = std.json.decode_bytes<ScreenAsked>(args.bytes) ?? { fail no_because("its arguments can't be read") }
+    let asked = std.json.decode_bytes<ScreenAsked>(args.bytes) catch { why => fail no_because("its arguments can't be read: ${why.format()}") }
     let way = asked.format & DRAWN
     if way > 2 { fail no_because("unknown GET_SCREEN format: ${asked.format}") }
     let n = s.all[i].n
@@ -114,7 +114,7 @@ priv struct TextAsked { up: u64 = 0, then: u64 = 0 }
 priv struct TextBlock { text: str, starts: Vec<u64>, up: u64, last: u64 }
 
 pub fn Shells.text(mut s: Shells, i: u64, args: wire.Opaque) -> wire.Opaque fails { terminal.Refused } {
-    let asked = std.json.decode_bytes<TextAsked>(args.bytes) ?? { fail no_because("its arguments can't be read") }
+    let asked = std.json.decode_bytes<TextAsked>(args.bytes) catch { why => fail no_because("its arguments can't be read: ${why.format()}") }
     let all = s.ts.text_block(s.all[i].n, asked.up, asked.then) ?? { fail no_because("its text can't be read") }
     json_of(std.json.encode(TextBlock { text: all.text, starts: all.starts, up: all.up, last: all.last }))
 }

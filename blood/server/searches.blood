@@ -38,8 +38,8 @@ pub struct Searches {
 
 pub fn Host.search(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let asked = asked_in<SearchAsked>(ask)?
-    let said = std.json.Value.parse(std.text.from_utf8_lossy(ask.args.bytes)) ?? { fail misasked("its arguments can't be read") }
-    let blocks = [wire.part_from<wire.BlockRef>(one.encode()) ?? { fail misasked("its arguments can't be read") } for one in entries(said, if said.get_view("panes") is .Some(_) { "panes" } else { "blocks" })]
+    let said = std.json.Value.parse(std.text.from_utf8_lossy(ask.args.bytes)) catch { why => fail misasked("its arguments can't be read: ${why.format()}") }
+    let blocks = [wire.part_from<wire.BlockRef>(one.encode()) ?? { fail misasked("its arguments name something that is no block") } for one in entries(said, if said.get_view("panes") is .Some(_) { "panes" } else { "blocks" })]
     let at = asked.after ?? SearchAt {}
     let is_past = asked.after is .Some(_) && at.pane >= blocks.len()
     if asked.text.is_empty() || asked.text.len() > LONGEST_WORD || asked.text.contains("\n") || blocks.len() > MOST_SEARCHED || is_past { fail misasked("a search is for a short text on one line") }

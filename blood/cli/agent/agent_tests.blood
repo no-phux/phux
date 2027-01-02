@@ -66,3 +66,17 @@ test "what begins says all that it takes" {
     f.model.variant = .Some(" ")
     assert (try checked(f)) is .Err(_)
 }
+
+test "a person's own rules say what a kind is called" {
+    let own = Map.new<str, str>()
+    own.insert("mine", "my_own")
+    let (one, other, nobody) = (seen_as("idle", 0), seen_as("idle", 0), seen_as("idle", 0))
+    one.record.kind = .Some("mine")
+    one.report.agent.kind = "declared"
+    nobody.record.kind = .Some("mine")
+    nobody.report.agent.kind = "unknown"
+    one.named_by(own)
+    other.named_by(own)
+    nobody.named_by(own)
+    assert [one.report.agent.kind, other.report.agent.kind, nobody.report.agent.kind] == ["my_own", "claude", "unknown"]
+}
