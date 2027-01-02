@@ -48,7 +48,7 @@ toml_edit.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 # `phux share link` comes to its own link as a browser does, to say whether it opens.
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging"] }
 webpki-roots = "1"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 rustix = { version = "1.1", default-features = false, features = ["std", "process", "termios", "fs"] }

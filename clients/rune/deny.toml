@@ -28,6 +28,8 @@ confidence-threshold = 0.93
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+# It has no post-quantum algorithms. AWS-LC does all of the cryptography.
+deny = ["ring"]
 allow-wildcard-paths = true
 
 [sources]
