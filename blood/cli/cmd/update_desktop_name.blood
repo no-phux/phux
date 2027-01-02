@@ -37,7 +37,8 @@ pub fn named(bin: str) -> Vec<str> needs { phux.Io } {
     if place.is_dev() { return done.said }
     for dir in places(bin) { take_name(layout(), dir, mut done) }
     let app = app_of(bin) ?? { return done.said }
-    if !is_mac() { for data in usual_places(account_home(), account_home()) { tidy_menu("${data}/applications", mut done) } }
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    if !is_mac() { for data in usual_places(home, home) { tidy_menu("${data}/applications", mut done) } }
     if done.renamed { let _ = std.sys.Process.run_status(reading([LSREGISTER.clone(), "-f", app.clone()])) ?? { return done.said } }
     // `phux://` links opened that one.
     if done.older_went { let _ = std.sys.Process.run_status(reading(["${app}/${layout().program}", "--open-links"])) ?? { return done.said } }
