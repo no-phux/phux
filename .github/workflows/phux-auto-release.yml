@@ -6,6 +6,7 @@
 # never rerun. An armed PR that can no longer merge goes back to draft so
 # Release Please rebuilds it: at once when main's lockfiles moved under it, and
 # after three hours of refusals, with a failed run to report those.
+# The label `hold` keeps one release PR a draft, for whatever it still waits for.
 # PHUX_AUTO_RELEASE=false stops the press; hand merging still works.
 #
 # Act as the release App, never GITHUB_TOKEN: events it causes trigger no
@@ -69,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           pr_json=$(gh pr list --state open --base main --head release-please--branches--main \
-            --label "autorelease: pending" --json number,isDraft,headRefOid,isCrossRepository \
+            --label "autorelease: pending" --json number,isDraft,headRefOid,isCrossRepository,labels \
             --jq '[.[] | select(.isCrossRepository | not)][0] // empty')
           if [ -z "$pr_json" ]; then
             echo "no release PR pending"
@@ -77,6 +78,7 @@ jobs:
           fi
           pr=$(jq -r .number <<<"$pr_json")
           head=$(jq -r .headRefOid <<<"$pr_json")
+          held=$(jq 'any(.labels[]; .name == "hold")' <<<"$pr_json")
           # A ready branch is frozen and its ci runs merged with main: a
           # release commit whose lockfile bump predates a lock change on
           # main fails --locked (#3508, v0.182.0). This lists main's manifest
@@ -108,6 +110,10 @@ jobs:
             fi
           }
           if [ "$draft" = true ]; then
+            if [ "$held" = true ]; then
+              echo "release PR #$pr has the label hold; it stays a draft"
+              exit 0
+            fi
             # A draft's own skipped ci never arms it.
             if [ "$EVENT" = workflow_run ] && { [ "$RUN_BRANCH" != main ] \
               || [ "$RUN_EVENT" != push ] || [ "$RUN_CONCLUSION" != success ]; }; then
@@ -152,6 +158,10 @@ jobs:
             gh pr ready "$pr" --undo
             echo "release PR #$pr $1; returned it to draft so Release Please rebuilds it"
           }
+          if [ "$held" = true ]; then
+            return_to_draft "has the label hold"
+            exit 0
+          fi
           # Main can move after arming: #3508 merged its stale lock and
           # v0.182.0 never published.
           moved=$(lock_moved)

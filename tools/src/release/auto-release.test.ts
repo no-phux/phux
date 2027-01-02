@@ -7,7 +7,12 @@ import { job, run, steps, uses, withInput, workflow, workflowText } from "../pol
 
 const HEAD = "3bbef2bd820c1c16118c96d0d2e6fa2c216149c6";
 const OTHER = "e2f9f3d69e3dd5a45105761c55b23de160dfbef8";
-const READY = { number: 42, isDraft: false, headRefOid: HEAD };
+const READY = {
+  number: 42,
+  isDraft: false,
+  headRefOid: HEAD,
+  labels: [{ name: "autorelease: pending" }],
+};
 const CURRENT = { state: "OPEN", isDraft: false, headRefOid: HEAD };
 const PRESS = steps(job(workflow("phux-auto-release.yml"), "press")).find((step) =>
   run(step).includes("pr-ready-ci"),
@@ -175,6 +180,17 @@ test("an armed PR whose lockfile main has since changed returns to draft, never 
   const unreadable = execute({ fails: "compare" });
   expect(unreadable.code).not.toBe(0);
   expect(mutations(unreadable.calls)).toEqual([]);
+});
+
+test("the label hold keeps a draft unarmed and takes an armed PR back", () => {
+  const held = { ...READY, labels: [...READY.labels, { name: "hold" }] };
+  const draft = execute({ pr: { ...held, isDraft: true } });
+  expect(draft.code).toBe(0);
+  expect(mutations(draft.calls)).toEqual([]);
+  expect(draft.stdout).toContain("has the label hold; it stays a draft");
+  const armed = execute({ pr: held });
+  expect(armed.code).toBe(0);
+  expect(mutations(armed.calls)).toEqual(UNDO);
 });
 
 test("guard pending, failed and unreadable outcomes leave the armed head alone", () => {

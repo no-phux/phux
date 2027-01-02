@@ -76,7 +76,9 @@ a successful upload to one does not establish availability on the other.
    Release Please rebuilds it: at once when a manifest or lockfile on `main`
    moved under it, and after three hours of refused checks or a red `main`,
    with a failed run. `train-alert.yml` opens an issue for any failed run of
-   a release workflow. `PHUX_AUTO_RELEASE=false` stops it.
+   a release workflow. The label `hold` on the PR keeps it a draft, or makes it
+   one again with the next green push to `main`, until somebody takes the label off.
+   `PHUX_AUTO_RELEASE=false` stops it.
 3. `release.yml` runs on `ci`, `blood`, `rune-macos` and `release-build`
    completions on `main`, daily, and by dispatch. A draft ships only when its exact SHA has a green `main`
    push `ci` and `blood`, and a full native receipt
