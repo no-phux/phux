@@ -13,9 +13,9 @@ priv fn tool_id(message: str, call: str) -> str { entry_id("$message/$call") }
 priv fn retrying_id(message: str) -> str { entry_id("$message/retry") }
 
 /// Something that was said, clean and within its limit.
-priv fn said(id: str, role: agents.TalkRole, text: str, is_final: bool, queued: bool = false) -> agents.Entry {
+priv fn said(id: str, role: agents.TalkRole, text: str, is_final: bool) -> agents.Entry {
     let all = agents.clean(text)
-    agents.Entry { id: entry_id(id), role, text: agents.clipped(all, agents.MOST_TEXT), truncated: all.len() > agents.MOST_TEXT, is_final, queued }
+    agents.Entry { id: entry_id(id), role, text: agents.clipped(all, agents.MOST_TEXT), truncated: all.len() > agents.MOST_TEXT, is_final }
 }
 
 priv fn system(id: str, text: str) -> agents.Entry { said(id, .System, text, true) }
@@ -57,7 +57,7 @@ priv fn prompt(v: std.json.Value, id: str, queued: bool) -> Option<agents.Entry>
     let text = text_in(v, "text")?
     if !text.is_empty() { lines.push(text) }
     for file in items_in(v, "files") { if either(text_in(file, "name"), text_in(file, "mime")) is .Some(called) { lines.push(name(called)) } }
-    .Some(said(id, .User, std.text.join(lines, "\n"), true, queued))
+    .Some(agents.Entry { queued, ..said(id, .User, std.text.join(lines, "\n"), true) })
 }
 
 /// What another program said to the model, when it is for a person too.

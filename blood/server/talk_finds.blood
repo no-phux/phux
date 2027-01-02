@@ -30,7 +30,7 @@ priv fn Shells.finds_agent(s: Shells, host: wire.BlockKey, named: Option<i32>, b
     let .Some(i) = (s.all.find_index { one => one.block == host && !one.is_over }) else { return .Away }
     let .Some((_, front)) = s.ts.processes(s.all[i].n) else { return .Away }
     let .Some(group) = front else { return .Away }
-    let .Some(pid) = named ?? s.agent_in_group(group, by.provider) else { return .Away }
+    let .Some(pid) = (if named is .Some(_) { named } else { s.agent_in_group(group, by.provider) }) else { return .Away }
     let .Some(began) = began_at(pid) else { return .Away }
     if group_of(pid) != Option.Some(group) { return .Away }
     if has_flag(words_of_proc(pid), by.own_server) { return .OwnServer }

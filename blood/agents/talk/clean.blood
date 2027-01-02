@@ -30,6 +30,7 @@ priv fn Within.after(w: Within, c: u32) -> (Within, bool) {
 pub fn clean(text: str) -> str { let c = Cleaner {}; c.push(text) }
 
 /// The same for a text that comes in pieces: a sequence can begin in one and end in the next.
+@derive(Copy)
 pub struct Cleaner { priv at: Within = .Text }
 
 pub fn Cleaner.new() -> Cleaner { Cleaner {} }

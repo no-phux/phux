@@ -45,7 +45,12 @@ pub struct Sent { pub path: str, pub body: str }
 
 pub struct Unfit { pub why: str }
 
-priv fn sent(session: str, kind: str, id: str, body: str) -> Sent { Sent { path: "/session/${segment(session)}/$kind/${segment(id)}/reply", body: body.clone() } }
+/// Where OpenCode takes an answer.
+pub struct Desk { pub session: str, pub kind: str, pub id: str }
+
+pub fn Desk.takes(d: Desk, body: str) -> Sent { Sent { path: "/session/${segment(d.session)}/${d.kind}/${segment(d.id)}/reply", body: body.clone() } }
+
+priv fn Asked.sends(a: Asked, body: str) -> Sent { Desk { session: a.session.clone(), kind: if a.fields is .None { "permission" } else { "form" }, id: a.question.id.clone() }.takes(body) }
 
 priv fn decides(how: str) -> str { "{\"decision\":${quoted(how)}}" }
 
@@ -72,7 +77,7 @@ pub fn Asks.keep_of(mut a: Asks, sessions: Vec<str>) { a.all.retain { one => ses
 pub fn Asks.has_of(a: Asks, session: str) -> bool { a.all.any { one => one.session == session } }
 
 /// What says no to every permission.
-pub fn Asks.rejections(a: Asks) -> Vec<Sent> { [sent(one.session, "permission", one.question.id, decides(REJECT)) for one in a.all if one.fields is .None] }
+pub fn Asks.rejections(a: Asks) -> Vec<Sent> { [one.sends(decides(REJECT)) for one in a.all if one.fields is .None] }
 
 pub fn Asks.get(a: Asks, id: str) -> Option<Asked> { .Some(a.all[a.all.find_index({ one => one.question.id == id })?].clone()) }
 
@@ -98,8 +103,8 @@ priv fn Question.json(q: Question) -> str {
 
 pub fn Asked.sent(a: Asked, reply: wire.Reply) -> Sent fails { Unfit } {
     if !a.question.answerable { fail Unfit { why: ELSEWHERE } }
-    let .Some(fields) = a.fields.clone() else { return sent(a.session, "permission", a.question.id, decides(decision(reply)?)) }
-    sent(a.session, "form", a.question.id, "{\"answer\":${filled(fields, reply)?}}")
+    let .Some(fields) = a.fields.clone() else { return a.sends(decides(decision(reply)?)) }
+    a.sends("{\"answer\":${filled(fields, reply)?}}")
 }
 
 priv fn decision(reply: wire.Reply) -> str fails { Unfit } {
@@ -110,11 +115,11 @@ priv fn decision(reply: wire.Reply) -> str fails { Unfit } {
 priv fn filled(fields: Vec<Field>, reply: wire.Reply) -> str fails { Unfit } {
     let all: Vec<str> = []
     for field in fields {
-        let its = if reply is .Several(replies) {
+        let filled_in = if reply is .Several(replies) {
             let .Some(.Known(one)) = replies.get_cloned(field.key) else { fail Unfit { why: UNFIT } }
-            one
-        } else { reply.clone() }
-        if field.value(its)? is .Some(value) { all.push("${quoted(field.key)}:$value") }
+            field.value(one)?
+        } else { field.value(reply)? }
+        if filled_in is .Some(value) { all.push("${quoted(field.key)}:$value") }
     }
     "{${std.text.join(all, ",")}}"
 }

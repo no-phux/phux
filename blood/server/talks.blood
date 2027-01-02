@@ -185,7 +185,9 @@ pub fn Sessions.found_agent(mut s: Sessions, i: u64, found: TalkFound) {
         .NoWay => { s.is_away(i, .Refused, if s.all[i].talking.was_read { agents.TALK_TURNED_OFF } else { NO_WAY }); s.offers(i, .None) },
     }
     let generation = s.all[i].generation
-    for request in std.mem.take(mut s.all[i].talking.views) { if found is .NoWay { s.fails(request, generation, .Refused, NO_WAY) } else { s.says.push(.Cut(s.cut_of(i, .Some(request), .None))) } }
+    // One that is not in front may be there again soon. Of the others there is nothing to show.
+    let never: Option<str> = if found is .Away { .None } else { found.why_not() }
+    for request in std.mem.take(mut s.all[i].talking.views) { if never is .Some(why) { s.fails(request, generation, .Refused, why) } else { s.says.push(.Cut(s.cut_of(i, .Some(request), .None))) } }
     for one in s.takes_waiting(i) {
         if (try s.passes_on(i, one, found, was_other)) is .Err(no) { s.says_wish(i, one, .Err(no)) }
     }

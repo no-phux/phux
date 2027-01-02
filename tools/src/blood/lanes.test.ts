@@ -123,14 +123,19 @@ test("the server and the command line in Blood are judged for what they are made
   expect(one).toMatchObject({ ...whole, pool: false, client: false, rest: "", e2e: false });
 });
 
+/** The packages of phux in Blood. What the workspace also names are packages of others. */
+function workspaceMembers(): string[] {
+  const text = readFileSync(repoPath("blood/workspace.blood"), "utf8");
+  const members = text.match(/members: \[[^\]]*\]/)?.[0].match(/"[a-z/]+"/g) ?? [];
+  return members.map((member) => member.slice(1, -1));
+}
+
 // Of these jobs only the pool, the phone apps and `native` ask for Rust. What the judges and the client have of it is
 // the archive of the same Rust (same-rust.ts).
 test("a change in phux's Blood alone compiles no Rust", () => {
-  const members = readFileSync(repoPath("blood/workspace.blood"), "utf8").match(/"[a-z/]+"/g) ?? [];
+  const members = workspaceMembers();
   // The Rust links the engine for as long as it is there.
-  const own = members
-    .map((member) => member.slice(1, -1))
-    .filter((one) => !one.startsWith("engine"));
+  const own = members.filter((one) => !one.startsWith("engine"));
   for (const name of own) {
     const path = `blood/${name}/any.blood`;
     const one = lanes([path], false);
@@ -141,9 +146,9 @@ test("a change in phux's Blood alone compiles no Rust", () => {
 });
 
 test("no package of phux in Blood is left out", () => {
-  const members = readFileSync(repoPath("blood/workspace.blood"), "utf8").match(/"[a-z/]+"/g) ?? [];
+  const members = workspaceMembers();
   expect(members.length).toBeGreaterThan(20);
-  for (const name of members.map((member) => member.slice(1, -1))) {
+  for (const name of members) {
     const { client, judge } = lanes([`blood/${name}/any.blood`], false);
     // The terminal client is tried by jobs of its own, which need no more than a narrow archive.
     expect([name, client, judge]).toEqual([name, true, name !== "client" && name !== "tui"]);
