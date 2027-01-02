@@ -91,13 +91,15 @@ wait 13 pt
 click Appearance, button
 # Up from the first setting wraps to the last section.
 key up
+wait Installed plugins & permissions
+click General, button
 wait Keep the computer awake
 click Keep the computer awake
 wait While an agent works
 # The server that runs has it at once.
 sh phux status --json | grep while-agents-work
 wait ended 0
-key down
+click Appearance, button
 wait Motion smoothing
 click Terminal, button
 wait Font
@@ -114,7 +116,8 @@ shot theme-dark.png
 click Light
 wait Settings
 shot settings-light.png
-size 420 400
+# The names of the five sections take two lines here.
+size 420 440
 gone Space around text
 click Terminal, button
 wait Text size
