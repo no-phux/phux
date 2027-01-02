@@ -60,10 +60,6 @@ rust = ["mission"]
 # Nobody takes a name from here because its test is gone or has another name: CI fails then, as it does when one of
 # these passes or any other test is red.
 [switch]
-"server::far_verbs::every_document_names_the_computer_of_a_pane_there" = "missions"
-"server::far_verbs::every_verb_names_the_computer_of_a_pane_that_is_not_there" = "missions"
-"server::far_verbs::every_verb_names_the_computer_of_a_pane_there" = "missions"
-"server::far_verbs::every_verb_with_a_pane_here_names_the_computer_of_the_other" = "missions"
 "server::mission::a_block_of_any_creator_does_a_task" = "missions"
 "server::mission::a_block_speaks_of_its_own_task" = "missions"
 "server::mission::a_proof_names_the_commit" = "missions"
