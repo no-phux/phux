@@ -29,3 +29,25 @@ test "a lock of this process is its own, and it is not ending" {
         if std.os.target() is .Linux { assert held == .Some(Holder { pid: std.sys.Process.pid().to_u64(), is_ending: false }) }
     }
 }
+
+/// What is said of it once it has become the program of that name.
+priv fn once_named(pid: u64, name: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..5000 { if said_of(pid, "stat").contains(name) { break }; std.time.sleep(std.time.millis(1)) }
+    said_of(pid, "stat")
+}
+
+test "what the system says of a program is read whatever bytes its name has" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("phux-holder")?
+        defer { dir.close_quiet() }
+        let c = std.sys.command("/bin/sh")
+        c.args = ["-c", "odd=\"$$1/$(printf 'caf\\351')\"; ln -s /bin/sh \"$$odd\"; exec \"$$odd\" -c 'echo; read line'", "sh", dir.path()]
+        let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: false, detached: false, reset_sigpipe: true })?
+        let pid = child.pid().to_u64()
+        let stat = once_named(pid, "(caf")
+        let status = said_of(pid, "status")
+        std.sys.IoChild.abort(move child)
+        assert status.contains("CoreDumping:\t0") && stat.contains("(caf\u{fffd})") && !is_leaving(stat)
+    }
+}
