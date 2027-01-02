@@ -19,8 +19,8 @@ grok plugin install ./integrations/grok --trust
 
 Grok also loads plugins installed for Claude Code. Both phux plugins are named
 `phux`, and Grok keeps its own, so with both installed a Grok pane gets one set
-of lifecycle hooks and one MCP server. With only the Claude Code plugin, Grok
-runs that plugin's hooks and the pane reports as Claude; install this one too.
+of lifecycle hooks and one MCP server. The Claude Code plugin skips lifecycle
+and mail hooks under Grok, so install this plugin for pane identity and mail.
 `[compat.claude]` settings don't reach Claude plugins, and
 `[plugins] disabled = ["phux"]` in `~/.grok/config.toml` turns off both.
 
