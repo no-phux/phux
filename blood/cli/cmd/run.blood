@@ -75,6 +75,7 @@ pub fn go(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     let typed = try l.type_in(of, events, .None)
     l.calm(had)
     if typed is .Err(no) { if no.code == "timeout" && phux.poll.past(until) { fail late(command, started, .Some) } else { fail no } }
+    l.waits()
     let ran = phux.shell.watched(mut l, of, id, until)?
     let ms = (std.sys.Clock.now() - started) / phux.MS
     let done = match ran {

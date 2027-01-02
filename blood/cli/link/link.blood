@@ -27,6 +27,8 @@ pub struct Link {
     priv has_views: bool = false,
     /// Whoever waits has no more time after this, also while nobody is there.
     priv ends_at: Option<u64> = .None,
+    /// It waits for something there, and not only for an answer.
+    priv waits: bool = false,
 }
 
 pub fn Link.hello(l: Link) -> server.HelloOk { l.line.hello.clone() }
@@ -87,12 +89,16 @@ priv const LOOK_FAR: u64 = 500 * phux.MS
 
 priv fn Link.is_far(l: Link) -> bool needs { phux.Io } { !l.through.is_empty() || !l.far.is_empty() || is_way(l.socket) }
 
+/// From here on it waits for what happens there, so another computer may first have to come back. Anything else gives up
+/// on it as on a server here.
+pub fn Link.waits(mut l: Link) { l.waits = true }
+
 /// Until when a server that went away may come back, and how long it is between two tries.
 pub fn Link.patient(l: Link, until: Option<u64>) -> (u64, u64) needs { phux.Io } {
     // With a way of its own it is away only while its own server is replaced.
     let has_own_way = !l.far.is_empty() && l.through.is_empty()
     let pause = if l.is_far() { LOOK_FAR } else { LOOK_AGAIN }
-    let within = if l.is_far() && !has_own_way { FAR_WITHIN } else { BACK_WITHIN }
+    let within = if l.waits && l.is_far() && !has_own_way { FAR_WITHIN } else { BACK_WITHIN }
     let end = std.sys.Clock.now() + within
     for at in [until, l.ends_at] { if at is .Some(t) { end = std.num.min(end, t) } }
     (end, pause)
