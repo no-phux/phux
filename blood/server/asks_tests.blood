@@ -168,3 +168,26 @@ test "no program is started for who may not have what it makes" {
         assert told_now(mut h) == ["start sh.phux.window"]
     }
 }
+
+test "nobody opens what its creator does not make, or only makes itself" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let owner = greets(mut h, "")
+        let flavor = (h.m.blocks.get_cloned(at.block) ?? { fail wire.Fault.Short("the block") }).made_by
+        let i = h.maker_named(flavor.creator) ?? { fail wire.Fault.Short("its creator") }
+        let new = wire.NewBlock { made_by: flavor.clone(), options_digest: wire.Digest { bytes: std.crypto.sha256([]) }, on_end: .Keep, reach: .Granted, borrow: false, start: .Yes }
+        let other = wire.NewBlock { made_by: wire.FlavorRef { flavor: wire.FlavorName.new("nope")?, ..flavor.clone() }, ..new.clone() }
+        let named = wire.NewBlock { external: .Some(wire.ExternalId.new("mine")?), ..new.clone() }
+        // It has no place, which the last one would be refused for.
+        let _ = h.m.blocks.remove(at.block)
+        let was = h.m.blocks.len()
+        for (n, block, opens, why) in [(1u64, other, true, "no_flavor"), (2, named, true, "foreign_id"), (3, new.clone(), false, "never_opened"), (4, new, true, "")] {
+            assert h.m.blocks.len() == was
+            h.makers[i].declaration.flavors[0].opens = opens
+            let op: wire.Op = .Open(wire.OpOpen { block: block.clone(), at: .Detached(wire.PlaceAtDetached { session: h.m.intake, why: .Hidden }) })
+            let options: Vec<wire.Opaque> = [wire.Opaque { format: "text/plain", bytes: [] }]
+            let (told, more) = refused_as(mut h, owner, .Apply(client.Apply { request_id: n.to_u32(), operation: wire.OperationId { hi: 8, lo: n }, options: .Some(options), op }))
+            std.test.assert_eq("$n: $more", told, why)
+        }
+    }
+}

@@ -124,7 +124,8 @@ priv fn both(port: u16, over_old: bool) -> Bound needs { Sockets } fails { NotBo
 }
 
 priv fn bound(addr: std.sys.SocketAddr, over_old: bool) -> Bound needs { Sockets } fails { NotBound } {
-    let options = std.sys.ListenOptions { reuse_addr: over_old, v6_only: if addr.is_v6() { .Some(true) } else { .None } }
+    // `[::]` is every address of this computer, also those of IPv4.
+    let options = std.sys.ListenOptions { reuse_addr: over_old, v6_only: if addr.is_v6() { .Some(addr.ip().text() != "::") } else { .None } }
     let fd = try { std.sys.Net.listen(addr, options)? } catch { e => fail not_bound(e) }
     std.sys.Net.set_nonblocking(fd, true) ?? {}
     let port = std.sys.Net.local_port(fd) ?? addr.port()

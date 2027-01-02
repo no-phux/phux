@@ -294,6 +294,12 @@ pub fn Terminals.leave(mut ts: Terminals, now: u64) { for i in 0..ts.all.len() {
 /// The server ends. What the system ended just before that is not told any more, as it ended with the server.
 pub fn Terminals.server_ends(mut ts: Terminals) { for i in 0..ts.all.len() { ts.all[i].t.server_ends = true } }
 
+/// Ends the programs of all that are still here, as the server does.
+pub fn Terminals.hang_up(mut ts: Terminals, now: u64) needs { Tty } { for i in 0..ts.all.len() { ts.all[i].t.hang_up(now, mut ts.news) } }
+
+/// Whether some of their programs are told to end, and are not gone yet.
+pub fn Terminals.is_closing(ts: Terminals) -> bool { ts.all.any { w => w.t.is_closing() } }
+
 /// None can go after all. They go on here.
 pub fn Terminals.stay(mut ts: Terminals) needs { Tty } {
     for i in 0..ts.all.len() { ts.all[i].t.stays(); ts.all[i].t.child.stays_open(false) ?? {} }
