@@ -66,6 +66,20 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 
+## If `next` has to go back
+
+The switch of `next` lands as one commit, so that one commit takes it back:
+
+1. Revert that commit on main, and nothing else. Mends to `blood/` stay. The push builds `next` in Rust and gives it out as ever,
+   when its checks are green. One of them goes from the `next` that is out, then in Blood, to the new one.
+2. Everybody on `next` gets it by a plain `phux update`, on the same channel: the server in Rust goes on with what the one in Blood
+   left. Seen once on Linux, with a chat, an open question and a linked computer (`next` of b2f67308dd); still to be seen on a Mac.
+3. Who can't wait for it goes back at once: `phux update --channel stable`, or `phux update --rollback` to the phux before the last update.
+
+Never give out an old build again: `phux update` takes no commit that it knows to be older. And until `stable` has switched too, the
+server in Rust stays on main whole, builds, and reads what the one in Blood leaves. The judge tries that only with the release in
+`.config/released-phux.json`, so whoever changes the hand-over in Rust tries the way back from Blood with that build.
+
 ## Decided by the owner, not by a commit
 
 Whether an Intel Mac gets no phux any more, and the word to switch, for each of the two steps.
