@@ -315,7 +315,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.event(i, COMMAND_STARTED, COMMAND_BODY, "")
             s.looks_soon(i)
         },
-        .Words(words) => s.hear_reports(i, words),
+        .Word(word) => s.hear_report(i, word),
         .Icon { icon } => { s.all[i].seat.wears(icon); s.tells(i) },
         .Resumes { body } => s.hears_resume(i, body),
         .Token(token) => s.hears_token(i, token),

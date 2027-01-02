@@ -16,8 +16,8 @@ pub enum What {
     Note { title: str, body: str },
     Runs { line: Option<str> },
     Ran { code: Option<i32> },
-    /// What it says of itself (OSC 7501), of each name the last.
-    Words(Vec<Word>),
+    /// What it says of itself (OSC 7501).
+    Word(Word),
     /// The icon that it wants. An empty one takes it back.
     Icon { icon: str },
     /// It says how to start it again, in two ways.
@@ -41,8 +41,9 @@ pub struct News { pub n: u64, pub what: What }
 priv const EVERY: u64 = 1_000_000_000
 /// The same for commands. Each that a person types is told, so they wait in line.
 priv const EVERY_COMMAND: u64 = 20_000_000
-/// The same for what programs say of themselves.
-priv const EVERY_WORD: u64 = 50_000_000
+/// The same for what programs say of themselves, which can be long.
+priv const EVERY_WORD: u64 = 20_000_000
+/// As many as a terminal keeps, so that each can be told.
 priv const WORDS_WAIT: u64 = 256
 /// How many of a script's wait. The oldest go first.
 priv const COMMANDS_WAIT: u64 = 64
@@ -87,11 +88,13 @@ priv fn Says.command(mut s: Says, move what: What) {
     s.commands.push_back(what)
 }
 
-/// What is said again, or taken back, before it was told is not told.
+/// What is said again before it was told keeps its place, and is then told as it is. What is taken back is not told.
 priv fn Says.word(mut s: Says, move word: Word) {
-    let ids: Vec<str> = match word { .Says(id) => [id.clone()], .Gone { ids, .. } => ids.clone(), .Progress { .. } => [] }
-    let is_progress = word is .Progress { .. }
-    s.words.retain { one => match one { .Says(id) => !ids.contains(id), .Progress { .. } => !is_progress, .Gone { .. } => true } }
+    match word {
+        .Says(_) => if s.words.contains(word) { return },
+        .Gone { ids, .. } => s.words.retain { one => if one is .Says(id) { !ids.contains(id) } else { true } },
+        .Progress { .. } => s.words.retain { one => !(one is .Progress { .. }) },
+    }
     if s.words.len() == WORDS_WAIT { let _ = s.words.remove(0) ?? { return } }
     s.words.push(word)
 }
@@ -127,6 +130,8 @@ pub fn Says.tell(mut s: Says, n: u64, now: u64, all: bool, mut news: Vec<News>) 
     }
     if !s.words.is_empty() && (all || now >= due(s.worded, EVERY_WORD)) {
         s.worded = .Some(now)
-        news.push(News { n, what: .Words(std.mem.take(mut s.words)) })
+        let count = if all { s.words.len() } else { 1 }
+        for word in s.words[..count] { news.push(News { n, what: .Word(word.clone()) }) }
+        s.words = s.words[count..].to_vec()
     }
 }

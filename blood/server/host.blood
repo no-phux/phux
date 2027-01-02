@@ -42,6 +42,8 @@ pub struct Client {
     pub guest: Option<Guest> = .None,
     /// How much it typed, for when it comes back on another connection.
     pub typing: Typing,
+    /// When its person typed last.
+    pub typed_at: Option<u64> = .None,
 }
 
 /// Who connects, as far as the system says it.

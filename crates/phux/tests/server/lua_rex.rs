@@ -1,16 +1,17 @@
 //! What only phux in Blood has of Rex: what programs say of themselves, layers, and the command `rex`.
 //! Every other phux returns before a test begins.
 
+use std::process::Stdio;
 use std::time::Instant;
 
 use phux_protocol::v2::client::Showing;
 use phux_protocol::v2::{Change, SessionKey, ToClient};
 use serde_json::{Value, json};
 
-use crate::cli::{Said, phux, shows, with};
+use crate::cli::{Said, phux, phux_command, shows, with};
 use crate::client::{Client, same};
 use crate::lua::{id, told};
-use crate::server::{SOON, Server};
+use crate::server::{SOON, Server, until};
 
 fn is_in_blood() -> bool {
     std::env::var_os("PHUX_TEST_NO_RUST").is_some()
@@ -215,4 +216,95 @@ fn the_command_rex_does_what_rex_does_and_ends_with_its_codes() {
     assert!(rex(&server, &["ls"]).out.contains("other"));
     assert_eq!(rex(&server, &["kill", "other"]).code, Some(0));
     assert!(!rex(&server, &["ls"]).out.contains("other"));
+}
+
+/// What is pasted cannot end its own paste, and a program that never asked for the
+/// marks around one gets none.
+#[test]
+fn what_a_script_pastes_is_one_paste() {
+    if !is_in_blood() {
+        return;
+    }
+    let server = Server::new();
+    let plain = with(&server, "plain", &["cat", "-v"]);
+    let asks = with(
+        &server,
+        "asks",
+        &["sh", "-c", "printf '\\033[?2004hready'; exec cat -v"],
+    );
+    shows(&server, &asks, "ready");
+    for pane in [&plain, &asks] {
+        let block = id(pane);
+        let paste = format!(
+            r#"call("block.event", {{ block_id = "{block}", event = {{ type = "paste", payload = {{ text = "one\27[201~two" }} }} }}); return true"#
+        );
+        told(&server, &paste);
+        phux(&server, &["send-keys", pane, "Enter"]).ok();
+    }
+    shows(&server, &plain, "two");
+    shows(&server, &asks, "^[[200~one");
+    let seen = phux(&server, &["snapshot", &plain]).out;
+    assert!(!seen.contains("200~"), "{seen}");
+    let seen = phux(&server, &["snapshot", &asks]).out;
+    assert!(seen.contains("[201~two^[[201~"), "{seen}");
+    assert!(!seen.contains("one^[[201~"), "{seen}");
+}
+
+/// A program that never stops to report is no reason to let go of somebody who reads
+/// slowly, and what it said last is there.
+#[test]
+fn a_flood_of_reports_drowns_nobody() {
+    if !is_in_blood() {
+        return;
+    }
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    let mut client = Client::new(&server.socket());
+    let view = client.host_view();
+    let line = view.sessions.iter().find(|one| one.session.name == "work");
+    client.watch(same(&line.unwrap().session.key));
+    let flood = r#"
+        m=$(head -c 1500 /dev/zero | tr '\0' a | base64 | tr -d '\n'); n=0
+        while [ $n -lt 20000 ]; do n=$((n + 1))
+        printf '\033]7501;state=working:id=r%d:msg=%s\033\\' $((n % 250)) "$m"; done
+        printf '\033]7501;state=done:id=last\033\\over'; exec cat"#;
+    let pane = with(&server, "flood", &["sh", "-c", flood]);
+    shows(&server, &pane, "over");
+    let asks = format!(
+        r#"return call("com.superlogical.terminal.program_status", {{ block_id = "{}" }}).records"#,
+        id(&pane)
+    );
+    let all = told(&server, &asks);
+    assert!(
+        all.as_array()
+            .unwrap()
+            .iter()
+            .any(|one| one["id"] == "last"),
+        "the last is not there"
+    );
+    // It read nothing all the while.
+    client.host_view();
+}
+
+/// Plugins know a second copy of themselves by the name that the first one took.
+#[test]
+fn a_script_keeps_its_name_over_an_upgrade() {
+    if !is_in_blood() {
+        return;
+    }
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    let text = "rex.on('terminal.bell', function() end); rex.call('client.set_label', { label = 'my-pond' }); print('named')";
+    let mut script = phux_command(server.home.path(), &server.socket())
+        .args(["lua", "do", "--all", "-e", text])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let asks = "local n = 0 for _, one in ipairs(call('client.list').clients) do if one.info.label == 'my-pond' then n = n + 1 end end return n > 0";
+    let is_there = || (told(&server, asks) == json!(true)).then_some(());
+    until("it has its name", is_there);
+    phux(&server, &["upgrade"]).ok();
+    until("it has its name again", is_there);
+    script.kill().unwrap();
+    script.wait().unwrap();
 }

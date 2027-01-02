@@ -224,3 +224,17 @@ test "where the cursor is can be told unless a program fills the screen" {
     s.write(b"\x1b[?1049h")
     std.test.assert_eq("", s.cursor_at(), .None)
 }
+
+test "the line of the cursor is what a cleared screen keeps, whatever rows scroll" {
+    for before in ["", "\x1b[2;3r", "\x1b[2;4r\x1b[?6h", "\x1b[?69h\x1b[3;9s", "\x1b[2;4r\x1b[?69h\x1b[3;9s\x1b[?6h"] {
+        let s = small_screen(20, 5)
+        for n in 0..9 { s.write(std.bytes.of_str("line $n\r\n")) }
+        s.write(std.bytes.of_str("$before\x1b[2;2H"))
+        let (row, _) = s.cursor_at() ?? { (99, 99) }
+        let kept = s.text(0).split("\n")[row].clone()
+        let set = s.modes()
+        s.write((s.clearing() ?? { std.bytes.Bytes.new() }).view_of())
+        std.test.assert_eq(before, s.text(1000).trim(), kept.trim())
+        assert set.all == s.modes().all
+    }
+}

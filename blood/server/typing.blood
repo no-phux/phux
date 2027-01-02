@@ -197,7 +197,7 @@ pub fn Host.input(mut h: Host, at: At, ask: client.Input) {
     if n >= v.input.len() { return h.refuse_view(at, .Some(ask.seq), edge.No.new(.InvalidCommand, "no_input", "this view takes no such input")) }
     if h.may_type(i, v.block) is .Some(no) { return h.refuse_view(at, .Some(ask.seq), no) }
     if h.held_from(v.block, at.client) is .Some(no) { if is_typing(ask.act) { h.refuse_view(at, .Some(ask.seq), no) }; return }
-    if is_typing(ask.act) { h.clients[i].out.typed = .Some(at.stream); h.typed_in(v.block, at) }
+    if is_typing(ask.act) { h.clients[i].out.typed = .Some(at.stream); h.clients[i].typed_at = .Some(h.now); h.typed_in(v.block, at) }
     h.holds_button(at, v.input[n], ask.bytes)
     let operation = h.next_operation()
     let .Some(maker) = h.tell_input(v.block, ask.act, v.input[n], ask.bytes, operation, .None, .None) else {

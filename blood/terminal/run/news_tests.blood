@@ -6,27 +6,37 @@ priv fn told(mut s: Says, now: u64) -> Vec<What> {
     [one.what.clone() for one in news]
 }
 
-test "a program that says the same all the time is heard twenty times a second at most, with its last word" {
+test "of what a program says again and again only the last is told, and nothing else waits for it" {
     let s = Says.new()
     assert s.hear([.Status(.Says("")), .Status(.Says("a"))]) && s.until() == .Some(0)
-    std.test.assert_eq("at once", told(mut s, 7), [What.Words([.Says(""), .Says("a")])])
-    for _ in 0..1000 { let _ = s.hear([.Status(.Says("")), .Status(.Says("b"))]) }
+    std.test.assert_eq("at once", told(mut s, 7), [What.Word(.Says(""))])
+    for _ in 0..1000 { let _ = s.hear([.Status(.Says("")), .Status(.Says("a")), .Status(.Says("b"))]) }
     let _ = s.hear([.Status(.Gone { ids: ["b"], why: "clear" })])
     std.test.assert_eq("too soon", told(mut s, 7 + EVERY_WORD - 1), [])
     assert s.until() == .Some(7 + EVERY_WORD)
-    std.test.assert_eq("then", told(mut s, 7 + EVERY_WORD), [What.Words([.Says(""), .Gone { ids: ["b"], why: "clear" }])])
+    std.test.assert_eq("in turn", told(mut s, 7 + EVERY_WORD), [What.Word(.Says("a"))])
+    std.test.assert_eq("then", told(mut s, 7 + 2 * EVERY_WORD), [What.Word(.Says(""))])
+    std.test.assert_eq("last", told(mut s, 7 + 3 * EVERY_WORD), [What.Word(.Gone { ids: ["b"], why: "clear" })])
     assert s.until() is .None
+}
+
+test "a program that never stops to say something is heard fifty times a second at most" {
+    let (s, count) = (Says.new(), 0u64)
+    for ms in 0..1000u64 {
+        for n in 0..50u64 { let _ = s.hear([.Status(.Says("${(ms * 50 + n) % 256}")), .Progress { state: 1, percent: .Some(7) }]) }
+        count += told(mut s, ms * 1_000_000).len()
+    }
+    assert count == 50 && s.words.len() <= WORDS_WAIT
 }
 
 test "words that nobody fetches take no room without end" {
     let s = Says.new()
     for n in 0..1000 { let _ = s.hear([.Status(.Gone { ids: ["$n"], why: "clear" })]) }
-    let all = told(mut s, 0)
-    assert all.len() == 1 && all[0] is .Words(words) && words.len() == WORDS_WAIT
+    assert s.words.len() == WORDS_WAIT
 }
 
 test "of how far a program is only the last is told" {
     let s = Says.new()
     for n in 1..90u8 { let _ = s.hear([.Progress { state: 1, percent: .Some(n) }]) }
-    std.test.assert_eq("", told(mut s, 0), [What.Words([.Progress { state: 1, percent: .Some(89) }])])
+    std.test.assert_eq("", told(mut s, 0), [What.Word(.Progress { state: 1, percent: .Some(89) })])
 }

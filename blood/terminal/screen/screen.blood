@@ -166,6 +166,25 @@ pub fn Screen.cursor_at(s: Screen) -> Option<(u64, u64)> {
     .Some((at.row, at.col))
 }
 
+/// What empties the screen and its history, but for the line of the cursor, which becomes the first. A program may have
+/// set which rows scroll and from where rows count, so that is put away first, and then set again. None while a program
+/// fills the screen.
+pub fn Screen.clearing(s: Screen) -> Option<std.bytes.Bytes> {
+    let (row, col) = s.cursor_at()?
+    let (now, modes) = (engine.active_screen(s.term.vt), s.term.vt.modes)
+    let out = std.bytes.Bytes.new()
+    out.push_str("\x1b[?6l\x1b[?69l\x1b[r")
+    if row > 0 { out.push_str("\x1b[${row}S") }
+    if s.size.rows > 1 { out.push_str("\x1b[2;1H\x1b[J") }
+    out.push_str("\x1b[3J")
+    if modes.left_right_margin { out.push_str("\x1b[?69h") }
+    engine.put_region(mut out, now)
+    if modes.origin { out.push_str("\x1b[?6h") }
+    let left: u64 = if modes.origin { now.scroll_left } else { 0 }
+    out.push_str("\x1b[1;${engine.less(col, left) + 1}H")
+    .Some(out)
+}
+
 /// What it heard was for another process, and is answered and told already.
 pub fn Screen.forget_said(mut s: Screen) { s.said = []; s.answers = std.bytes.Bytes.new() }
 

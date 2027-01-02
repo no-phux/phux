@@ -175,10 +175,8 @@ pub fn Terminals.resize(mut ts: Terminals, n: u64, size: Size, now: u64) needs {
 /// Empties the screen and what is above it, but for the line of the cursor. A program that fills the screen is left alone.
 pub fn Terminals.clear(mut ts: Terminals, n: u64) fails { Refused } {
     let .Some(i) = ts.find(n) else { fail Refused { why: GONE } }
-    let .Some((row, col)) = ts.all[i].t.screen.cursor_at() else { return }
-    let up = if row > 0 { "\x1b[${row}S" } else { "" }
-    let below = if ts.all[i].t.screen.size.rows > 1 { "\x1b[2;1H\x1b[J" } else { "" }
-    ts.all[i].t.draw(std.bytes.of_str("$up$below\x1b[1;${col + 1}H\x1b[3J"), mut ts.news)?
+    let .Some(bytes) = ts.all[i].t.screen.clearing() else { return }
+    ts.all[i].t.draw(bytes.view_of(), mut ts.news)?
 }
 
 /// As it was when it began. Its program goes on.

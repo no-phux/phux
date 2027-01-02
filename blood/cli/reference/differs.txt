@@ -25,10 +25,10 @@
 - | `phux.terminal` | `command` | `OBSERVE` | `ports`, `GET_SCREEN`, `text` |
 - | `phux.terminal` | `shell` | `INPUT` | `clipboard` |
 - | `phux.terminal` | `command` | `INPUT` | `clipboard` |
-+ | `phux.terminal` | `shell` | `INPUT` | `clipboard`, `program_resumes`, `clear`, `reset` |
-+ | `phux.terminal` | `shell` | `OBSERVE` | `GET_SCREEN`, `text`, `ports`, `program_status`, `process`, `modes` |
-+ | `phux.terminal` | `command` | `INPUT` | `clipboard`, `program_resumes`, `clear`, `reset` |
-+ | `phux.terminal` | `command` | `OBSERVE` | `GET_SCREEN`, `text`, `ports`, `program_status`, `process`, `modes` |
++ | `phux.terminal` | `shell` | `INPUT` | `clipboard`, `process`, `program_resumes`, `clear`, `reset` |
++ | `phux.terminal` | `shell` | `OBSERVE` | `GET_SCREEN`, `text`, `ports`, `program_status`, `modes` |
++ | `phux.terminal` | `command` | `INPUT` | `clipboard`, `process`, `program_resumes`, `clear`, `reset` |
++ | `phux.terminal` | `command` | `OBSERVE` | `GET_SCREEN`, `text`, `ports`, `program_status`, `modes` |
 # parity.md
 - Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and how it runs. `in-process` tools spawn no subprocess and return the document the CLI verb prints, built by the same `phux-client` function. A `CLI` tool runs the canonical `phux` binary with argv, never a shell, for the reason listed. On a phux 2.0 server every tool that asks the server runs its verb that way. The parity gate holds this table to the live tool catalog and the CLI grammar, so it cannot drift from the adapter.
 + Every tool that `phux mcp` serves, and the `phux` verb it mirrors. A tool runs the same `phux` with argv, never a shell, bounded in time and output, and returns the document that the verb prints with `--json`.

@@ -7,8 +7,9 @@ pub const PROGRAM_STATUS: str = "program_status"
 priv const MOST_ABOVE: u64 = 16
 
 pub fn script_methods() -> Vec<wire.MethodSpec> {
-    // How a program was started may have a secret in it, so that is for who can type there.
-    [method(PROGRAM_STATUS, .Read, .Observe, 1_000), method("process", .Read, .Observe, 1_000), method("program_resumes", .Read, .Input, 1_000), method("modes", .Read, .Observe, 1_000),
+    // How a program was started may have a secret in it, and where it runs is nobody's business who only looks. So these
+    // are for who can type there.
+    [method(PROGRAM_STATUS, .Read, .Observe, 1_000), method("process", .Read, .Input, 1_000), method("program_resumes", .Read, .Input, 1_000), method("modes", .Read, .Observe, 1_000),
         wire.MethodSpec { drives: true, ..method("clear", .Write, .Input, 1_000) }, wire.MethodSpec { drives: true, ..method("reset", .Write, .Input, 1_000) }].to_vec()
 }
 
@@ -69,30 +70,28 @@ priv fn Shells.records(mut s: Shells, i: u64) -> str {
     std.json.encode(Records { records: all })
 }
 
-/// Tells what came and what is gone, in the order of that.
-pub fn Shells.hear_reports(mut s: Shells, i: u64, words: Vec<terminal.Word>) needs { Shelled } {
-    let said = if s.ts.about(s.all[i].n) is .Some(about) { about.statuses } else { [] }
-    let owner = s.owner(i)
-    for word in words {
-        match word {
-            .Says(id) => {
-                let at = rfc3339(s.clock.at.n)
-                s.all[i].came.retain { one => one.id != id }
-                // The oldest made room for others.
-                let record = agents.status_record(said, id, at, owner) ?? { continue }
-                s.all[i].came.push(Dated { id: id.clone(), at, owner: owner.clone() })
-                s.event(i, PROGRAM_STATUS, STATUS_BODY, std.json.encode(Reported { id: id.clone(), record, reason: "report" }))
-            },
-            .Gone { ids, why } => {
-                s.all[i].came.retain { one => !ids.contains(one.id) }
-                let gone = ids.clone()
-                gone.sort()
-                s.event(i, PROGRAM_STATUS, STATUS_BODY, std.json.encode(TakenBack { ids: gone, reason: why.clone() }))
-            },
-            .Progress { state, percent } => s.event(i, PROGRESS, "terminal.progress/1", std.json.encode(Progress { state: PROGRESS_STATES[state.to_u64()].clone(), progress: if percent is .Some(n) { .Some(n.to_u32()) } else { .None } })),
-        }
+/// Tells what came, or what is gone.
+pub fn Shells.hear_report(mut s: Shells, i: u64, word: terminal.Word) needs { Shelled } {
+    match word {
+        .Says(id) => s.came_now(i, id),
+        .Gone { ids, why } => {
+            s.all[i].came.retain { one => !ids.contains(one.id) }
+            let gone = ids.clone()
+            gone.sort()
+            s.event(i, PROGRAM_STATUS, STATUS_BODY, std.json.encode(TakenBack { ids: gone, reason: why.clone() }))
+        },
+        .Progress { state, percent } => s.event(i, PROGRESS, "terminal.progress/1", std.json.encode(Progress { state: PROGRESS_STATES[state.to_u64()].clone(), progress: if percent is .Some(n) { .Some(n.to_u32()) } else { .None } })),
     }
-    s.all[i].came.retain { one => said.any({ r => r.0 == one.id }) }
+}
+
+priv fn Shells.came_now(mut s: Shells, i: u64, id: str) needs { Shelled } {
+    let said = if s.ts.about(s.all[i].n) is .Some(about) { about.statuses } else { [] }
+    let (at, owner) = (rfc3339(s.clock.at.n), s.owner(i))
+    s.all[i].came.retain { one => one.id != id && said.any({ r => r.0 == one.id }) }
+    // The oldest made room for others.
+    let .Some(record) = agents.status_record(said, id, at, owner) else { return }
+    s.all[i].came.push(Dated { id: id.clone(), at, owner })
+    s.event(i, PROGRAM_STATUS, STATUS_BODY, std.json.encode(Reported { id: id.clone(), record, reason: "report" }))
 }
 
 priv const STATUS_BODY: str = "terminal.status/1"

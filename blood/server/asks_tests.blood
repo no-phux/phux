@@ -181,7 +181,12 @@ test "only the client that is asked hears that it is to show a block" {
         for n in [to, other] { h.clients[n].shown = client.Showing { session: .Some(h.m.intake) }; h.clients[n].out = Out.new() }
         assert reason_for(mut h, i, .Show(ask.clone())) == ""
         assert shows_told(mut h, to)? == 1 && shows_told(mut h, other)? == 0
-        assert reason_for(mut h, i, .Show(client.Show { client: 999, ..ask })) == "not_found"
+        assert reason_for(mut h, i, .Show(client.Show { client: 999, ..ask.clone() })) == "not_found"
+        // Nobody takes the keyboard from under a person's hands.
+        h.clients[to].typed_at = .Some(h.now)
+        assert reason_for(mut h, i, .Show(ask.clone())) == "busy"
+        h.now += TYPES_ON_NS
+        assert reason_for(mut h, i, .Show(ask)) == ""
     }
 }
 
