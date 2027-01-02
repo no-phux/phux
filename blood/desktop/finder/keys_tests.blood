@@ -1,0 +1,18 @@
+namespace desk.finder
+
+test "the keys page of a phone has the keys of a hardware keyboard, for what a phone can do" {
+    let f = some_facts()
+    f.mac = true
+    f.hand = .Some(desk.base.Hand { far: true })
+    let page = desk.base.Over { area: "finder", what: "keys" }
+    f.over = [page.clone()]
+    f.keys = [(chord("cmd-d", true), "split-right"), (chord("cmd-q", true), "quit"), (chord("cmd-k", true), "find")]
+    let all = rows(State {}, f, page)
+    assert names(all) == "Split Right Find"
+    assert all[1].keys == "Cmd+K" && spoken(f, all[1]) == "Find, Cmd+K"
+    assert rows(State { query: "cmd+k" }, f, page)[0].title == "Find"
+    // Elsewhere a finger sees none.
+    f.over = [open_all()]
+    let found = rows(State { query: ">find" }, f, open_all())
+    assert found[0].keys.is_empty() && spoken(f, found[0]) == "Find"
+}
