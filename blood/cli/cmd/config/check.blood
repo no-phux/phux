@@ -43,6 +43,7 @@ priv fn check(c: Check, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
         }
     }
     let report = try { config.check(text, path, themes())? } catch { e => fail unchecked(e.text(), out.json) }
+    if !is_missing && report.is_ok() { if refused_by_edge(path) is .Some(found) { report.findings.push(found) } }
     let code: u8 = if report.is_ok() { 0 } else { 1 }
     if out.json {
         let found = [Found {
@@ -67,6 +68,27 @@ priv fn check(c: Check, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
 
 priv fn unchecked(message: str, as_json: bool) -> phux.Refusal {
     phux.refused("invalid_config", message, if as_json { "fix the file at the reported path; `phux config path` names the active config" } else { "" }, 2)
+}
+
+/// Why no server would start with this file that is fine here: the edge beside it reads the settings by itself, also those
+/// that only phux 1.x used. It stops at the first. Without an edge no server asks one either.
+priv fn refused_by_edge(path: str) -> Option<config.Finding> needs { phux.Io } {
+    let edge = phux.place.edge() ?? { return .None }
+    let said = phux.files.said([edge, "reads", path.clone()]) ?? { return .None }
+    if said.status is .Code { code: 1 } { .Some(finding_of(std.text.from_utf8_lossy(said.stderr), path)) } else { .None }
+}
+
+/// `phux-edge: FILE: KEY: WHY`, where the file is this one or one that it extends.
+pub fn finding_of(said: str, path: str) -> config.Finding {
+    let text = said.trim()
+    text = text.strip_prefix("phux-edge: ") ?? text
+    text = text.strip_prefix("${path}: ") ?? text
+    let at = text.find(": ") ?? 0
+    let key = text[..at].clone()
+    let has_key = !key.is_empty() && !key.contains(" ") && !key.contains("/")
+    let why = if has_key { text[at + 2..].clone() } else { text.clone() }
+    let fault: config.Fault = if why.starts_with("unknown field") { .UnknownKey } else { .BadValue }
+    config.Finding { path: if has_key { key } else { path.clone() }, fault, message: why, layer: .None }
 }
 
 /// Those of the plugins that are on.
