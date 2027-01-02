@@ -56,7 +56,7 @@ pub(crate) struct ShowArgs {
     pub(crate) target: Option<String>,
 
     /// Open it as a new tab in this session.
-    #[usage(long, value_name = "NAME", conflicts("--target"))]
+    #[usage(long, value_name = "NAME", complete = crate::commands::completers::sessions, conflicts("--target"))]
     pub(crate) session: Option<String>,
 
     /// `vertical` places it at the side, `horizontal` below.

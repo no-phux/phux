@@ -29,9 +29,10 @@ pub(crate) enum SlotAction {
     /// another slot.
     Add {
         /// The pane to stack.
+        #[usage(complete = crate::commands::completers::targets)]
         pane: String,
         /// Any pane of the slot it joins.
-        #[usage(long, value_name = "PANE")]
+        #[usage(long, value_name = "PANE", complete = crate::commands::completers::targets)]
         to: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
@@ -40,6 +41,7 @@ pub(crate) enum SlotAction {
     /// Give PANE a slot of its own, split beside the one it left
     Out {
         /// The pane to take out.
+        #[usage(complete = crate::commands::completers::targets)]
         pane: String,
         /// Split axis: `horizontal` stacks the panes, `vertical` places
         /// them side by side.
@@ -61,7 +63,7 @@ pub(crate) enum SlotAction {
     /// Make the slot's next pane its default
     Next {
         /// Any pane of the slot; `.` for the focused pane.
-        #[usage(default = ".")]
+        #[usage(default = ".", complete = crate::commands::completers::targets)]
         pane: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
@@ -70,7 +72,7 @@ pub(crate) enum SlotAction {
     /// Make the slot's previous pane its default
     Prev {
         /// Any pane of the slot; `.` for the focused pane.
-        #[usage(default = ".")]
+        #[usage(default = ".", complete = crate::commands::completers::targets)]
         pane: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]

@@ -7,8 +7,8 @@ use crate::commands::agent::tree::{AppAction, PageAction, SurfaceAction, TreeAct
 use crate::commands::chat::ChatAction as Chat;
 use crate::commands::share::ShareAction;
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, MissionAction, ProjectAction, ResourceAction,
-    SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, LuaAction, MissionAction, ProjectAction,
+    ResourceAction, SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
@@ -235,6 +235,11 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Organize(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
+        C::Web(args) => (args.session.as_ref(), SESSION, false),
+        C::Lua(args) => match &args.action {
+            LuaAction::Do { session, json, .. } => (session.as_ref(), SESSION, *json),
+            _ => return None,
+        },
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
         C::Launch(args) => (
             args.target.as_ref().or(args.session.as_ref()),

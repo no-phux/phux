@@ -105,8 +105,8 @@ fn every_verb_with_a_target_says_where_it_may_be() {
                 continue;
             }
         };
-        // `cp` opens a way for each of its two ends itself.
-        let known = matches!(command, crate::commands::Command::Cp(_))
+        // These open the way there themselves.
+        let known = matches!(command, C::Attach(_) | C::Cp(_) | C::Ls(_))
             || only_here(&command).is_some()
             || of(&mut command).0.iter().any(|target| *target == "box/@1");
         if !known {
@@ -147,6 +147,8 @@ fn a_verb_that_uses_this_computer_says_why() {
         "agent fork box/@1",
         "play tape.cast box/@1",
         "detach box/@1",
+        "web box/@1",
+        "lua do --session box/@1 go",
         "chat invite box/@1 Ana",
     ] {
         let command = parsed(line);

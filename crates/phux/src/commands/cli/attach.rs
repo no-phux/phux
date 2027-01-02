@@ -25,6 +25,7 @@ pub(crate) struct AttachArgs {
     /// Session name, or a target in it: `@N`, `NAME:TAB`, a `phux://` link.
     ///
     /// Omit to attach to the most-recently-focused session.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) session: Option<String>,
 
     /// Attach over QUIC to a remote `phux server --quic` listener at this
@@ -169,6 +170,7 @@ pub(crate) struct AttachArgs {
 pub(crate) struct DetachArgs {
     /// Session to detach clients from. Omit to detach every attached
     /// client on the server.
+    #[usage(complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
 
     /// Detach without asking. Without it, `phux detach` asks on a terminal

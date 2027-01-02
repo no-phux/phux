@@ -17,6 +17,7 @@ use usage::Args;
 )]
 pub(crate) struct WebArgs {
     /// The session to show.
+    #[usage(complete = crate::commands::completers::sessions)]
     pub(crate) session: Option<String>,
 
     /// The port, in place of any free one.

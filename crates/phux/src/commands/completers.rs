@@ -21,6 +21,15 @@ const DIAL_BUDGET: Duration = Duration::from_millis(300);
 /// it does not answer within [`DIAL_BUDGET`], or when the line dials
 /// another machine (`--remote`).
 pub(crate) fn targets<P: ?Sized>(_args: &P, ctx: &CompleteCtx<'_>) -> Vec<Candidate<'static>> {
+    live(ctx, |_| true)
+}
+
+/// SESSION values: the session names of [`targets`], for what takes no pane.
+pub(crate) fn sessions<P: ?Sized>(_args: &P, ctx: &CompleteCtx<'_>) -> Vec<Candidate<'static>> {
+    live(ctx, |name| !name.starts_with('@'))
+}
+
+fn live(ctx: &CompleteCtx<'_>, wanted: fn(&str) -> bool) -> Vec<Candidate<'static>> {
     if ctx
         .words
         .iter()
@@ -29,11 +38,15 @@ pub(crate) fn targets<P: ?Sized>(_args: &P, ctx: &CompleteCtx<'_>) -> Vec<Candid
         return Vec::new();
     }
     let socket = socket_from(ctx.words).unwrap_or_else(phux_config::socket::default_socket_path);
-    target_candidates(&socket, DIAL_BUDGET)
+    target_candidates(&socket, DIAL_BUDGET, wanted)
 }
 
-/// [`targets`] against `socket`, waiting at most `budget`.
-pub(crate) fn target_candidates(socket: &Path, budget: Duration) -> Vec<Candidate<'static>> {
+/// The `wanted` ones on `socket`, waiting at most `budget`.
+fn target_candidates(
+    socket: &Path,
+    budget: Duration,
+    wanted: fn(&str) -> bool,
+) -> Vec<Candidate<'static>> {
     // Liveness is decided by connecting, but a missing file is certainly
     // no server, and skipping the runtime keeps that case instant.
     if !socket.exists() {
@@ -52,6 +65,7 @@ pub(crate) fn target_candidates(socket: &Path, budget: Duration) -> Vec<Candidat
     };
     let found = found.into_iter();
     found
+        .filter(|(value, _)| wanted(value))
         .map(|(value, about)| Candidate::described(value, about))
         .collect()
 }
@@ -129,12 +143,17 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let started = Instant::now();
         assert!(
-            target_candidates(&dir.path().join("phux.sock"), Duration::from_secs(5)).is_empty()
+            target_candidates(
+                &dir.path().join("phux.sock"),
+                Duration::from_secs(5),
+                |_| true
+            )
+            .is_empty()
         );
         // A socket file nobody listens on is refused at once, not waited on.
         let socket = dir.path().join("dead.sock");
         drop(std::os::unix::net::UnixListener::bind(&socket).expect("bind"));
-        assert!(target_candidates(&socket, Duration::from_millis(300)).is_empty());
+        assert!(target_candidates(&socket, Duration::from_millis(300), |_| true).is_empty());
         assert!(started.elapsed() < Duration::from_millis(400));
     }
 }
