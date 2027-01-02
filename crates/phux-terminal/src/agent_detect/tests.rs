@@ -8,8 +8,8 @@ use super::IdentitySource;
 use super::identify::{Occupancy, Occupant, PaneOccupant};
 use super::rules::{ManifestSpec, RuleSet};
 use super::{
-    AgentDetector, DetectOutcome, DetectedState, HOOK_IDENTITY_GRACE, IDLE_CONFIRMATIONS,
-    STARTUP_GRACE, TICK_CONFIRMING, TICK_IDENTIFIED, VACANT_CONFIRMATIONS,
+    AgentDetector, DetectOutcome, DetectedState, HOOK_IDENTITY_GRACE, IDENTIFY_ACQUIRE_WINDOW,
+    IDLE_CONFIRMATIONS, STARTUP_GRACE, TICK_CONFIRMING, TICK_IDENTIFIED, VACANT_CONFIRMATIONS,
 };
 
 /// The listening ports a [`Forced`] source reports, shared with the harness.

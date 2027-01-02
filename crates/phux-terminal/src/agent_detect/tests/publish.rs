@@ -46,6 +46,46 @@ fn hook_state_waits_for_the_first_identity_poll() {
     assert_eq!(published(&h.actor_tick("WORKING")), DetectedState::Done);
 }
 
+/// A launcher that was looked at before its `exec`, which keeps its pgid.
+fn launcher_looked_at_before_its_exec() -> Harness {
+    let mut h = Harness::unidentified();
+    // The acquire window is over, so the next recheck is seconds away.
+    h.now += IDENTIFY_ACQUIRE_WINDOW;
+    h.occupy(Occupancy::Vacant { pgid: 100 });
+    assert_eq!(h.actor_tick(""), DetectOutcome::Quiet);
+    h
+}
+
+#[test]
+fn a_hook_after_an_exec_does_not_wait_for_the_recheck() {
+    let mut h = launcher_looked_at_before_its_exec();
+    h.launch_agent("t");
+    let waits = h
+        .detector
+        .report_hook_state(DetectedState::Blocked, true, h.now);
+    assert_eq!(waits, None);
+    assert_eq!(published(&h.actor_tick("")), DetectedState::Blocked);
+}
+
+/// Nobody is looked for once the report is too old, nor is it given to who
+/// comes later with the same pgid.
+#[test]
+fn a_hook_before_an_exec_expires_and_ends_the_early_looks() {
+    let mut h = launcher_looked_at_before_its_exec();
+    let _ = h
+        .detector
+        .report_hook_state(DetectedState::Blocked, true, h.now);
+    assert_eq!(h.actor_tick(""), DetectOutcome::Quiet);
+    h.now += HOOK_IDENTITY_GRACE;
+    h.launch_agent("t");
+    assert_eq!(h.actor_tick(""), DetectOutcome::Quiet);
+    assert_eq!(h.detector.identified_kind(), None, "no early look");
+    h.poll_identity_now();
+    assert_eq!(h.actor_tick(""), DetectOutcome::Quiet);
+    assert_eq!(h.detector.identified_kind(), Some("t"));
+    assert_eq!(h.state(), None);
+}
+
 #[test]
 fn pre_identity_hook_expires_before_an_unrelated_future_occupant() {
     let mut h = Harness::unidentified();
