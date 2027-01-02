@@ -1,0 +1,97 @@
+/// What becomes of a task, the same whether it is typed or pressed on a board.
+namespace mission
+
+/// A start that has not said which block it made is taken for lost after this.
+priv const STARTS_WITHIN_MS: u64 = 30_000
+
+pub enum Step {
+    Say { by: Option<str>, text: str },
+    /// This block does it from now on.
+    Take { block: std.json.Value },
+    /// Written before the agent is asked for. `doer` is the block that does it already, and `lost` the start that was seen
+    /// without an answer.
+    Begin { operation: str, at: u64, seen: Option<str>, doer: Option<str>, lost: Option<str> },
+    /// The agent of that start is in this block.
+    Began { operation: str, block: std.json.Value },
+    NotBegun { operation: str },
+    Finish { done: std.json.Value },
+    Drop,
+    Reopen { by: Option<str> },
+}
+
+pub fn Task.takes(mut t: Task, n: u64, step: Step) needs { std.sys.Clock } fails { No } {
+    match step {
+        .Say { by, text } => t.say(by, text),
+        .Take { block } => { t.is_to_do(n)?; t.is_done_by(block) },
+        .Begin { operation, at, seen, doer, lost } => {
+            t.is_to_do(n)?
+            t.is_free(n, doer, lost)?
+            t.is_as_seen(n, seen)?
+            t.set("starting", record([("operation", word(operation)), ("at", number(at))]))
+        },
+        .Began { operation, block } => if t.starts_as() == .Some(operation.clone()) { t.is_done_by(block); t.set("opened", block) },
+        .NotBegun { operation } => if t.starts_as() == .Some(operation.clone()) { t.set("starting", .Null) },
+        .Finish { done } => { t.is_to_do(n)?; t.set("done", done) },
+        .Drop => { t.is_to_do(n)?; t.set("dropped", number(now())) },
+        .Reopen { by } => t.reopen(by),
+    }
+}
+
+pub fn Task.starts_as(t: Task) -> Option<str> { text(at(t.v, "starting"), "operation") }
+
+/// Refuses a task that nobody can begin.
+pub fn Task.is_to_do(t: Task, n: u64) fails { No } {
+    if t.is_open() { return }
+    let was = if has(t.v, "done") { "done" } else { "dropped" }
+    fail no("mission_not_startable", "task $n is $was", "`phux mission reopen $n` opens it again")
+}
+
+/// Refuses words that are others than the owner saw.
+pub fn Task.is_as_seen(t: Task, n: u64, seen: Option<str>) fails { No } {
+    if seen is .None || seen == .Some(t.print()) { return }
+    fail no("mission_task_changed", "task $n was changed since you saw it", "nobody does it as it is now, until its owner has looked at it again")
+}
+
+/// Refuses to start a second one on a task.
+priv fn Task.is_free(t: Task, n: u64, doer: Option<str>, lost: Option<str>) needs { std.sys.Clock } fails { No } {
+    if doer is .Some(who) {
+        fail no("mission_already_started", "$who does task $n already", "`phux mission show $n` says how it goes; `phux kill $who` ends it")
+    }
+    let .Some(operation) = t.starts_as() else { return }
+    let is_old = now().saturating_sub(count(at(t.v, "starting"), "at") ?? 0) >= STARTS_WITHIN_MS
+    if lost == .Some(operation) && is_old { return }
+    fail no("mission_already_started", "task $n is being started", "look at `phux mission`, and try again in half a minute")
+}
+
+priv fn Task.is_done_by(mut t: Task, block: std.json.Value) {
+    t.set("block", block)
+    t.set("starting", .Null)
+    t.set("taken", .Null)
+}
+
+/// What was proved once stays to be read.
+priv fn Task.reopen(mut t: Task, by: Option<str>) needs { std.sys.Clock } {
+    t.set("dropped", .Null)
+    let done = at(t.v, "done")
+    if done is .Null { return }
+    t.set("done", .Null)
+    // Finishing ended the person's claim. Reopening must not renew it.
+    t.set("taken", .Null)
+    t.say(by, "opened again; was done: ${done_words(done, text(done, "by"))}")
+}
+
+/// `just lint: ok in 40s at 0c5c850a8, by @7`, or `not checked, says @7`.
+pub fn done_words(done: std.json.Value, by: Option<str>) -> str {
+    let proof = at(done, "proof")
+    let out = "not checked"
+    if !(proof is .Null) {
+        out = "${command_line([w.as_str() ?? "" for w in items(at(proof, "command"))])}: ok in ${span(count(proof, "ms") ?? 0)}"
+        if text(proof, "commit") is .Some(commit) {
+            out.push(" at ${commit[..std.num.min(commit.len(), 9)]}")
+            if !is_set(proof, "clean") { out.push(" with changes") }
+        }
+    }
+    if by is .Some(who) { out.push("${if proof is .Null { ", says" } else { ", by" }} $who") }
+    if text(done, "note") is .Some(note) { out.push("; $note") }
+    out
+}

@@ -30,9 +30,9 @@ pub fn line_of(words: Vec<str>) -> Option<Line> {
     .None
 }
 
-/// Whether phux has that word itself, or will have it.
+/// Whether phux has that word itself.
 pub fn is_phux(root: phux.Node, word: str) -> bool {
-    word == "help" || root.child(word) is .Some(_) || phux.later.NAMES.any({ n => n == word || n.starts_with("$word ") })
+    word == "help" || root.child(word) is .Some(_)
 }
 
 /// None with a config that can not be read.
@@ -43,6 +43,13 @@ pub fn configured() -> Vec<plugin.Configured> needs { phux.Io, plugin.Carried } 
 /// Everyone that brings a word. With a config that can not be read these are phux's own.
 priv fn speakers() -> Vec<plugin.Speaker> needs { phux.Io, plugin.Carried } { plugin.speakers(configured(), phux.VERSION) }
 
+priv fn spoken(word: str) -> Vec<plugin.Speaker> needs { phux.Io, plugin.Carried } { [s.clone() for s in speakers() if s.word == word] }
+
+priv fn brings(word: str) -> bool needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    let .Ok(l) = (try phux.cfg.loaded()) else { return false }
+    plugin.bring_word(l.config, word, phux.VERSION, place.state_dir())?
+}
+
 /// Runs what is typed, when its first word is a plugin's.
 pub fn answered(root: phux.Node, w: phux.old.Words, mut out: phux.Out) -> Option<u8> needs { phux.Io, plugin.Carried, Turns } {
     // The tools of an agent are phux's alone.
@@ -50,11 +57,13 @@ pub fn answered(root: phux.Node, w: phux.old.Words, mut out: phux.Out) -> Option
     let asks_help = phux.help.place(w.all)
     let line = line_of(if asks_help is .Some(i) { phux.without(w.all, i) } else { w.all.clone() })?
     if is_phux(root, line.word) || asks_help is .Some(_) && phux.help.topic(line.word) is .Some(_) { return .None }
-    let here = configured()
-    let all = [s.clone() for s in plugin.speakers(here, phux.VERSION) if s.word == line.word]
+    let all = spoken(line.word)
     if all.is_empty() {
-        let off = plugin.silent(here, line.word, phux.VERSION)
-        return if off.is_empty() { .None } else { .Some(out.refuse(is_off(line.word, off[0]))) }
+        let off = plugin.silent(configured(), line.word, phux.VERSION)
+        // A server that starts may have put it in place just now.
+        if off.is_empty() { all = spoken(line.word); if all.is_empty() { return .None } }
+        else if brings(line.word) catch { e => return .Some(out.refuse(phux.refused("registry", e.text(), "", 1))) } { all = spoken(line.word) }
+        if all.is_empty() { return .Some(out.refuse(is_off(line.word, off[0]))) }
     }
     if all.len() > 1 { return .Some(out.refuse(phux.refused("registry", two(all[0], all[1]), "`phux plugin disable ID` turns one of them off", 2))) }
     let s = all[0].clone()
@@ -70,7 +79,8 @@ pub fn answered(root: phux.Node, w: phux.old.Words, mut out: phux.Out) -> Option
 }
 
 priv fn is_off(word: str, m: plugin.Manifest) -> phux.Refusal {
-    phux.refused("plugin_off", "`phux ${word}` is from the plugin ${one_line(m.name)}, which is off", "`phux plugin enable ${m.id}` turns it on", 2)
+    let kept = if m.keeps.is_empty() { "" } else { "\nwhat it kept with your sessions is still there" }
+    phux.refused("plugin_off", "`phux ${word}` is from the plugin ${one_line(m.name)}, which is off", "`phux plugin enable ${m.id}` turns it on$kept", 2)
 }
 
 priv fn no_action(s: plugin.Speaker, typed: str) -> phux.Refusal {

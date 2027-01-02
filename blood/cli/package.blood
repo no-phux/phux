@@ -19,6 +19,7 @@ Package {
         Dep { name: "lua", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "plugin", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "mail", caps: [.Fs, .Clock, .Random, .Process], allow_ffi: true }
+        Dep { name: "mission", caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Random], allow_ffi: true }
         Dep { name: "machine", caps: [], allow_ffi: true }
         Dep { name: "phuxd", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio], allow_ffi: true }
         Dep { name: "state", caps: [] }

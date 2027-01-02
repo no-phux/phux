@@ -19,7 +19,7 @@ const may = new Map([
 
 test("a red test is an error only if it was green once", () => {
   const first = part("1/2", { "a::x": [], "a::old": ["the Rust phux, on purpose"] });
-  const second = part("2/2", {}, { "b::y": ["asks for mail"], "b::z": ["asks for mission"] });
+  const second = part("2/2", {}, { "b::y": ["asks for mail"], "b::z": ["asks for mission board"] });
   const fresh = countVerdict(added([first, second], []), new Set(), may);
   expect(fresh.code).toBe(0);
   expect(fresh.lines).toContain("| green, Blood alone | **1** |");
@@ -29,7 +29,7 @@ test("a red test is an error only if it was green once", () => {
 
   // Before the change for good, all but missions has to be there.
   expect(countVerdict(added([first, second], []), undefined, may).code).toBe(1);
-  const rest = part("2/2", {}, { "b::z": ["asks for mission"] });
+  const rest = part("2/2", {}, { "b::z": ["asks for mission board"] });
   expect(
     countVerdict(added([first, rest], []), undefined, new Map([["b::z", "missions"]])).code,
   ).toBe(0);

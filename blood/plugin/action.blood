@@ -84,6 +84,8 @@ priv fn start_of(all: Vec<Configured>, ask: ActionAsk, state: str) -> Start need
     let _ = private_folder(own) catch { e => { fail broken(e.message) } }
     let cwd = if ask.cwd is .Some(dir) { if dir.starts_with("/") { dir.clone() } else { std.path.join(m.root, dir) } } else { m.root.clone() }
     let command = below(m.root, a.command)
+    // The phux that was asked, which need not be the one in PATH.
+    if !command.is_empty() && command[0] == "phux" { command[0] = std.sys.Process.self_path() ?? "phux" }
     command.append_cloned(ask.args)
     Start { said: a.command.clone(), command, cwd, env: [
         ("PHUX_PLUGIN_ID", m.id.clone()), ("PHUX_PLUGIN_ACTION_ID", a.id.clone()), ("PHUX_PLUGIN_ROOT", m.root.clone()), ("PHUX_PLUGIN_STATE", own), ("PHUX_ACTION_CONTEXT", ask.context.clone()),

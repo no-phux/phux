@@ -3,7 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { Failure } from "../lib/command.ts";
-import { repoPath } from "../lib/repo.ts";
 
 /** What each test had of Rust, by `binary::module::test`. One that only ran `phux` has nothing. */
 export type Help = ReadonlyMap<string, ReadonlySet<string>>;
@@ -98,11 +97,4 @@ export async function noted<T>(run: (asked: string) => Promise<T>): Promise<read
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
-}
-
-/** The commands that the program says itself that it lacks. */
-export function lacksItself(): readonly string[] {
-  const text = readFileSync(repoPath("blood/cli/verb/later.blood"), "utf8");
-  const [, names = ""] = /NAMES: \[str; \d+\] = \[([^\]]*)\]/.exec(text) ?? [];
-  return [...names.matchAll(/"([^"]+)"/g)].map(([, name = ""]) => name);
 }

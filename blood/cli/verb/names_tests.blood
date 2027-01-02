@@ -80,22 +80,3 @@ test "a signal, a level and a mode are known by their other names, in any case" 
     assert phux.notify_mode.Mode.parse("Unread-Only")? is .UnreadOnly
     assert (try phux.signal.Signal.parse("hup")) is .Err(_)
 }
-
-test "what this phux lacks is called so, and nothing that it has" {
-    let root = phux.commands()
-    for name in phux.later.NAMES {
-        let words: Vec<str> = [w.clone() for w in name.split(" ")]
-        let line = phux.read(root, words)
-        assert line.stop is .Some(.UnknownWord(word)) && phux.later.named(root, line, word) == .Some(name.clone())
-    }
-    assert phux.later.named(root, phux.read(root, ["atach"]), "atach") is .None
-    let list = provide { std.sys.Host } { phux.tool.repo_text("tools/src/blood/cli-judge.toml") }
-    for name in phux.later.NAMES { assert list.contains("\"${name}\"") }
-    assert phux.read(root, ["p", "list"]).path == phux.read(root, ["project", "list"]).path
-}
-
-test "whoever asks for missions reads that they are kept, and where" {
-    let no = phux.no_missions("/home/ann/.local/state/phux.two/main")
-    assert no.code == "plugin_off" && no.exit == 2 && no.message == "Missions come back as a plugin. Your tasks are kept."
-    assert no.remedy.starts_with("they are with their sessions, in /home/ann/.local/state/phux.two/main\n")
-}

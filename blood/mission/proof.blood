@@ -1,0 +1,59 @@
+/// The check behind a task that is done. It is run here, so that "done" is more than a word.
+namespace mission
+
+/// How it ended, and what it proves.
+pub struct Checked { pub failed: Option<str>, pub proof: std.json.Value }
+
+/// Runs it in `folder`, with this terminal. Under `--json` what it prints goes to stderr, since stdout is the answer's.
+pub fn check(command: Vec<str>, folder: str, json: bool) -> Checked needs { Io } {
+    let said = command_line(command)
+    let before = tree(folder)
+    // A shell that finds no such program would say so itself, before the answer.
+    let argv: Vec<str> = if json { ["sh", "-c", "command -v \"$1\" >/dev/null 2>&1 || exit 127; exec \"$@\" >&2", "sh"] } else { [] }
+    argv.append_cloned(command)
+    let cmd = std.sys.argv_command(argv)
+    cmd.cwd = folder.clone()
+    cmd.env = .Some(as_typed(folder))
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let began = std.sys.Clock.now()
+    let ended = try { std.sys.spawn_io(cmd, how)?.wait()? } catch { e => return Checked { failed: .Some("the check could not run: $said: $e"), proof: .Null } }
+    let ms = (std.sys.Clock.now() - began) / 1_000_000
+    let failed: Option<str> = match ended {
+        .Code { code: 0 } => .None,
+        .Code { code } => .Some("the check failed: $said: exit status: $code"),
+        .Signal { number: n } => .Some("the check failed: $said: signal: $n"),
+        .Unknown => .Some("the check failed: $said"),
+    }
+    let proof = record([("command", list([word(one) for one in command])), ("ms", number(ms)), ("folder", word(folder))])
+    if before is .Some(was) { proof = with(proof, "commit", word(was.0)) }
+    Checked { failed, proof: with(proof, "clean", flag(if before is .Some(was) { was.1 && tree(folder) == before } else { false })) }
+}
+
+/// The environment of whoever typed it, without what phux gives a plugin's program.
+priv fn as_typed(folder: str) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    for e in std.sys.Env.snapshot().entries_bytes() {
+        let (key, value) = (std.text.from_utf8_lossy(e.key.view_of()), std.text.from_utf8_lossy(e.value.view_of()))
+        let is_ours = key.starts_with("PHUX_PLUGIN_") || key == "PHUX_ACTION_CONTEXT" || key == "PHUX_BIN" || key == "PWD" || key == "OLDPWD"
+        if !is_ours { out.push("$key=$value") }
+    }
+    out.push("PWD=$folder")
+    out
+}
+
+/// The commit that is checked out, and whether the files are as in it.
+priv fn tree(folder: str) -> Option<(str, bool)> needs { Io } {
+    let commit = git(folder, ["rev-parse", "HEAD"])?
+    let changes = git(folder, ["status", "--porcelain"])?
+    .Some((commit.trim(), changes.trim().is_empty()))
+}
+
+priv fn git(folder: str, words: [str]) -> Option<str> needs { Io } {
+    let argv: Vec<str> = ["git"]
+    for w in words { argv.push(w.clone()) }
+    let cmd = std.sys.argv_command(argv)
+    cmd.cwd = folder.clone()
+    cmd.stdout = .Capture
+    let done = std.sys.Process.run_status(cmd) ?? { return .None }
+    if done.status is .Code { code: 0 } { .Some(done.stdout.clone()) } else { .None }
+}

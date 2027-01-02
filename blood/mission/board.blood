@@ -1,0 +1,187 @@
+/// The board: each task with what its block does at this moment.
+namespace mission
+
+@derive(Copy)
+pub enum State { Open, Taken, Starting, Running, Working, AsksYou, Idle, SaysDone, Stopped, Closing, Away, Done, Dropped }
+
+pub fn State.word(s: State) -> str {
+    match s {
+        .Open => "open",
+        // A person does it, in no block.
+        .Taken => "taken",
+        .Starting => "starting",
+        // It runs, and says nothing of how it goes.
+        .Running => "running",
+        .Working => "working",
+        .AsksYou => "asks_you",
+        .Idle => "idle",
+        // The agent says that it finished, and the task is not marked done.
+        .SaysDone => "says_done",
+        .Stopped => "stopped",
+        // It was killed, and that can still be undone.
+        .Closing => "closing",
+        .Away => "away",
+        .Done => "done",
+        .Dropped => "dropped",
+    }
+}
+
+/// What waits for a person stands out, and what nobody does is quiet.
+priv fn State.ink(s: State) -> str {
+    match s {
+        .AsksYou => "1;33",
+        .SaysDone => "33",
+        .Stopped | .Away => "31",
+        .Taken | .Starting | .Running | .Working => "34",
+        .Done => "32",
+        .Open | .Idle | .Closing | .Dropped => "2",
+    }
+}
+
+pub struct Board {
+    pub mission: Mission,
+    /// The blocks that do its tasks, as `phux ls` has them, by their keys.
+    priv doers: Map<str, std.json.Value> = Map.new(),
+    /// What each of them asks.
+    priv asks: Map<str, str> = Map.new(),
+}
+
+/// Looks at every block that does a task.
+pub fn Phux.board(p: Phux, w: World, m: Mission) -> Board needs { Io } {
+    let b = Board { mission: m.clone() }
+    for (_, t) in m.tasks {
+        let .Some(id) = t.block() else { continue }
+        let .Some(row) = w.block(id) else { continue }
+        if t.is_open() && row_state(row) is .AsksYou && text(row, "at") is .Some(one) {
+            // Who may see that it asks may not see what.
+            let open = items(at(p.ask(["agent", "questions", p.target(one)]) ?? .Null, "questions"))
+            if !open.is_empty() && text(open[0], "title") is .Some(title) { b.asks.insert(id.clone(), title.clone()) }
+        }
+        b.doers.insert(id, row)
+    }
+    b
+}
+
+pub fn row_state(row: std.json.Value) -> State {
+    match text(row, "state") ?? "" {
+        "ended" | "lost" | "not_started" => return .Stopped,
+        "closing" => return .Closing,
+        "down" | "no_access" => return .Away,
+        "starting" => return .Starting,
+        _ => {},
+    }
+    if is_set(row, "needs_you") { return .AsksYou }
+    match text(row, "activity") ?? "" { "needs_you" => .AsksYou, "done" => .SaysDone, "idle" => .Idle, "working" => .Working, _ => .Running }
+}
+
+pub fn Board.doer(b: Board, t: Task) -> Option<std.json.Value> {
+    let id = t.block()?
+    b.doers.get_cloned(id)
+}
+
+pub fn Board.state(b: Board, t: Task) -> State {
+    if has(t.v, "done") { return .Done }
+    if has(t.v, "dropped") { return .Dropped }
+    if b.doer(t) is .Some(row) { return row_state(row) }
+    if has(t.v, "starting") { .Starting } else if has(t.v, "taken") { .Taken } else { .Open }
+}
+
+/// Who does it: the block, or a person. Else who said that it is done.
+priv fn Board.who(b: Board, t: Task) -> str {
+    if b.doer(t) is .Some(row) { if text(row, "at") is .Some(one) { return one.clone() } }
+    text(at(t.v, "taken"), "by") ?? text(at(t.v, "done"), "by") ?? ""
+}
+
+/// How it ended, in words.
+priv fn ended(row: std.json.Value) -> Option<str> {
+    if text(row, "state") == .Some("not_started") { return .Some("not started") }
+    if text(row, "state") != .Some("ended") { return .None }
+    let how = at(row, "outcome")
+    if is_set(how, "ok") || count(how, "code") == .Some(0) { return .Some("ended") }
+    if at(how, "code") is .Number { value } { return .Some("ended with code ${std.json.encode(at(how, "code"))}") }
+    if count(how, "signal") is .Some(n) { return .Some("ended by signal $n") }
+    .Some(if at(how, "ok") is .Bool { .. } { "failed" } else { "ended, nobody saw how" })
+}
+
+/// What a person wants to know of it next, in one line.
+pub fn Board.line(b: Board, t: Task) -> str {
+    let done = at(t.v, "done")
+    if !(done is .Null) {
+        let by = text(done, "by")
+        return done_words(done, if by == .Some(b.who(t)) { .None } else { by })
+    }
+    let all = t.said()
+    let said = if all.is_empty() { Option<str>.None } else { text(all[all.len() - 1], "text") }
+    let .Some(row) = b.doer(t) else {
+        return if t.block() is .Some(_) && t.is_open() { "the pane that did it has gone" } else { said ?? "" }
+    }
+    let note = text(row, "note")
+    let line: Option<str> = match b.state(t) {
+        .AsksYou => if b.asks.get_cloned(t.block() ?? "") is .Some(title) { .Some(title) } else { said },
+        // `phux relaunch` refuses most of what a mission starts: only a person has a command run again.
+        .Stopped => .Some("press Enter in ${text(row, "at") ?? "it"} to start it again"),
+        .SaysDone => .Some(if said.is_some() || note.is_some() { "${said ?? note ?? ""} (nothing is checked yet)" } else { "nothing is checked yet" }),
+        .Closing => .Some("killed; `phux reopen` can still bring it back"),
+        _ => if said.is_some() { said } else { note },
+    }
+    std.text.join([part.clone() for part in [ended(row) ?? "", line ?? ""] if !part.is_empty()], "; ")
+}
+
+/// How long ago something last became of it, or was said of it.
+priv fn age(t: Task, now: u64) -> str {
+    let all = t.said()
+    let said = if all.is_empty() { 0u64 } else { count(all[all.len() - 1], "at") ?? 0 }
+    let taken = count(at(t.v, "taken"), "at") ?? 0
+    let last = count(at(t.v, "done"), "at") ?? count(t.v, "dropped") ?? std.num.max(said, taken)
+    if last == 0 { "" } else { "${span(now.saturating_sub(last))} ago" }
+}
+
+/// The board in lines. Dropped tasks are named below it.
+pub fn Board.lines(b: Board, ink: bool, now: u64) -> Vec<str> {
+    let m = b.mission
+    let rows: Vec<Vec<Cell>> = []
+    let (done, dropped): (u64, Vec<str>) = (0, [])
+    for (n, t) in m.tasks {
+        let state = b.state(t)
+        // By name, for a count reads like the number of a task.
+        if state is .Dropped { dropped.push("$n ${printable(t.title())}"); continue }
+        if state is .Done { done += 1 }
+        let (strong, quiet) = if ink { (state.ink(), "2") } else { ("", "") }
+        rows.push([cell("$n"), cell(t.title()), cell(state.word().replace("_", " "), strong), cell(b.who(t)), cell(age(t, now), quiet), cell(b.line(t))])
+    }
+    let out = ["${cell(m.goal, if ink { "1" } else { "" }).inked()} (${printable(m.session)}, $done of ${rows.len()} done)"].to_vec()
+    if m.tasks.is_empty() { out.push("No task yet: `phux mission add TITLE`") }
+    out.append_move(columns(rows))
+    if !dropped.is_empty() { out.push("dropped: ${std.text.join(dropped, ", ")}") }
+    if !m.unread.is_empty() { out.push("this phux can't read ${std.text.join(["$n" for n in m.unread], ", ")}; `phux update` gets the newest") }
+    out
+}
+
+pub fn Board.json(b: Board) -> std.json.Value {
+    let m = b.mission
+    record([
+        ("session", word(m.session)), ("session_id", word(m.at)), ("goal", word(m.goal)),
+        ("tasks", list([b.task_json(n, t) for (n, t) in m.tasks])), ("unread", list([number(n) for n in m.unread])),
+    ])
+}
+
+pub fn Board.task_json(b: Board, n: u64, t: Task) -> std.json.Value {
+    record([
+        ("task", number(n)), ("title", word(t.title())), ("brief", word(t.brief())), ("state", word(b.state(t).word())), ("line", word(b.line(t))),
+        ("question", maybe(b.asks.get_cloned(t.block() ?? ""))), ("block", b.doer(t) ?? .Null), ("taken", at(t.v, "taken")), ("said", list(t.said())),
+        ("done", at(t.v, "done")), ("dropped", at(t.v, "dropped")),
+    ])
+}
+
+/// One task as a person reads it, whole.
+pub fn Board.task_lines(b: Board, n: u64, t: Task, now: u64) -> Vec<str> {
+    let out = ["$n  ${printable(t.title())}", printable("${b.state(t).word().replace("_", " ")} ${b.who(t)}").trim_end()].to_vec()
+    let (line, all) = (b.line(t), t.said())
+    if !line.is_empty() && (all.is_empty() || text(all[all.len() - 1], "text") != .Some(line.clone())) { out.push(printable(line)) }
+    // The commit is that of the folder, which may be another repository.
+    if text(at(at(t.v, "done"), "proof"), "folder") is .Some(folder) { out.push("checked in ${printable(folder)}") }
+    if !t.brief().is_empty() { out.push(""); for l in t.brief().trim_end().split("\n") { out.push(printable(l)) } }
+    if !all.is_empty() { out.push("") }
+    for s in all { out.push(printable("${span(now.saturating_sub(count(s, "at") ?? 0))} ago  ${text(s, "by") ?? "-"}  ${text(s, "text") ?? ""}")) }
+    out
+}

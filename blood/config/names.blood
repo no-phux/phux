@@ -35,4 +35,4 @@ pub const HOOK_EVENTS: [(str, str); 7] = [
 ]
 
 /// The plugins that come with phux, as `[builtin-plugins]` names them.
-pub const OWN_PLUGINS: [str; 8] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "omarchy", "teleport", "usage"]
+pub const OWN_PLUGINS: [str; 9] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "mission", "omarchy", "teleport", "usage"]

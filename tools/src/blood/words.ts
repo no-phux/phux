@@ -108,7 +108,7 @@ async function words(p: Person): Promise<void> {
   for (const id of ["example.board", "example.other"]) has("two with one word", two.err, id);
   await p.does("plugin", "unlink", "example.other");
 
-  for (const word of ["ls", "new", "mission"]) {
+  for (const word of ["ls", "new"]) {
     const taken = await p.does("plugin", "link", plugin(p, "example.taken", word));
     has("a word that is phux's", taken.err, `\`phux ${word}\` is phux's own`);
     has("a word that is phux's", (await p.phux([word, "show"])).err, "phux: error");
@@ -154,6 +154,8 @@ async function keeps(p: Person): Promise<void> {
   const listed = JSON.parse((await p.does("plugin", "list", "--json")).out) as { keeps?: unknown };
   same("what the apps are told of it", listed.keeps, [
     { plugin: "The \u001b[31mBoard", key, title: "a page", line: key },
+    // It comes with phux and is off, as the other one is.
+    { plugin: "phux Missions", key: "mission", title: "a mission", line: "mission.line" },
   ]);
   await p.does("kill", "--yes", "kept");
   await p.does("plugin", "unlink", "example.keeps");

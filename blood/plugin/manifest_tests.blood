@@ -55,7 +55,7 @@ test "a manifest for a newer phux is refused" {
 
 test "the plugins of this repository can be read, and a Lua script becomes a program" {
     provide { std.sys.Host } {
-        for name in config.OWN_PLUGINS { assert load("../../plugins/${name}", "2.0.1")?.path.ends_with("plugins/${name}/${FILE}") }
+        for name in config.OWN_PLUGINS { assert load("../../plugins/${name}", "2.1.0")?.path.ends_with("plugins/${name}/${FILE}") }
         let dir = std.test.TempDir.new()?
         defer { dir.close_quiet() }
         std.sys.write_text(std.path.join(dir.path(), "a.lua"), "")?

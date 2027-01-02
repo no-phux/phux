@@ -9,6 +9,7 @@ const OWN = [
   "browser",
   "continuum",
   "host-stats",
+  "mission",
   "omarchy",
   "teleport",
   "usage",

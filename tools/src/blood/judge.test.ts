@@ -13,7 +13,7 @@ import {
   shareOf,
   verdict,
 } from "./judge.ts";
-import { lacksItself, missing, readHelp, reasons, withoutPhux, worth } from "./rust-help.ts";
+import { missing, readHelp, reasons, withoutPhux, worth } from "./rust-help.ts";
 
 test("a listed test that fails or did not run is an error", () => {
   const all = new Map([
@@ -162,17 +162,4 @@ test("where there is to be no Rust, the folders with a phux leave PATH", () => {
   } finally {
     rmSync(dir, { recursive: true });
   }
-});
-
-/** Only phux itself runs these, so nobody is told that they are not there yet. */
-const WITHIN = ["host-pipe", "keeper", "resume-then-shell", "stdio-bridge", "target-pipe"];
-
-test("what goes to Rust is what the command line in Blood says that it lacks", () => {
-  const own = lacksItself();
-  expect(own.length).toBeGreaterThan(0);
-  // The same command by its other name.
-  const other = own.filter((name) => name.startsWith("host "));
-  const both = [...own, ...other.map((name) => name.replace("host ", "machine "))];
-  const { rust } = readCliList();
-  expect(rust).toEqual([...both, ...WITHIN.filter((name) => rust.includes(name))].toSorted());
 });

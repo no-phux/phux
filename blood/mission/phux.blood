@@ -1,0 +1,143 @@
+/// Each thing that is asked of phux is one call of its command line, as a script would make it.
+namespace mission
+
+bundle Io = { std.os.Libc, std.sys.Fs, std.sys.FsSys, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, store.Sqlite }
+
+pub struct Phux {
+    /// The one that runs this.
+    priv program: str,
+    /// The computer that is meant. Empty for this one.
+    pub there: str,
+    /// What its panes are called here: `box/@2`. Empty for who asks there, with `--remote`.
+    priv prefix: str,
+    /// Where this was typed. A plugin's program starts in its own folder.
+    pub folder: str,
+}
+
+/// The phux that is meant and the session there, which `-s box/work` names with its computer.
+pub fn Phux.of(t: Typed) -> (Phux, Option<str>) needs { Io } {
+    let named = t.of("--session")
+    if t.of("--remote") is .Some(there) { return (Phux.new(there, ""), named) }
+    let typed = named ?? ""
+    let i = typed.rfind("/") ?? { return (Phux.new("", ""), t.of("--session")) }
+    (Phux.new(typed[..i].clone(), "${typed[..i + 1]}"), .Some(typed[i + 1..].clone()))
+}
+
+priv fn Phux.new(there: str, prefix: str) -> Phux needs { Io } {
+    let program = std.sys.Env.var("PHUX_BIN") ?? ""
+    let typed = std.sys.Env.var("OLDPWD") ?? ""
+    Phux { program: if program.is_empty() { "phux" } else { program }, there: there.clone(), prefix: prefix.clone(), folder: if typed.is_empty() { std.sys.cwd() ?? "/" } else { typed } }
+}
+
+/// What it says, or why not, with its own code.
+pub fn Phux.run(p: Phux, words: [str], input: str = "") -> str needs { Io } fails { No } {
+    let argv: Vec<str> = [p.program.clone()]
+    for w in words { argv.push(w.clone()) }
+    let cmd = std.sys.argv_command(argv)
+    cmd.cwd = p.folder.clone()
+    let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, how) catch { e => fail no("io", "could not run ${p.program}: ${e}") }
+    // One that reads nothing says why itself.
+    child.write_all(std.bytes.of_str(input)) ?? {}
+    child.close_stdin()
+    let done = (move child).close() catch { e => fail no("io", "could not run ${p.program}: ${e}") }
+    if done.status is .Code { code: 0 } { return done.stdout.clone() }
+    fail refusal(done)
+}
+
+priv fn refusal(done: std.sys.Output) -> No {
+    let exit: u8 = if done.status is .Code { code } { code } else { 1 }
+    for line in done.stderr.split("\n") {
+        let v = std.json.Value.parse(line) ?? { continue }
+        let why = at(v, "error")
+        if text(why, "code") is .Some(code) { return no(code, text(why, "message") ?? "", text(v, "remedy") ?? "", exit) }
+    }
+    let said = done.stderr.trim()
+    no("cli_error", if said.is_empty() { "phux did not say why it could not do that" } else { said.strip_prefix("phux: error: ") ?? said }, "", exit)
+}
+
+pub fn Phux.ask(p: Phux, words: [str]) -> std.json.Value needs { Io } fails { No } {
+    let said = p.run(words)?
+    std.json.Value.parse(said.trim()) ?? { fail no("cli_error", "`phux ${words[0]}` gave no answer that this plugin can read", "`phux update` gets the newest phux") }
+}
+
+/// A target as it is named there.
+pub fn Phux.target(p: Phux, of: str) -> str { if p.there.is_empty() { of.clone() } else { "${p.there}/$of" } }
+
+/// Something with the number of a pane under `key`, as it is called here.
+pub fn Phux.as_here(p: Phux, v: std.json.Value, key: str) -> std.json.Value {
+    let at = text(v, key) ?? ""
+    if p.prefix.is_empty() || !at.starts_with("@") { v.clone() } else { with(v, key, word("${p.prefix}$at")) }
+}
+
+/// A value as it was read.
+pub struct Row { pub key: str, pub value: Option<str>, pub revision: u64 }
+
+pub fn Phux.values(p: Phux, session: str) -> Vec<Row> needs { Io } fails { No } {
+    let said = p.ask(["data", "list", KEY, "--json", "-t", p.target("^$session")])?
+    [Row { key: text(r, "key") ?? "", value: text(r, "value"), revision: count(r, "revision") ?? 0 } for r in items(at(said, "values"))]
+}
+
+/// Whether it was written: not when somebody else was there since `revision`, which is 0 for none.
+pub fn Phux.put(p: Phux, session: str, key: str, value: Option<str>, revision: u64) -> bool needs { Io } fails { No } {
+    let (of, now) = (p.target("^$session"), "$revision")
+    let done = if value is .Some(v) { try p.run(["data", "set", key.clone(), "-", "-t", of, "--revision", now], v) } else { try p.run(["data", "rm", key.clone(), "-t", of, "--revision", now]) }
+    match done {
+        .Ok(_) => true,
+        .Err(why) => { if why.exit == CHANGED { false } else { fail why } },
+    }
+}
+
+/// The exit status of `phux data` for a value that somebody else changed.
+priv const CHANGED: u8 = 3
+
+/// Whoever types this.
+pub struct Me {
+    /// The block it is typed in, as `phux ls` has it. `null` outside of every block.
+    pub block: std.json.Value,
+    /// A person in no block, as tasks keep them. None when the server can't tell.
+    pub person: Option<(str, std.json.Value)>,
+}
+
+pub fn Me.at(m: Me) -> Option<str> { text(m.block, "at") }
+
+pub struct World {
+    /// What stands before the number of its panes.
+    pub prefix: str,
+    pub me: Me,
+    pub sessions: Vec<(str, str)>,
+    /// The keys of those that end with their last program.
+    pub ephemeral: Vec<str>,
+    pub blocks: Vec<std.json.Value>,
+}
+
+/// Everything that is there now. Sessions are `(key, name)`.
+pub fn Phux.look(p: Phux) -> World needs { Io } fails { No } {
+    let me: Vec<str> = ["whoami", "--json"]
+    let all: Vec<str> = ["ls", "--json"]
+    if !p.there.is_empty() { for w in ["--remote", p.there.clone()] { me.push(w.clone()); all.push(w.clone()) } }
+    let who = p.ask(me)?
+    let ls = p.ask(all)?
+    let sessions = [(text(s, "key") ?? "", text(s, "name") ?? "") for s in items(at(ls, "sessions"))]
+    let ephemeral = [text(s, "key") ?? "" for s in items(at(ls, "sessions")) if text(s, "lifetime") == .Some("ephemeral")]
+    World { prefix: p.prefix.clone(), ephemeral, me: Me { block: at(who, "block"), person: person(who, p.there.is_empty()) }, sessions, blocks: [p.as_here(b, "at") for b in items(at(ls, "blocks"))] }
+}
+
+priv fn person(who: std.json.Value, is_here: bool) -> Option<(str, std.json.Value)> needs { std.sys.Env } {
+    if has(who, "block") || has(who, "pane_doubt") { return .None }
+    let id = text(who, "credential_id")
+    let name = text(who, "principal") ?? if id is .Some(_) { "a paired device" } else if is_here { std.sys.Env.var("USER") ?? "" } else { "" }
+    let shown = printable(name)
+    .Some((if shown.is_empty() { "owner" } else { shown }, if id is .Some(i) { record([("credential", word(i))]) } else { word("owner") }))
+}
+
+/// The row of a block, by its whole key.
+pub fn World.block(w: World, id: str) -> Option<std.json.Value> {
+    for b in w.blocks { if text(b, "id") == .Some(id.clone()) { return .Some(b.clone()) } }
+    .None
+}
+
+/// A block as tasks name it.
+pub fn reference(row: std.json.Value) -> std.json.Value { record([("host", at(row, "host")), ("block", at(row, "id"))]) }
+
+pub fn now() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / 1_000_000 }
