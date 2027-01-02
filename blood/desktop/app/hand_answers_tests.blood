@@ -81,6 +81,8 @@ priv fn rests(live: u64, move d: Desk, block: bphux.server.Key, at: (f32, f32), 
     d.put(.Down { x: at.0, y: at.1 })
     let s = Fake { app: move d.app, live }
     if changes { s.tell(asks_of(block, 2, "Delete everything?"))?; let _ = s.turn(4)?; assert s.has("Delete everything?") }
+    // The finger rests for longer than a new question needs.
+    s.app.quiet_for(1000)
     d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
     d.scene.invalidate()
     d.shows()
@@ -170,6 +172,7 @@ priv fn talk_that_asks() -> Fake fails { std.Malformed } {
     s.flips()?
     s.tell(asks_of(AGENT, 1, "Delete the cache?"))?
     let _ = s.turn(3)?
+    s.app.quiet_for(1000)
     s
 }
 
