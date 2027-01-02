@@ -36,30 +36,16 @@ const push: Table = {
   ref: "refs/heads/main",
   ref_name: "main",
   sha: "a".repeat(40),
-  event: {},
+  event: { head_commit: { message: "fix: ordinary change" } },
 };
 
-test("only ordinary native pushes share one pending slot; active proof finishes", () => {
-  const build = job(workflow("rune-macos.yml"), "build");
-  const key = (event_name: string, run_id: number, release = false) =>
-    concurrencyGroup(
-      build,
-      context(
-        { ...push, event_name, run_id },
-        {
-          needs: { plan: { outputs: { release_push: String(release) } } },
-        },
-      ),
-    );
-  expect(table(build["concurrency"])["queue"]).toBeUndefined();
-  expect(table(build["concurrency"])["cancel-in-progress"]).toBe(false);
-  expect(key("push", 1)).toBe(key("push", 2));
-  expect(key("push", 1, true)).not.toBe(key("push", 1));
-  expect(key("push", 1, true)).not.toBe(key("push", 2, true));
-  expect(key("workflow_dispatch", 1)).not.toBe(key("workflow_dispatch", 2));
-  expect(key("pull_request", 3, true)).toBe(key("pull_request", 3));
-  expect(key("pull_request", 3)).not.toBe(key("push", 2));
-  expect(key("pull_request", 3)).not.toBe(key("pull_request", 4));
+test("the pushes of main take their turn before they are planned, and the phone's release waits for none", () => {
+  // Two plans side by side could end in the wrong order, and then the older commit's build displaced the newer one's.
+  expect(job(workflow("rune-macos.yml"), "build")["concurrency"]).toBeUndefined();
+  const said = (message: string) => ({ ...push, event: { head_commit: { message } } });
+  const release = group("rune-macos.yml", said("chore(rune): release 0.1.113 (#1)"));
+  expect(release).toBe(`rune-macos-standalone:${"a".repeat(40)}`);
+  expect(group("rune-macos.yml", said("chore(rune): tidy"))).toBe("rune-macos-standalone:main");
 });
 
 test("the native jobs preserve real bridge, transport and signed-byte qualification", () => {
@@ -225,16 +211,11 @@ test("rune-macos policies never share one group", () => {
     ref: "refs/heads/topic",
     ref_name: "topic",
   });
-  const groups = [
-    policy({ ...push, sha: "a".repeat(40) }),
-    policy({ ...push, sha: "b".repeat(40) }),
-    pr,
-    dispatch,
-  ];
+  const release = { ...push, event: { head_commit: { message: "chore: release main (#1)" } } };
+  const groups = [policy(push), policy(release), pr, dispatch];
   expect(new Set(groups).size).toBe(groups.length);
-  // Push keeps its own SHA, and the three ref-keyed policies stay distinct.
-  expect(groups[0]).toBe(`rune-macos-standalone:${"a".repeat(40)}`);
-  expect(groups[1]).toBe(`rune-macos-standalone:${"b".repeat(40)}`);
+  expect(groups[0]).toBe("rune-macos-standalone:main");
+  expect(groups[1]).toBe(`rune-macos-standalone:${"a".repeat(40)}`);
   expect(groups[2]).toBe("rune-macos-standalone:no-phux/phux:refs/heads/topic");
   expect(groups[3]).toBe("rune-macos-dispatch:no-phux/phux:refs/heads/topic");
 });

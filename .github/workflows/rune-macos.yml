@@ -23,14 +23,17 @@ on:
         default: "0"
 
 concurrency:
-  # Plan each SHA independently. A docs-only push must never displace a build.
+  # As in ci.yml: of main's pushes one runs, and of those that wait only the newest stays. It is planned from the
+  # last green commit, so it builds what the others changed, also when it changes only docs itself. A release, of
+  # phux or of the phone, waits for nobody.
   # Prefix differs from the calling ci workflow, so it cannot cancel itself.
   # Colon-delimited modes cannot be confused with a fork's repository name.
   # A dispatch gets its own `dispatch:` namespace: a standalone pull request's
   # ready/sync/close cannot cancel an exact-head manual run, while repeated
   # dispatches still coalesce on one ref.
   group: >-
-    rune-macos-${{ github.event_name == 'workflow_dispatch' && 'dispatch:' || 'standalone:' }}${{ github.event_name == 'push' && github.sha
+    rune-macos-${{ github.event_name == 'workflow_dispatch' && 'dispatch:' || 'standalone:' }}${{ github.event_name == 'push'
+    && ((startsWith(github.event.head_commit.message, 'chore: release ') || startsWith(github.event.head_commit.message, 'chore(rune): release ')) && github.sha || 'main')
     || github.event_name == 'pull_request' && format('{0}:refs/heads/{1}', github.event.pull_request.head.repo.full_name, github.head_ref)
     || github.event_name == 'workflow_dispatch' && format('{0}:{1}', github.repository, github.ref)
     || github.ref }}
@@ -46,7 +49,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      release_push: ${{ steps.plan.outputs.release_push }}
       ios: ${{ steps.plan.outputs.ios }}
       coverage: ${{ steps.plan.outputs.coverage }}
       receipt: ${{ steps.plan.outputs.receipt }}
@@ -66,12 +68,6 @@ jobs:
 
   build:
     needs: plan
-    # Finish the active build; keep only one waiting ordinary native push.
-    # A replacement runs the full Apple suite. A displaced SHA earns no
-    # receipt. Releases and dispatches keep their own slots.
-    concurrency:
-      group: rune-apple-build-${{ github.event_name == 'push' && needs.plan.outputs.release_push == 'false' && 'latest' || github.run_id }}
-      cancel-in-progress: false
     # A pull request never builds; an exact-tree validated main push can skip too.
     if: github.event_name != 'pull_request' && needs.plan.outputs.ios == 'true'
     uses: ./.github/workflows/rune-build.yml

@@ -164,15 +164,11 @@ Missing or expired proof holds a draft; rerun the qualified push.
 
 ## Concurrency
 
-- `main` pushes: `ci` and `blood` each finish the run they have, and of the
-  commits that wait only the newest stays. It is planned from the last green
-  commit, so it tests, and publishes, what the others changed. A release commit
-  waits for nobody. Apple planning runs per SHA. An ordinary native build
-  finishes while one more waits. A newer selected build replaces the pending one
-  and runs the full suite. Docs-only pushes and receipt hits cannot displace
-  native work. A displaced SHA gets no validation receipt and cannot ship without fresh proof.
-  Release metadata, release-manifest pushes, Rune bumps with release notes
-  and dispatches have independent build groups.
+- `main` pushes: `ci`, `blood` and `rune-macos` each finish the run they have,
+  and of the commits that wait only the newest stays. It is planned from the
+  last green commit, so it tests, and publishes, what the others changed. A
+  commit that gave way has no validation receipt and cannot ship without fresh
+  proof. A release commit, of phux or of the phone, waits for nobody.
 - Pull requests: updates and the closing event share one latest-wins group
   keyed `<head repo>:refs/heads/<head ref>`, so a merged PR's close cancels
   its run in flight.

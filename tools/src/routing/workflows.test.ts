@@ -296,7 +296,6 @@ test("ci runs the phone client's Linux checks, and rune-macos owns the Apple leg
     table(CI["concurrency"])["cancel-in-progress"],
   );
   const group = str(table(mac["concurrency"])["group"]) ?? "";
-  expect(group).toContain("github.event_name == 'push' && github.sha");
   expect(group.endsWith(" || github.ref }}")).toBe(true);
 });
 
