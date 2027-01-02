@@ -32,7 +32,7 @@ chmod 600 "$box/key"
   --scope 'inventory,observe,?signal,?terminate@global' < "$box/csr" > /dev/null
 
 port="$("$BUN" -e 'const s = require("node:dgram").createSocket("udp4"); s.bind(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')"
-"$box/on" "$phux" server --session vaulted --quic "127.0.0.1:$port" > "$box/log" 2>&1 &
+"$box/on" "$phux" server --session vaulted --quic "127.0.0.1:$port" > "/tmp/proof-vault-$$.log" 2>&1 &
 until "$box/on" "$phux" status --json > /dev/null 2>&1; do sleep 0.1; done
 
 printf '[[remote]]\nname = "vault"\nendpoint = "quic://127.0.0.1:%s"\n' "$port" > "$box/asks/phux/config.toml"
