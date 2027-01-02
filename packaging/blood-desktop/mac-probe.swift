@@ -3,7 +3,8 @@
 //
 //   mac-probe trusted | windows PID | tree PID | type PID TEXT | key PID KEY [cmd,shift,ctrl,alt] |
 //   press PID TITLE | resize PID WIDTH HEIGHT | drag PID X Y DX DY | double PID X Y |
-//   fullscreen PID on|off | clear PID | retina | handler SCHEME
+//   fullscreen PID on|off | clear PID | retina | handler SCHEME |
+//   bookmark FILE [APP]
 // X and Y count from the top left corner of the window.
 import AppKit
 import ApplicationServices
@@ -126,6 +127,17 @@ if args[1] == "handler" {
   guard args.count == 3, let link = URL(string: "\(args[2])://x") else { fail("no scheme") }
   guard let app = NSWorkspace.shared.urlForApplication(toOpen: link) else { fail("no app opens \(args[2])") }
   print(app.path)
+  exit(0)
+}
+if args[1] == "bookmark" {
+  // Keeps one of the app, or says where the kept one leads to.
+  guard args.count > 2 else { fail("no file") }
+  let file = URL(fileURLWithPath: args[2])
+  do {
+    if args.count > 3 { try URL(fileURLWithPath: args[3]).bookmarkData().write(to: file); exit(0) }
+    var stale = false
+    print(try URL(resolvingBookmarkData: Data(contentsOf: file), options: .withoutUI, bookmarkDataIsStale: &stale).path)
+  } catch { fail("\(error)") }
   exit(0)
 }
 if args[1] == "retina" {
