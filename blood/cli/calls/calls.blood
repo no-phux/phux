@@ -28,11 +28,7 @@ pub const NAME: str = "phux-lua"
 pub const WELCOME: u64 = 5 * phux.SECOND
 
 /// What only the terminal client of a person can do.
-priv const OF_A_CLIENT: [str; 16] = [
-    "session.focus_block", "session.focus_direction", "session.focus_next_pane", "session.focus_previous_pane", "session.focus_window",
-    "session.focus_next_window", "session.focus_previous_window", "session.zoom_block", "session.new_layer", "session.float_block",
-    "session.close_layer", "session.resize_layer", "session.raise_layer", "session.lower_layer", "session.set_layer_state", "client.undo_close",
-]
+priv const OF_A_CLIENT: [str; 2] = ["session.zoom_block", "client.undo_close"]
 
 pub fn Calls.call(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
     for name in OF_A_CLIENT { if name == method { fail Wrong { code: "needs_client", message: "${method} needs a phux client" } } }
@@ -52,6 +48,7 @@ pub fn Calls.call(mut c: Calls, method: str, args: std.json.Value) -> std.json.V
         "session.list" => c.list()?,
         "session.view" => { let _ = c.watch(args)?; c.whole()?.json() },
         "session.attach" => c.attach(args)?,
+        "session.attach_all" => c.list()?,
         "session.detach" => { let _ = c.watch(args)?; lua.object([]) },
         "session.list_blocks" => { let _ = c.watch(args)?; c.whole()?.blocks() },
         "session.describe_block" => c.describe(args)?,
@@ -73,11 +70,25 @@ priv fn Calls.changes(mut c: Calls, method: str, args: std.json.Value) -> std.js
         "session.move_window" => c.move_window(args)?,
         "session.transfer_window" => c.transfer_window(args)?,
         "session.move" => c.move_session(args)?,
+        "session.new_layer" => c.new_layer(args)?,
+        "session.float_block" => c.float_block(args)?,
+        "session.close_layer" => c.close_layer(args)?,
+        "session.set_layer_state" | "session.resize_layer" | "session.raise_layer" | "session.lower_layer" => c.change_layer(method, args)?,
+        "session.focus_block" => c.focus_block(args)?,
+        "session.focus_window" => c.focus_window(args)?,
+        "session.focus_next_window" => c.focus_next_window(args, false)?,
+        "session.focus_previous_window" => c.focus_next_window(args, true)?,
+        "session.focus_direction" => c.focus_direction(args)?,
+        "session.focus_next_pane" => c.focus_next_pane(args, false)?,
+        "session.focus_previous_pane" => c.focus_next_pane(args, true)?,
         "session.resize_pane" => c.resize(args)?,
         "session.destroy" => c.destroy(args)?,
         "session.close_window" => c.close_window(args)?,
         "block.close" => c.close_block(args)?,
         "block.call" => c.call_block(args)?,
+        "block.method" => c.method(args)?,
+        "block.event" => c.event(args)?,
+        "session.own_block" | "session.disown_block" => c.owners(method, args)?,
         _ => fail unsupported(method),
     }
 }

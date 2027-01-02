@@ -13,7 +13,7 @@ pub enum Wish {
 }
 
 /// The id of a floating layer is that of its pane.
-pub const LAYER: str = "layer:float/"
+pub const LAYER: str = phux.calls.LAYER
 
 priv fn plain(op: str) -> Wish { .Do { what: lua.object([("op", lua.text(op))]), code: "failed" } }
 priv fn sided(op: str, to: str) -> Wish { .Do { what: lua.object([("op", lua.text(op)), ("to", lua.text(to))]), code: "failed" } }
@@ -91,7 +91,8 @@ pub fn of_method(name: str, args: std.json.Value) -> Option<Wish> fails { phux.c
         "session.focus_next_window" => .Some(plain("next-tab")),
         "session.focus_previous_window" => .Some(plain("previous-tab")),
         "session.zoom_block" => .Some(zoom(lua.part(args, "zoomed"))),
-        "session.new_layer" => .Some(float(first_block(lua.part(args, "layout")))),
+        // A client's own popup has the keyboard. One that is not to have it is for every client.
+        "session.new_layer" => if lua.part(args, "focus").as_bool() == .Some(false) { .None } else { .Some(float(first_block(lua.part(args, "layout")))) },
         "session.close_layer" => {
             let id = lua.text_in(args, "layer_id")?
             let block = id.strip_prefix(LAYER) ?? { fail phux.calls.missing("no floating layer $id") }

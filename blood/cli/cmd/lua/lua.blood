@@ -73,7 +73,7 @@ pub struct Types {
 }
 
 priv fn types(c: Types, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails { phux.Refusal } {
-    let now = lua.types()
+    let now = lua.carried(.Types)
     let path = c.check ?? { out.write(now); return 0 }
     let had = try { std.sys.Fs.read(path)? } catch { e => fail phux.failed("cannot read ${path}: ${config.io_reason(e)}") }
     if had == std.bytes.of_str(now) { return 0 }
