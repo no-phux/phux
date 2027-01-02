@@ -2422,7 +2422,7 @@ Global flags:
 Examples:
     $ phux config labs list
 
-    $ phux config labs set predictive-echo on
+    $ phux config labs set show-agent on
 
     $ phux config labs developer on
 ```

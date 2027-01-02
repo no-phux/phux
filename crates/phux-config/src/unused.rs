@@ -99,8 +99,6 @@ pub const UNUSED: &[Unused] = &[
         "producers",
         "none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over",
     ),
-    row("labs.block-model", "2.0 is what it tried out"),
-    row("labs.resync-logs", "the 2.0 server logs no such thing"),
 ];
 
 impl Unused {
@@ -280,11 +278,6 @@ mod tests {
             let mut at = &schema;
             for part in unused.key.split('.') {
                 let part = part.trim_end_matches("[]");
-                // What the lab ids are is in no schema.
-                if part == "block-model" || part == "resync-logs" {
-                    assert!(crate::labs::lab(part).is_some(), "{part}");
-                    break;
-                }
                 at = &fields(&schema, at)[part];
                 assert!(!at.is_null(), "{}: no {part}", unused.key);
             }

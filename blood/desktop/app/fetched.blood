@@ -5,6 +5,8 @@ namespace desk.app
 pub const FETCHED: str = "fetched"
 pub const SHOT: str = "shot"
 pub const CHOSEN: str = "file"
+/// What the person showed of this app.
+pub const SHOWN: str = "shown"
 
 /// Who asked, and for what. A phone can still be reading what was picked for one when the next is asked for.
 pub struct Fetching { pub id: u32, what: str, win: u32, line: u32, to: Meant, says: str = "" }
@@ -13,14 +15,18 @@ pub struct Fetching { pub id: u32, what: str, win: u32, line: u32, to: Meant, sa
 priv const MOST_ASKED: u64 = 8
 
 pub fn App.fetch(mut a: App, w: u64, what: str, on: Option<desk.base.PaneRef>) {
-    if a.awaits(w, what, on) { a.effects.push(if what == SHOT { .Shoot } else { .Choose }) }
+    if a.awaits(w, what, on) { a.effects.push(if what == SHOT { .Shoot } else if what == SHOWN { .Record } else { .Choose }) }
 }
 
 /// Keeps the pane for what `fetched` brings under the name `what`. False when there is none.
 pub fn App.awaits(mut a: App, w: u64, what: str, on: Option<desk.base.PaneRef>) -> bool {
     let (line, to) = a.fetch_for(w, on) ?? { return false }
     let id = if a.fetching.is_empty() { 1 } else { a.fetching[a.fetching.len() - 1].id + 1 }
-    if a.fetching.len() >= MOST_ASKED { let _ = a.fetching.remove(0) ?? { return false } }
+    if a.fetching.len() >= MOST_ASKED {
+        // A recording goes on while the person picks files, and always answers.
+        let oldest = a.fetching.find_index({ f => f.what != SHOWN }) ?? { return false }
+        let _ = a.fetching.remove(oldest) ?? { return false }
+    }
     a.fetching.push(Fetching { id, what: what.clone(), win: a.windows[w].id, line, to })
     true
 }
@@ -64,6 +70,7 @@ pub fn App.fetched(mut a: App, what: str, id: u32, news: desk.base.News) {
     }
     let .Copied { items, .. } = news else { return }
     if asked is .Some(f) {
+        if what == SHOWN { a.back_to(f) }
         // A film can take minutes to get there, so nothing waits for it.
         if items is .Files { paths } { if a.sends_files(f.win, f.line, f.to, paths) { return } }
         if a.window(f.win) is .Some(w) {
@@ -71,6 +78,15 @@ pub fn App.fetched(mut a: App, what: str, id: u32, news: desk.base.News) {
         }
     }
     a.forget_items(items)
+}
+
+/// The person walked about the app to show it, and goes on where they began.
+priv fn App.back_to(mut a: App, f: Fetching) {
+    let n = a.numbered(f.line) ?? { return }
+    let w = a.window(f.win) ?? { return }
+    let pane = a.pane_of(n, f.to) ?? { return }
+    a.windows[w].facts.over.clear()
+    a.show(w, desk.base.Place { line: a.lines[n].id, pane: .Some(pane) }, .Here)
 }
 
 /// They were made for this app and nobody takes them.

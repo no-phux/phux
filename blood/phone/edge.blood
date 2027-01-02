@@ -44,6 +44,12 @@ priv fn Edge.ask(mut e: Edge, what: str, to: desk.app.Asker) {
     e.next += 1
 }
 
+/// Asks for files. The newest one that waits for some gets them.
+priv fn Edge.ask_files(mut e: Edge, order: str, what: str, a: desk.app.App) {
+    let id = if a.fetching.is_empty() { 0 } else { a.fetching[a.fetching.len() - 1].id }
+    e.ask(order, desk.app.Asker { win: id, area: desk.app.FETCHED, what: what.clone() })
+}
+
 /// The answer to order `n`. None when there was nothing to give.
 pub fn Edge.answered(mut e: Edge, n: u32, move text: Option<str>) -> Option<desk.app.Event> {
     let i = e.waits.find_index({ w => w.0 == n })?
@@ -251,9 +257,9 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Choose => {
             // A menu that was put away gives no answer, and the app forgets those in time.
             e.waits.retain { w => w.1.area != desk.app.FETCHED || a.fetching.any({ f => f.id == w.1.win }) }
-            let id = if a.fetching.is_empty() { 0 } else { a.fetching[a.fetching.len() - 1].id }
-            e.ask("attach", desk.app.Asker { win: id, area: desk.app.FETCHED, what: desk.app.CHOSEN })
+            e.ask_files("attach", desk.app.CHOSEN, a)
         },
+        .Record => e.ask_files("show-agent", desk.app.SHOWN, a),
         // A phone has none of the commands that ask for it.
         .Voice { .. } => {},
     }

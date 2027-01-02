@@ -69,6 +69,7 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
             "group-alerts" => ("!", f.look.bad),
             "group-app" => ("☷", f.look.quiet),
             "group-plugins" => ("◈", f.look.accent),
+            "group-labs" => ("✦", f.look.warn),
             "theme" => ("◐", f.look.warn),
             "check-update" => ("↓", f.look.good),
             _ => (if f.mac { "⌘" } else { "K" }, f.look.accent),

@@ -81,12 +81,7 @@ across servers.
 
 `phux spawn --target @N --split vertical --ratio 0.56 -- COMMAND …` runs it on
 the right with 44% of the split (`horizontal` for below), without attaching
-or selecting a pane. In the mobile app opt in under **Settings → Labs →
-bypane companion** (`[labs] bypane-companion = true` on the client). A
-phux-aware bypane labels its pane `bypane`; the app offers a one-tap route to
-its launch parent. That shortcut only changes client display; turning the lab
-off hides it without closing panes. Route user-requested feedback to the
-captured origin, never `.`: `phux paste --untrusted @N` with text on stdin,
+or selecting a pane. Route user-requested feedback to the captured origin, never `.`: `phux paste --untrusted @N` with text on stdin,
 no Enter. Without bracketed paste, strip controls and replace line breaks.
 
 ## Connect

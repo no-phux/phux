@@ -129,7 +129,7 @@ priv fn Report.look_at_limits(mut r: Report, d: DefaultsConfig) {
 priv fn Report.look_at_switches(mut r: Report, c: Config) {
     let labs: Vec<str> = [l.id.clone() for l in LABS]
     for (id, _) in c.labs.rest.all {
-        if lab(id) is .Some(_) || retired_at("labs.${id}") is .Some(_) { continue }
+        if lab(id) is .Some(_) { continue }
         r.warn("labs.${id}", .UnknownName, "no lab is called `${id}`${suggestion(id, labs)}; it does nothing (phux config labs lists them)")
     }
     let plugins: Vec<str> = [p.clone() for p in OWN_PLUGINS]

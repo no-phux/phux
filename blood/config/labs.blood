@@ -5,12 +5,17 @@ namespace config
 @derive(Copy, std.Eq)
 pub enum LabScope { Server, Client, System }
 
+/// Which apps have it. Their settings show no lab that would do nothing there.
+@derive(Copy, std.Eq)
+pub enum LabPlace { Everywhere, Desktop, Iphone }
+
 pub struct Lab {
     pub id: str,
     pub title: str,
     /// What the page of settings says beside its key.
     pub summary: str,
     pub scope: LabScope,
+    pub place: LabPlace = .Everywhere,
     /// Nothing where it depends.
     pub start: Option<bool>,
     pub detail: str,
@@ -18,42 +23,14 @@ pub struct Lab {
     pub unset: str,
 }
 
-pub const LABS: [Lab; 6] = [
+/// All of them. Something has to act on each. One that came to everybody or was given up is deleted here: a file that
+/// names it still loads.
+pub const LABS: [Lab; 1] = [
     Lab {
-        id: "predictive-echo", title: "Predictive echo", summary: "The app draws typing before the server echoes it",
-        scope: .Client, start: .None,
-        detail: "Shows your typing before the computer confirms it, so a slow connection feels quick. On by default for remote computers, and on the phone once the connection is slow. The terminal UI ignores it.",
-        unset: "the app only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it",
-    },
-    Lab {
-        id: "opencode-timeline", title: "OpenCode timeline", summary: "OpenCode agent sessions open as OpenCode's own timeline in the app",
-        scope: .Client, start: .Some(true),
-        detail: "Show OpenCode conversations alongside terminals in Sessions on phone and desktop. On by default in app builds with OpenCode support.",
-        unset: "on. `false` hides OpenCode conversations in the app on desktop and phone",
-    },
-    Lab {
-        id: "opencode-auto-view", title: "OpenCode auto view", summary: "Switch a shown terminal to OpenCode's timeline when it starts there",
-        scope: .Client, start: .Some(false),
-        detail: "When OpenCode starts in the terminal on screen, switch that pane to its OpenCode timeline automatically. Switch back to Terminal whenever you like. Off by default, and requires OpenCode timeline.",
-        unset: "off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline`",
-    },
-    Lab {
-        id: "plugin-ui", title: "Plugin UI", summary: "Plugins' [ui] scripts draw in the desktop app's window",
-        scope: .Client, start: .Some(false),
-        detail: "Lets plugins add sidebar sections, title bar items and commands, once you allow what each one asks for. Needs a phux desktop app built with this preview; others ignore it. Off by default.",
-        unset: "off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature",
-    },
-    Lab {
-        id: "bypane-companion", title: "bypane companion", summary: "A mobile app shortcut between bypane and the pane that opened it",
-        scope: .Client, start: .Some(false),
-        detail: "On a phone, adds a shortcut between bypane and the pane that opened it. Needs a bypane version that knows phux. Off by default.",
-        unset: "off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout",
-    },
-    Lab {
-        id: "flood-screens", title: "Smooth output floods", summary: "The app follows a flooding pane as screens instead of every byte",
-        scope: .Client, start: .Some(false),
-        detail: "When a pane prints faster than the connection carries, shows its live screen instead of every byte, and brings back its history once it is quiet. Needs a phux server with this preview; others ignore it. Off by default; applies on the next connection.",
-        unset: "off. `true` has the app follow a flooding pane as screens, then restore its history once output stops",
+        id: "show-agent", title: "Show Agent", summary: "Record the app, draw on it and talk, and hand it to an agent",
+        scope: .Client, place: .Iphone, start: .Some(false),
+        detail: "Adds Show Agent to the menu of a pane on an iPhone. It records the app while you use it, draw on it and talk, then types the marked pictures and your words into the pane where you began. Nothing is sent until you finish. Off by default.",
+        unset: "off. `true` adds Show Agent to the menu of a pane in the iPhone app",
     },
 ]
 

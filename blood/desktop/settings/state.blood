@@ -307,6 +307,7 @@ priv fn activate_setting(mut s: State, f: desk.base.Facts, name: str, mut out: d
         if read.builtin_managed(id) { out.run("plugins") } else { switch_builtin(mut s, f, id, mut out) }
         return
     }
+    if lab_name(name) is .Some(id) { write_config(mut s, f, [set_value("labs.${id}", flipped(read.lab_on(id)))], mut out); return }
     match name {
         "theme" => {
             s.pick = picked_theme(s, read)

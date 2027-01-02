@@ -16,8 +16,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ExperimentalCfg;
-
 /// Where a lab's behavior lives, and so which process must re-read the file
 /// before a change shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -59,103 +57,20 @@ pub struct Lab {
     pub default: Option<bool>,
 }
 
-/// `[labs] predictive-echo`: the app's predictive local echo.
-pub const PREDICTIVE_ECHO: &str = "predictive-echo";
-
-/// `[labs] opencode-timeline`: the app draws an `OpenCode` session's own timeline.
-pub const OPENCODE_TIMELINE: &str = "opencode-timeline";
-
-/// `[labs] opencode-auto-view`: a shown terminal opens its new `OpenCode` conversation in the native timeline.
-pub const OPENCODE_AUTO_VIEW: &str = "opencode-auto-view";
-
-/// `[labs] plugin-ui`: the desktop app runs plugins' `[ui]` scripts in the window.
-pub const PLUGIN_UI: &str = "plugin-ui";
-
-/// `[labs] bypane-companion`: mobile app navigation between bypane and its launch pane.
-pub const BYPANE_COMPANION: &str = "bypane-companion";
-
-/// `[labs] flood-screens`: the app follows a flooding pane as screens.
-pub const FLOOD_SCREENS: &str = "flood-screens";
-
-/// `[labs] resync-logs`: a 1.x server logged its routine backpressure recovery.
-pub const RESYNC_LOGS: &str = "resync-logs";
-
-/// `[labs] block-model`: a 1.x server tried the model of 2.0 out.
-pub const BLOCK_MODEL: &str = "block-model";
+/// `[labs] show-agent`: the iPhone app records itself, with what is drawn and said, for an agent.
+pub const SHOW_AGENT: &str = "show-agent";
 
 /// Every lab, in display order.
-pub const LABS: &[Lab] = &[
-    Lab {
-        id: PREDICTIVE_ECHO,
-        title: "Predictive echo",
-        detail: "Shows your typing before the computer confirms it, so a slow \
-                 connection feels quick. On by default for remote computers, and \
-                 on the phone once the connection is slow. The terminal UI \
-                 ignores it.",
-        scope: LabScope::Client,
-        default: None,
-    },
-    Lab {
-        id: OPENCODE_TIMELINE,
-        title: "OpenCode timeline",
-        detail: "Show OpenCode conversations alongside terminals in Sessions on phone and desktop. \
-                 On by default in app builds with OpenCode support.",
-        scope: LabScope::Client,
-        default: Some(true),
-    },
-    Lab {
-        id: OPENCODE_AUTO_VIEW,
-        title: "OpenCode auto view",
-        detail: "When OpenCode starts in the terminal on screen, switch that pane to its OpenCode \
-                 timeline automatically. Switch back to Terminal whenever you like. Off by default, \
-                 and requires OpenCode timeline.",
-        scope: LabScope::Client,
-        default: Some(false),
-    },
-    Lab {
-        id: PLUGIN_UI,
-        title: "Plugin UI",
-        detail: "Lets plugins add sidebar sections, title bar items and commands, \
-                 once you allow what each one asks for. Needs a phux desktop app built \
-                 with this preview; others ignore it. Off by default.",
-        scope: LabScope::Client,
-        default: Some(false),
-    },
-    Lab {
-        id: BYPANE_COMPANION,
-        title: "bypane companion",
-        detail: "On a phone, adds a shortcut between bypane and the pane that opened \
-                 it. Needs a bypane version that knows phux. Off by default.",
-        scope: LabScope::Client,
-        default: Some(false),
-    },
-    Lab {
-        id: FLOOD_SCREENS,
-        title: "Smooth output floods",
-        detail: "When a pane prints faster than the connection carries, shows its live \
-                 screen instead of every byte, and brings back its history once it is \
-                 quiet. Needs a phux server with this preview; others ignore it. Off by \
-                 default; applies on the next connection.",
-        scope: LabScope::Client,
-        default: Some(false),
-    },
-    Lab {
-        id: RESYNC_LOGS,
-        title: "Terminal resync logs",
-        detail: "Does nothing since phux 2.0. A 1.x server logged each full terminal output \
-                 queue that triggers a resync.",
-        scope: LabScope::Server,
-        default: Some(false),
-    },
-    Lab {
-        id: BLOCK_MODEL,
-        title: "2.0 model check",
-        detail: "Does nothing since phux 2.0. A 1.x server tried its form of sessions, tabs \
-                 and panes out with it.",
-        scope: LabScope::Server,
-        default: Some(false),
-    },
-];
+pub const LABS: &[Lab] = &[Lab {
+    id: SHOW_AGENT,
+    title: "Show Agent",
+    detail: "Adds Show Agent to the menu of a pane on an iPhone. It records the app \
+                 while you use it, draw on it and talk, then types the marked pictures \
+                 and your words into the pane where you began. Nothing is sent until you \
+                 finish. Off by default.",
+    scope: LabScope::Client,
+    default: Some(false),
+}];
 
 /// The lab registered under `id`, if any.
 #[must_use]
@@ -203,13 +118,6 @@ impl LabsCfg {
             .map(String::as_str)
             .filter(|id| lab(id).is_none())
     }
-
-    /// The explicit predictive-echo choice: `[labs]` first, then the
-    /// `[experimental] predictive-echo` key it replaced.
-    #[must_use]
-    pub fn predictive_echo(&self, legacy: &ExperimentalCfg) -> Option<bool> {
-        self.get(PREDICTIVE_ECHO).or(legacy.predictive_echo)
-    }
 }
 
 #[cfg(test)]
@@ -233,22 +141,10 @@ mod tests {
     }
 
     #[test]
-    fn labs_wins_over_the_legacy_key() {
-        let legacy = ExperimentalCfg {
-            predictive_echo: Some(true),
-        };
-        let mut labs = LabsCfg::default();
-        assert_eq!(labs.predictive_echo(&legacy), Some(true));
-        assert_eq!(labs.predictive_echo(&ExperimentalCfg::default()), None);
-        labs.flags.insert(PREDICTIVE_ECHO.to_owned(), false);
-        assert_eq!(labs.predictive_echo(&legacy), Some(false));
-    }
-
-    #[test]
     fn unknown_ids_are_reported_and_off() {
-        let labs: LabsCfg = toml::from_str("retired-lab = true\npredictive-echo = false\n")
+        let labs: LabsCfg = toml::from_str("retired-lab = true\nshow-agent = false\n")
             .expect("a retired lab still loads");
         assert_eq!(labs.unknown().collect::<Vec<_>>(), ["retired-lab"]);
-        assert!(!labs.enabled(PREDICTIVE_ECHO));
+        assert!(!labs.enabled(SHOW_AGENT));
     }
 }

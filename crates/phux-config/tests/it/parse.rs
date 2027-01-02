@@ -90,7 +90,6 @@ fn empty_input_is_full_defaults() {
     assert_eq!(cfg.experimental.predictive_echo, None);
     assert!(!cfg.developer.mode);
     assert!(cfg.labs.flags.is_empty());
-    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), None);
     assert!(cfg.sidebar.enabled);
     assert_eq!(cfg.sidebar.width, 20);
     assert_eq!(cfg.sidebar.position, SidebarPosition::Left);
@@ -216,22 +215,6 @@ fn spanless_schema_error_renders_no_fabricated_position() {
         rendered.starts_with("config.toml: "),
         "spanless error still names the file: {rendered}"
     );
-}
-
-/// Rune's predictive-echo choice round-trips in both directions; the legacy
-/// key is still read, and `[labs]` wins over it.
-#[test]
-fn explicit_predictive_echo_round_trips() {
-    let cfg = parse_and_round_trip("[labs]\npredictive-echo = true\n");
-    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(true));
-    let cfg = parse_and_round_trip("[labs]\npredictive-echo = false\n");
-    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(false));
-    let cfg = parse_and_round_trip("[experimental]\npredictive-echo = true\n");
-    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(true));
-    let cfg = parse_and_round_trip(
-        "[experimental]\npredictive-echo = true\n[labs]\npredictive-echo = false\n",
-    );
-    assert_eq!(cfg.labs.predictive_echo(&cfg.experimental), Some(false));
 }
 
 /// A lab no longer registered still loads (so an old file keeps working)

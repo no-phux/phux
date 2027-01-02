@@ -50,11 +50,11 @@ pub struct ClientDefaults {
 }
 
 /// `[experimental]`: superseded by `[labs]` ([`crate::labs`]). Its one key
-/// is still honored when `[labs]` leaves the same lab unset.
+/// does nothing, and a file that has it still loads.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ExperimentalCfg {
-    /// Deprecated: use `[labs] predictive-echo`, which wins when both are set.
+    /// Does nothing since phux 2.0.
     #[serde(rename = "predictive-echo")]
     pub predictive_echo: Option<bool>,
 }

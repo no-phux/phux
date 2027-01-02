@@ -43,6 +43,8 @@ pub struct Read {
     pub rights: Vec<(str, Vec<str>)> = [],
     /// Built-in plugins switched on or off under `[builtin-plugins]` in `config.toml`.
     pub builtins: Vec<(str, bool)> = [],
+    /// The labs that `[labs]` in `config.toml` turns on or off.
+    pub labs: Vec<(str, bool)> = [],
     /// What phux itself said of each, for those that the files leave out.
     pub built_in: Vec<(str, bool)> = [],
     /// Built-in plugin names explicitly declared under `[[plugins]]`, which override `[builtin-plugins]`.
@@ -96,9 +98,8 @@ priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
     if doc.get("remote") is .Some(.Array { items }) {
         for x in items { if x.get_bool("forward-agent") == .Some(true) && x.get_str("name") is .Some(name) { r.lent.push(name) } }
     }
-    if doc.get_table("builtin-plugins") is .Some(.Table { entries }) {
-        for e in entries { if e.value is .Bool(on) { r.builtins.push((e.key.clone(), on)) } }
-    }
+    r.builtins = switches_of(doc, "builtin-plugins")
+    r.labs = switches_of(doc, "labs")
     if doc.get("plugins") is .Some(.Array { items }) {
         for item in items {
             if item.get_str("manifest") is .Some(m) {
@@ -106,6 +107,12 @@ priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
             }
         }
     }
+}
+
+/// What a table of switches turns on or off, by name.
+priv fn switches_of(doc: toml.Value, table: str) -> Vec<(str, bool)> {
+    let .Some(.Table { entries }) = doc.get_table(table) else { return [] }
+    [(e.key.clone(), on) for e in entries if e.value is .Bool(on)]
 }
 
 /// What was chosen for this app alone.

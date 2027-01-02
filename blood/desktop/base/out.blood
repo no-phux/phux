@@ -189,6 +189,8 @@ pub enum Ask {
     /// The families for the text in the panes; the first that is there counts. None is the system's own.
     Font { names: Vec<str> },
     Manner { manner: Manner },
+    /// The labs that are on. Each window then has their commands, and no others.
+    Labs { on: Vec<str> },
     /// Which families have letters of one width. The answer is `Ran` with a line for each.
     Fonts { area: str, what: str },
     /// Whether the app opens at login: changes it, or only asks. A Mac answers with `AtLogin`.

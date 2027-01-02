@@ -100,3 +100,52 @@ test "a dropped file that never came says why, and one dropped beside the panes 
     a.fetched("drop-2", 0, .Copied { what: "", items: .Files { paths: ["/tmp/s.png"] } })
     assert a.early.is_empty() && a.effects.any({ e => e is .Forget { path } && path == "/tmp/s.png" })
 }
+
+priv fn has_show(a: App) -> bool { a.windows[0].facts.commands.any({ c => c.name == "show-agent" }) }
+
+priv fn labs(mut a: App, move on: Vec<str>) {
+    let out = desk.base.Out {}
+    out.asks.push(.Labs { on })
+    a.carry_out(0, mut out)
+}
+
+test "a command of a lab is there while the lab is on, and cannot be run otherwise" {
+    let a = typing_app()
+    assert !has_show(a)
+    a.command("show-agent")
+    assert !a.effects.any({ e => e is .Record }) && a.fetching.is_empty()
+    labs(mut a, ["show-agent"])
+    assert has_show(a)
+    a.command("show-agent")
+    assert a.effects.any({ e => e is .Record })
+    labs(mut a, [])
+    assert !has_show(a)
+}
+
+test "what was shown goes to the pane where it began, which is in front again" {
+    let a = typing_app()
+    let _ = a.settle()
+    a.lines[0].computer = "mini"
+    a.fetch(0, SHOWN, .Some(second(a)))
+    a.windows[0].facts.over.push(desk.base.Over { area: "settings", what: "sheet" })
+    a.fetched(SHOWN, 1, .Copied { what: "", items: .Files { paths: ["/sheet.png"] } })
+    assert a.windows[0].facts.over.is_empty()
+    std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "9m", "--remote", "mini", "--", "@2", "/sheet.png"]])
+}
+
+test "a recording that is thrown away leaves the person where they are" {
+    let a = typing_app()
+    let _ = a.settle()
+    a.fetch(0, SHOWN, .None)
+    a.windows[0].facts.over.push(desk.base.Over { area: "settings", what: "sheet" })
+    a.fetched(SHOWN, 1, .Loaded { what: "", text: .None, fault: "" })
+    assert a.windows[0].facts.over.len() == 1 && a.fetching.is_empty() && a.lines[0].note().is_empty()
+}
+
+test "a recording is not forgotten for the files that are picked meanwhile" {
+    let a = typing_app()
+    let _ = a.settle()
+    a.fetch(0, SHOWN, .None)
+    for _ in 0..12 { a.fetch(0, CHOSEN, .None) }
+    assert a.fetching.len() == MOST_ASKED && a.fetching[0].what == SHOWN
+}

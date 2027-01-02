@@ -193,41 +193,31 @@ The app's look, alerts, Markdown viewer and sidebar views have
 
 ## Developer mode and labs
 
-A lab ships off, or decided for you, until ready. `[labs]` holds choices by
-lab id; the server, `phux attach`, the app and CLI read the same file. Each
-lab's scope (`server`, `client` or `system`) says where the choice applies.
+A lab is a feature that is not ready for everybody. It is off until you turn
+it on: in the app under **Settings → Labs**, or by its id in `[labs]`.
 
 ```toml
 [labs]
-predictive-echo = true  # absent: the lab's default
+show-agent = true       # absent: the lab's default
 
 [developer]
 mode = true             # observability: the app's performance overlay
 ```
 
-Labs appear in every client's Settings. Developer mode is separate:
-observability for working on phux, such as the app's performance overlay.
-
 ```sh
-phux config labs list            # every lab, its state and scope
-phux config labs set predictive-echo on    # on, off or default
+phux config labs list                 # every lab, its state and scope
+phux config labs set show-agent on    # on, off or default
 phux config labs developer on
 ```
 
-Client-scoped labs apply on next attach (the app applies at once);
-server-scoped ones on `phux config reload` or next server start. A removed
-lab still loads; `phux config check` warns about it.
+The app applies a change at once, and lists only the labs that do something
+on that device. A phone has a config of its own, so a lab is turned on there.
+A name that is no lab does nothing, and `phux config check` warns of it.
+Developer mode is separate: it is for working on phux.
 
-## Predictive echo
-
-`[labs] predictive-echo` draws typing in the app before the server echoes
-it; the terminal UI ignores it. It replaces `[experimental] predictive-echo`,
-still read when `[labs]` leaves it unset. Unset, it is on
-for another machine's terminals and off for this computer's; mobile enables
-it once the round trip reaches 150 ms. After each Enter nothing is drawn
-until the program echoes a key, so a password prompt never shows your
-typing. Only a program that turns echo off without an Enter first could show
-a guess, for up to about five seconds; nothing extra is sent.
+| Lab | Where | What it does |
+| --- | --- | --- |
+| `show-agent` | iPhone | **Show Agent** in the menu of a pane records the app while you use it, draw on it and talk, and types the marked pictures and your words into that pane |
 
 ## Tailnet owner devices
 

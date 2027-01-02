@@ -40,6 +40,8 @@ pub struct Command {
     pub does: str = "",
     /// The plugin that has it.
     pub from: str = "",
+    /// The lab it is of. While that is off there is no such command, for a menu, a key or a script.
+    pub lab: str = "",
 }
 
 /// What the person reads of a command that could not be done.

@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn names_only_the_sections_that_differ() -> Result<(), String> {
         let boot = parse("[theme]\nfg = \"#000000\"\n")?;
-        let edited = parse("[theme]\nfg = \"#ffffff\"\n[labs]\nresync-logs = true\n")?;
+        let edited = parse("[theme]\nfg = \"#ffffff\"\n[labs]\nshow-agent = true\n")?;
         assert_eq!(
             changed(&sections(&boot), &sections(&edited)),
             ["labs", "theme"]
@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn the_baseline_moves_only_on_commit() -> Result<(), String> {
         let boot = parse("")?;
-        let mut tracker = ConfigSections::new(&boot, || parse("[labs]\nresync-logs = true\n"));
+        let mut tracker = ConfigSections::new(&boot, || parse("[labs]\nshow-agent = true\n"));
         let first = tracker.reread().ok_or("re-read")??;
         assert_eq!(first.changed, ["labs"]);
         let again = tracker.reread().ok_or("re-read")??;

@@ -150,6 +150,8 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Voice { does } => e.voice_does(does, now_ns, mut out),
             .Forget { path } => e.forget(path),
             .Shoot => e.shoot(now_ns, mut out),
+            // Only a phone has the lab that asks for it.
+            .Record => {},
             .Choose => e.choose(mut out),
             .Ring => e.ring(now_ns, mut out),
             .Tap | .Board => {},

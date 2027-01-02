@@ -98,7 +98,7 @@ fn config_reload_names_the_sections_it_changed() {
     assert_eq!(changed(), serde_json::json!([]));
     let mut edit = phux_cmd(crate::runner::phux_bin());
     edit.envs(server.isolated_home().env())
-        .args(["config", "labs", "set", "resync-logs", "on"]);
+        .args(["config", "labs", "set", "show-agent", "on"]);
     crate::common::Out::of(&mut edit).ok();
     assert_eq!(changed(), serde_json::json!(["labs"]));
     assert_eq!(changed(), serde_json::json!([]));

@@ -35,7 +35,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[sessions]]` | A colour for a session by name, drawn beside it in the sidebar: `color` is one of the host palette's ids. |
 | `[[icons]]` | An icon drawn before a pane's name, by foreground `process` or `cwd` glob; a program-set icon comes first. |
 | `[theme]` | Free-form color slots (`slot = "color"`) consumed by the renderer. |
-| `[experimental]` | Superseded by `[labs]`; `predictive-echo` here is still read when `[labs]` leaves it unset. |
+| `[experimental]` | Superseded by `[labs]`. It does nothing since phux 2.0. |
 | `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
@@ -90,7 +90,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `defaults.term` | `"auto"` |
 | `defaults.window-size` | `"smallest"` |
 | `developer.mode` | `false` |
-| `experimental.predictive-echo` | unset — deprecated: read only when `labs.predictive-echo` is unset |
+| `experimental.predictive-echo` | unset — does nothing since phux 2.0 |
 | `forward.agent` | `false` |
 | `forward.tcp` | `true` |
 | `iroh.enabled` | `false` |
@@ -99,14 +99,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.prefix` | `"C-a"` |
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
-| `labs.block-model` | does nothing since phux 2.0 |
-| `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
-| `labs.flood-screens` | unset — off. `true` has the app follow a flooding pane as screens, then restore its history once output stops |
-| `labs.opencode-auto-view` | unset — off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline` |
-| `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in the app on desktop and phone |
-| `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature |
-| `labs.predictive-echo` | unset — the app only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it |
-| `labs.resync-logs` | does nothing since phux 2.0 |
+| `labs.show-agent` | unset — off. `true` adds Show Agent to the menu of a pane in the iPhone app |
 | `limits.metadata-value-bytes` | `262144` |
 | `notifications.blocked` | `true` |
 | `notifications.done` | `true` |
@@ -174,8 +167,6 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `voice` | nothing there turns speech into text |
 | `mirrors` | `phux spawn --window screen` shows a screen there; keep it until your 1.x sessions have come over |
 | `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |
-| `labs.block-model` | 2.0 is what it tried out |
-| `labs.resync-logs` | the 2.0 server logs no such thing |
 
 ## The annotated default config
 

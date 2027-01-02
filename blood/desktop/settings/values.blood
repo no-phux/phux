@@ -58,11 +58,13 @@ priv const SEARCH_TERMS: [(str, str); 29] = [
 priv fn matches_setting(name: str, query: str) -> bool {
     let (title, help) = words_of(name)
     if "${name} ${title} ${help}".lower().contains(query) { return true }
+    if lab_name(name) is .Some(_) && "labs experiments beta preview feature flag".contains(query) { return true }
     SEARCH_TERMS.any({ row => row.0 == name && row.1.contains(query) })
 }
 
 pub fn value_of(name: str, read: Read, mac: bool) -> str {
     if builtin_name(name) is .Some(id) { return if read.builtin_managed(id) { "In config" } else { on_off(read.builtin_on(id)) } }
+    if lab_name(name) is .Some(id) { return on_off(read.lab_on(id)) }
     match name {
         "theme" | "font" | "size" | "pane-material" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
         "cursor" | "rounded" | "laser" | "lightning" | "laser-strength" | "cursor-motion" => cursor_value(name, read),

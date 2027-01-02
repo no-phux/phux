@@ -653,11 +653,11 @@
     },
     "ExperimentalCfg": {
       "additionalProperties": false,
-      "description": "`[experimental]`: superseded by `[labs]` ([`crate::labs`]). Its one key\nis still honored when `[labs]` leaves the same lab unset.",
+      "description": "`[experimental]`: superseded by `[labs]` ([`crate::labs`]). Its one key\ndoes nothing, and a file that has it still loads.",
       "properties": {
         "predictive-echo": {
           "default": null,
-          "description": "Deprecated: use `[labs] predictive-echo`, which wins when both are set.",
+          "description": "Does nothing since phux 2.0.",
           "type": [
             "boolean",
             "null"

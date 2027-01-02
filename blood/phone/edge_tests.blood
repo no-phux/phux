@@ -101,3 +101,14 @@ test "a line knows as it opens whether another way there would be one of its own
         assert own == [("box", true), ("old", false)]
     } }
 }
+
+test "a recording is asked for by its own name, and its files go to whoever began it" {
+    let e = Edge {}
+    let a = desk.app.App.new(true)
+    a.effects.clear()
+    a.effects.push(.Record)
+    provide { std.os.Libc } { provide { std.sys.Host } { assert e.turn(mut a).is_empty() } }
+    assert e.orders[0].what == "show-agent"
+    let came = e.answered(e.orders[0].n, .Some("{\"files\":[\"/tmp/sheet.png\"]}"))
+    assert came is .Some(.Heard { to, news: .Copied { .. } }) && to.area == desk.app.FETCHED && to.what == desk.app.SHOWN
+}
