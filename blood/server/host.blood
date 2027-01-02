@@ -173,8 +173,12 @@ pub struct Host {
     /// The settings are to be read again, and the calls that wait for that.
     pub rereads: bool = false,
     pub reloads: Vec<u32> = [],
-    /// What they became, for the calls that still wait for the edge.
-    pub reread: Vec<(u32, str)> = [],
+    /// Those that were read and that the edge looks at, the oldest first.
+    weighed: Vec<Weighed> = [],
+    /// How many there were.
+    weighs: u32 = 0,
+    /// The terminals do not go by them yet.
+    pub has_new_rules: bool = false,
     /// The calls that the reading under way is for.
     pub read_for: Option<Vec<u32>> = .None,
     /// When somebody said that it is ended now and started again right after.
