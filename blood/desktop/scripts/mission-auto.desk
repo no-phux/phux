@@ -4,7 +4,7 @@
 focus
 size 1200 700
 wait $
-sh d="$HOME/by-itself"; mkdir -p "$d/integrations"; printf 'id = "ex.itself"\nname = "Itself"\nversion = "0.1.0"\nmin_phux_version = "0.0.2"\n' > "$d/phux-plugin.toml"; printf 'id = "worker"\ndisplay_name = "Worker"\n\n[agent_identity]\nname = "worker"\nkind = "worker"\n\n[launch]\ncommand = ["sh", "-c", "case $0 in *task\\\\ 1\\\\ *) until [ -e $HOME/limit ]; do sleep 0.1; done; exit 1;; esac; exec sleep 600"]\n' > "$d/integrations/worker.toml"; phux plugin link "$d" > "$d/made" 2>&1 && phux mission new "Ship the login page" -s work >> "$d/made" 2>&1 && for one in "fix the redirect" "look at the page on a phone" "say it in the docs" "try it with a slow line"; do phux mission add "$one" -m "$(case $one in look*) printf 'Open it on a small screen, upright and turned.\n\nNothing may be cut off: the button, the two fields, the link below them.';; esac)" >> "$d/made" 2>&1 || exit; done; phux mission board --with worker -s work >> "$d/made" 2>&1
+sh d="$HOME/by-itself"; mkdir -p "$d/integrations"; printf 'id = "ex.itself"\nname = "Itself"\nversion = "0.1.0"\nmin_phux_version = "0.0.2"\n' > "$d/phux-plugin.toml"; printf 'id = "worker"\ndisplay_name = "Worker"\n\n[agent_identity]\nname = "worker"\nkind = "worker"\n\n[launch]\ncommand = ["sh", "-c", "case $0 in *task\\\\ 1\\\\ *) until [ -e $HOME/limit ]; do sleep 0.1; done; exit 1;; esac; exec sleep 600"]\n' > "$d/integrations/worker.toml"; phux plugin link "$d" > "$d/made" 2>&1 && phux mission new "Ship the login page" -s work >> "$d/made" 2>&1 && for one in "fix the redirect" "look at the page on a phone" "say it in the docs" "try it with a slow line"; do phux mission add "$one" -m "$(case $one in (look*) printf 'Open it on a small screen, upright and turned.\n\nNothing may be cut off: the button, the two fields, the link below them.';; esac)" >> "$d/made" 2>&1 || exit; done; phux mission board --with worker -s work >> "$d/made" 2>&1
 wait ended 0
 click Mission board
 wait Start the next by itself
@@ -18,7 +18,8 @@ click Close
 gone Nothing may be cut off
 sleep 400
 click Start the next by itself
-wait 1 at once
+# Only once the first one runs: before, other tasks are open than `auto` saw, and it says so.
+wait 1 at once: next 2, 3, 4
 wait Stop
 gone Start the next by itself
 sh phux mission auto 2 -s work && phux mission say -t 1 -s work "the query is kept, tests next"
