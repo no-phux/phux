@@ -69,13 +69,18 @@ pub fn to_enable(m: Manifest, version: str) -> str needs { std.sys.Fs, Carried }
     m.id.clone()
 }
 
-/// Who would make something and is off, each with the word that turns it on.
+/// Who would make something and is off, each with the word that turns it on. What any plugin that is on makes is not off.
 pub fn silent_makers(all: Vec<Configured>, version: str) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, Carried } {
-    let out: Vec<(str, str)> = []
-    for (name, m) in own_manifests(version) { if !is_on(all, name) { for c in m.creators { out.push((c.name.clone(), name.clone())) } } }
-    for p in all { if !p.enabled && p.manifest is .Ok(m) { for c in m.creators { out.push((c.name.clone(), m.id.clone())) } } }
+    let (out, made): (Vec<(str, str)>, Vec<str>) = ([], [])
+    for p in all { if p.enabled && p.manifest is .Ok(m) { made.append_move(m.makes()) } }
+    for (name, m) in own_manifests(version) { if !is_on(all, name) { for one in m.makes() { out.push((one.clone(), name.clone())) } } }
+    for p in all { if !p.enabled && p.manifest is .Ok(m) { for one in m.makes() { out.push((one.clone(), m.id.clone())) } } }
+    out.retain { one => !made.contains(one.0) }
     out
 }
+
+/// The names of those that make something for it on this computer.
+priv fn Manifest.makes(m: Manifest) -> Vec<str> { if allowed_here(m.platforms) { [c.name.clone() for c in m.creators if allowed_here(c.platforms)] } else { [] } }
 
 /// Puts what phux brings along in place, if the config turns on the one that brings `word`. The server does it too, a
 /// moment after its first start. Says whether it is there now.
