@@ -185,3 +185,20 @@ test "one of phux's own stays gone if nothing of its goes on" {
         }
     }
 }
+
+test "a block says that the plugin of its maker is off, and how to turn it on" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let name = wire.CreatorName.new("t.web")?
+        let row = h.m.blocks.get_cloned(at.block) ?? { assert false; return }
+        h.m.blocks.insert(at.block, wire.Block { made_by: wire.FlavorRef { creator: name, ..row.made_by }, ..row })
+        h.starts.off = [("t.web", "web")]
+        let said = "its plugin is off: `phux plugin enable web` turns it on"
+        let row = h.m.blocks.get_cloned(at.block) ?? { assert false; return }
+        assert h.down_of(row).get()?.note == .Some(said.clone())
+        let no = h.nothing_of(at.block)
+        assert no.message == said && no.refusal.reason == "creator_away"
+        h.starts.off = []
+        assert h.nothing_of(at.block).refusal.reason == "nothing_to_show"
+    }
+}

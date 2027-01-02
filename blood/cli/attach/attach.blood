@@ -204,7 +204,7 @@ pub fn phux.link.Link.present(mut l: phux.link.Link, what: phux.tui.What, mut ou
     l.check_outside()?
     let s = what.clone()
     s.socket = l.socket.clone()
-    if s.far.name.is_empty() { s.card = phux.old.card(l.socket) }
+    if s.far.name.is_empty() { s.card = match phux.old.card(l.socket) { .Some(said) => .Some(said), .None => phux.left.card(mut l) } }
     if !s.locked { let c: Option<config.Config> = try phux.cfg.in_use(); s.locked = c is .Some(had) && had.defaults.lock_size }
     // The client has a connection of its own.
     l.close()

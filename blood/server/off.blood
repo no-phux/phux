@@ -1,0 +1,21 @@
+/// Who makes blocks as part of a plugin, when that plugin is off.
+namespace phuxd
+
+/// Said of a block whose maker is one of a plugin that is off, or was part of phux.
+pub fn Host.is_off(h: Host, name: wire.CreatorName) -> Option<str> {
+    if state.moved_out(name) is .Some(said) { return .Some(said) }
+    let (_, word) = (h.starts.off.find { one => one.0 == name.text() })?
+    .Some("its plugin is off: `phux plugin enable $word` turns it on")
+}
+
+/// The plugins that are off now, as the settings say.
+pub fn Host.turns_off(mut h: Host, off: Vec<(str, str)>) {
+    h.starts.off = off.clone()
+    for name in [m.name.clone() for m in h.makers] { if h.is_off(name) is .Some(why) { h.parts_with(name, why) } }
+}
+
+/// Ends with its plugin also what a server before this one had started, and which came back to this one. What a person
+/// started by hand may stay.
+pub fn Host.parts_with(mut h: Host, name: wire.CreatorName, why: str) {
+    for id in [m.id for m in h.makers if m.name == name && m.p.was_started] { h.turns_away(id, "off", [why.clone()]) }
+}

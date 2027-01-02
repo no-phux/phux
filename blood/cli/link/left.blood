@@ -1,0 +1,72 @@
+/// What sessions still keep for a plugin of phux's own that is off. What it does may have been in phux itself before, so a
+/// person who has something of it hears where it went.
+namespace phux.left
+
+/// So long words after an update wait for a server.
+priv const SAID_IN: u64 = phux.SECOND
+/// So many sessions are named.
+priv const NAMED: u64 = 3
+
+/// `has`: what it is, as the plugin says it. `word`: what turns that on.
+pub struct Left { pub has: str, pub plugin: str, pub word: str, pub sessions: Vec<str> }
+
+/// Of the plugins that the person neither turned on nor off.
+priv fn undecided() -> Vec<(str, plugin.Manifest)> needs { phux.Io, plugin.Carried } {
+    let c = phux.cfg.in_use() ?? { return [] }
+    [(name.clone(), m.clone()) for (name, m) in plugin.own_manifests(phux.VERSION) if !m.keeps.is_empty() && c.builtin_plugins.get(name) is .None]
+}
+
+priv fn found(mut l: phux.link.Link, all: Vec<(str, plugin.Manifest)>) -> Vec<Left> needs { phux.Io } fails { phux.Refusal } {
+    let out: Vec<Left> = []
+    if all.is_empty() { return out }
+    let sessions = l.sessions()?
+    for (word, m) in all {
+        for k in m.keeps {
+            let names: Vec<str> = []
+            for s in sessions { if l.data_read(.Session(s.session.key), k.key)? is .Some(_) { names.push(phux.printable(s.session.name)) } }
+            if !names.is_empty() { out.push(Left { has: k.title.clone(), plugin: m.name.clone(), word: word.clone(), sessions: names }) }
+        }
+    }
+    out
+}
+
+pub fn Left.where_it_is(f: Left) -> str {
+    let (n, all) = (f.sessions.len(), f.sessions.clone())
+    if n > NAMED { return "${std.text.join(all.slice(0, NAMED), ", ")} and ${n - NAMED} more" }
+    if n == 1 { all[0].clone() } else { "${std.text.join(all.slice(0, n - 1), ", ")} and ${all[n - 1]}" }
+}
+
+/// What a build says after it was installed.
+pub fn after_update(socket: str) -> Option<str> needs { phux.Io, plugin.Carried } {
+    let all = undecided()
+    if all.is_empty() { return .None }
+    let l = phux.link.quick(socket, SAID_IN) ?? { return .None }
+    let left = found(mut l, all) ?? []
+    l.close()
+    if left.is_empty() { return .None }
+    .Some(std.text.join([f.sentence() for f in left], "\n"))
+}
+
+pub fn Left.sentence(f: Left) -> str { "You have ${f.has} in ${f.where_it_is()}. That is the plugin ${f.plugin} now, and it is off: `phux plugin enable ${f.word}` turns it on. All of it is kept." }
+
+/// The same for the screen of an attach, once. The first line is its title.
+pub fn card(mut l: phux.link.Link) -> Option<str> needs { phux.Io, plugin.Carried } {
+    let known = "${place.state_dir()}/told-of-plugins"
+    if std.sys.Fs.exists(known) ?? true { return .None }
+    let left = found(mut l, undecided()) ?? { return .None }
+    // Told again and again is worse than not at all.
+    std.sys.Fs.write_atomic(known, std.bytes.of_str(std.text.join([f.word.clone() for f in left], "\n"))) ?? { return .None }
+    if left.is_empty() { .None } else { .Some(left[0].on_card()) }
+}
+
+pub fn Left.on_card(f: Left) -> str { "You have ${f.has} in ${f.where_it_is()}\nThat is the plugin ${f.plugin} now, and it is off. All of it is kept.\n\nTo turn it on:\n  phux plugin enable ${f.word}" }
+
+test "it names what is kept, where, and the command" {
+    let f = Left { has: "a mission", plugin: "phux Missions", word: "mission", sessions: ["work"] }
+    assert f.sentence() == "You have a mission in work. That is the plugin phux Missions now, and it is off: `phux plugin enable mission` turns it on. All of it is kept."
+    assert f.on_card().starts_with("You have a mission in work\n")
+    f.sessions = ["a", "b"]
+    assert f.where_it_is() == "a and b"
+    f.sessions = ["a", "b", "c", "d", "e"]
+    assert f.where_it_is() == "a, b, c and 2 more"
+}

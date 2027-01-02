@@ -39,3 +39,23 @@ test "the word alone runs an action that the plugin has, and one that is off is 
         assert silent(all, "board", "2.0.1").is_empty()
     }
 }
+
+priv fn turning_on(all: Vec<Configured>, made: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, Carried } { [word.clone() for (name, word) in silent_makers(all, "2.1.0") if name == made] }
+
+test "who makes something for a plugin that is off is known, unless another that is on makes it too" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, Carried } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        std.sys.Env.Test.set("HOME", std.sys.Fs.resolve(dir.path())?)
+        let all: Vec<Configured> = []
+        for (id, makes) in [("mine", "sh.phux.mission"), ("old", "my.board"), ("new", "my.board")] {
+            let m = read("id = \"$id\"\nname = \"N\"\nversion = \"1\"\nmin_phux_version = \"0.1\"\n[[creators]]\nname = \"$makes\"\ncommand = [\"true\"]\n", Place { shown: "/$id/$FILE", real: "/$id/$FILE" }, "2.1.0")?
+            all.push(Configured { at: m.path.clone(), enabled: false, manifest: .Ok(m) })
+        }
+        assert turning_on(all, "sh.phux.mission") == ["mission", "mine"]
+        assert turning_on(all, "my.board") == ["old", "new"]
+        all[0].enabled = true
+        all[2].enabled = true
+        assert turning_on(all, "sh.phux.mission").is_empty() && turning_on(all, "my.board").is_empty()
+    }
+}

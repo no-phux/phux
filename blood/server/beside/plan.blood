@@ -49,6 +49,8 @@ pub struct Plan {
     pub skipped: Vec<Lasting> = [],
     pub hooks: Vec<Hook> = [],
     pub offers: Vec<Offer> = [],
+    /// Who would make blocks if its plugin were on, and what turns that on.
+    pub off: Vec<(str, str)> = [],
     /// Who reads the conversations of which agent.
     pub talkers: Vec<Talker> = [],
     /// What it was made from, as the report has it.
@@ -56,12 +58,13 @@ pub struct Plan {
 }
 
 /// The plan of these settings. One plugin that can't be read, and nothing changes for any of them.
-pub fn Plan.of(c: config.Config, path: str, version: str) -> Plan needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Refused } {
-    let rows = plugin.catalog(plugin.configured(c, path, version))
+pub fn Plan.of(c: config.Config, path: str, version: str) -> Plan needs { std.sys.Fs, std.sys.Env, std.sys.Process, plugin.Carried } fails { Refused } {
+    let all = plugin.configured(c, path, version)
+    let rows = plugin.catalog(all)
     let wrong = [why for row in rows if what_is_wrong(row) is .Some(why)]
     for row in rows { if row.manifest is .Some(m) { for why in m.dead_events() { wrong.push("${m.path}: $why") } } }
     if !wrong.is_empty() { fail refused(std.text.join(wrong, "; ")) }
-    let p = Plan { hooks: hooks_of(c), source: plugin.source_json(rows) }
+    let p = Plan { hooks: hooks_of(c), source: plugin.source_json(rows), off: plugin.silent_makers(all, version) }
     for row in rows { if row.manifest is .Some(m) { p.add(m) } }
     if rows.len() > MOST_ENTRIES || p.lasting.len() + p.skipped.len() + p.hooks.len() > MOST_ENTRIES || p.source.encode().len() > MOST_REPORT {
         fail refused("the plugins are more than the server can report on")

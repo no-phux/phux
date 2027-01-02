@@ -1,7 +1,7 @@
 /// A block whose creator was part of phux and is not any more.
 namespace phuxd
 
-priv const TASKS_KEPT: str = "Missions come back as a plugin. Your tasks are kept."
+priv const TASKS_KEPT: str = "Missions are a plugin now. `phux plugin enable mission` turns it on, then `phux mission board` opens a new board. Your tasks are kept."
 
 /// The board of a mission, as an earlier phux left it: nobody here makes one.
 priv fn left_board() -> (Programs, wire.BlockKey) fails { Misread, wire.Fault, state.Refusal } {

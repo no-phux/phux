@@ -1,0 +1,26 @@
+/// A plugin that is turned off, and what an earlier server had started for it.
+namespace phuxd
+
+test "what an earlier server started ends with its plugin, and what a person started stays" {
+    let b = new_bench()?
+    let theirs = Peer { is_of_a_maker: true }
+    b.h.comes(71, BOARD, .None, theirs)?
+    b.h.turns_off([("t.other", "other")])
+    assert b.h.is_program(71)
+    b.h.turns_off([("acme.board", "board")])
+    assert !b.h.is_program(71)
+    assert b.h.take_turned(71).get()?.0 == "off"
+    // It may try again, and is not taken in while the plugin is off.
+    assert (try b.h.comes(72, BOARD, .None, theirs)) is .Err(_)
+    b.h.comes(73, BOARD, .None, Peer {})?
+    b.h.turns_off([("acme.board", "board")])
+    assert b.h.is_program(73)
+}
+
+test "one that no plugin names any more ends as well" {
+    let b = new_bench()?
+    b.h.took_offers([Offer { name: wire.CreatorName.new("acme.board")?, argv: ["board"] }])
+    b.h.comes(71, BOARD, .None, Peer { is_of_a_maker: true })?
+    b.h.took_offers([])
+    assert !b.h.is_program(71)
+}
