@@ -58,7 +58,7 @@ test "the size changes once as the keyboard comes and once as it goes, and not f
     let s = docked_phone(393.0, 852.0, false)?
     let away = rows_told(s.app)
     let on = s.app.windows[0].facts.focus.clone()
-    s.app.open_over(0, desk.base.Over { area: "finder", what: "sessions", on: on.clone() })
+    s.app.open_over(0, desk.base.Over { area: "finder", what: "sessions", on })
     let _ = s.app.settle()
     assert dock_items(s.app.windows[0]).is_empty() && rows_told(s.app) == away
     s.app.windows[0].facts.over = []
