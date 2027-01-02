@@ -323,7 +323,7 @@ pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No
     h.clients[i].streams += 1
     let stream = wire.StreamId { n: h.clients[i].streams.to_u64() }
     let at = At { client, stream }
-    h.clients[i].out.say(server.ViewOpened { request_id: ask.request_id, stream, delivery, format, run: run.id, input: v.input.clone() }, .None, false, .Some(stream))
+    h.clients[i].out.say(server.ViewOpened { request_id: ask.request_id, stream, delivery, format, run: run.id, input: v.input.clone() }, .Any, false, .Some(stream))
     h.watches(v, true)
     h.views.all.insert(at, v)
     if size is .Some(s) { h.sized(key, at, s, ask.scale) }

@@ -208,7 +208,7 @@ pub fn Conn.take_from(mut c: Conn, mut host: Host, now_ns: u64) {
     let .Some(id) = c.client else { return }
     c.holds = host.holds_answer(id)
     if c.words is .Browser { return }
-    if c.waits() <= BEHIND { host.take_out(id, mut c.tx, c.waits()) }
+    host.take_out(id, mut c.tx, c.waits())
     // Who reads nothing gets no time to read the last.
     if host.is_lost(id) { c.gone = true } else if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }
 }
@@ -255,6 +255,9 @@ pub fn Conn.turned_away(mut c: Conn, now_ns: u64) { part(mut c.tx, .Some("your r
 pub fn part(mut out: std.bytes.Bytes, move why: Option<str>) {
     wire.encode(server.Detached { message: move why }, mut out) ?? {}
 }
+
+/// The same with the reason in a number.
+pub fn goodbye(reason: wire.DetachReason, message: str) -> server.Detached { server.Detached { reason: .Some(reason.number()), message: .Some(message.clone()) } }
 
 pub fn Conn.close(move c: Conn) needs { std.os.Libc } {
     let Conn { fd, .. } = move c

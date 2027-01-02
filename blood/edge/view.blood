@@ -86,6 +86,13 @@ pub fn Live.meant(l: Live, m: state.Model, name: str, v: Viewer, shown: std.BTre
 pub fn Live.waiting(l: Live, m: state.Model) -> u64 { l.wholes(m, { n => n.waits() }, { b => b.notices != .Known(.UnreadOnly) && b.notices != .Known(.Off) }) }
 pub fn Live.working(l: Live, m: state.Model) -> u64 { l.wholes(m, { n => n.works() }, { b => is_counted(b) }) }
 
+/// Blocks that work, whoever wants to hear of them: a silent one keeps the computer awake too.
+pub fn Live.at_work(l: Live) -> u64 {
+    let all: u64 = 0
+    l.blocks.for_each { _, now => if now.works() { all += 1 } }
+    all
+}
+
 pub fn Live.wholes(l: Live, m: state.Model, is_so: Now -> bool, may: wire.Block -> bool) -> u64 {
     let all = std.BTreeSet.new<wire.BlockKey>()
     l.blocks.for_each { key, now =>
