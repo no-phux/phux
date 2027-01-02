@@ -67,6 +67,7 @@ encrypted files with in-memory substitutes for Keystore and preferences.
 descriptor that is closed too early.
 `tests/typing` has a BloodView that keeps what the editor tells it, to check
 that a composed word goes to the shell once and leaves the cursor.
+Its WebView counts keys, to check that the page gets each Escape that ends no composed word.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use. Where there is none
 yet, the jar is put there.
