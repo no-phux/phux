@@ -15,26 +15,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$#" -gt 0 ] || die "no command"
 
-# Seconds from Rex's durations: 90, 90s, 30m, 2h.
-seconds() {
-  case $1 in
-    *h) echo $((${1%h} * 3600)) ;;
-    *m) echo $((${1%m} * 60)) ;;
-    *s) echo "${1%s}" ;;
-    *) echo "$1" ;;
-  esac
-}
-
 if [ "$1" = do ]; then
-  shift
-  set -- "$@" --end--
-  while [ "$1" != --end-- ]; do
-    case $1 in
-      --for) set -- "$@" --for "$(seconds "$2")"; shift 2 ;;
-      --for=*) set -- "$@" --for "$(seconds "${1#--for=}")"; shift ;;
-      *) set -- "$@" "$1"; shift ;;
-    esac
-  done
   shift
   exec "$PHUX" lua "do" "$@"
 fi

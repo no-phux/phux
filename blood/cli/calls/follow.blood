@@ -5,12 +5,15 @@
 /// what changed while nobody was connected.
 namespace phux.calls
 
-/// Until a server that is gone is looked for again, and how long the first reading may take.
+/// Until a server that is gone is looked for again, and how long the first reading may take. One that is away for longer
+/// than `phux.link.BACK_WITHIN` is not being replaced: it was stopped.
 priv const RETRY: u64 = phux.SECOND
 priv const READY: u64 = 5 * phux.SECOND
 
 pub struct Follow {
     priv socket: str,
+    /// What others see it as.
+    priv name: str = NAME,
     /// Without `session:` before them. `.None` for all.
     priv only: Option<Vec<str>>,
     /// How the keys begin of the values that it may hear of. `.None` for all.
@@ -22,6 +25,8 @@ pub struct Follow {
     /// Whether what was there at first is known. Only then is there news.
     priv has_begun: bool = false,
     priv again_at: u64 = 0,
+    /// Since when no server is there.
+    priv alone_since: Option<u64> = .None,
     priv news: Vec<std.json.Value> = [],
 }
 
@@ -41,10 +46,20 @@ priv struct Reading {
 /// It hears other sessions from now on.
 pub fn Follow.hears(mut f: Follow, only: Option<Vec<str>>) { f.only = if only is .Some(all) { .Some([bare(id) for id in all]) } else { .None } }
 
+/// Others see it by this name from now on. A server hears a name only from who connects.
+pub fn Follow.is_called(mut f: Follow, name: str) needs { Io } {
+    if f.name == name { return }
+    f.name = name.clone()
+    for i in 0..f.lines.len() { f.lines[i].close() }
+    f.lines = []
+}
+
+pub fn Follow.is_lost(f: Follow) -> bool needs { std.sys.Clock } { if f.alone_since is .Some(at) { std.sys.Clock.now() > at + phux.link.BACK_WITHIN } else { false } }
+
 /// It returns once the server is followed, so nothing after it is missed. It fails when no server is there; one that goes
-/// away later is waited for.
-pub fn follow(socket: str, only: Option<Vec<str>>, own: Option<str>) -> Follow needs { Io } fails { Wrong } {
-    let f = Follow { socket: socket.clone(), only: .None, own: own.clone() }
+/// away later is waited for, until it is lost.
+pub fn follow(socket: str, only: Option<Vec<str>>, own: Option<str>, name: str = NAME) -> Follow needs { Io } fails { Wrong } {
+    let f = Follow { socket: socket.clone(), only: .None, own: own.clone(), name: name.clone() }
     f.hears(only)
     let end = std.sys.Clock.now() + READY
     let began = try {
@@ -61,7 +76,7 @@ pub fn Follow.next(mut f: Follow, until: u64) -> Vec<std.json.Value> needs { Io 
         let now = std.sys.Clock.now()
         let is_due = now >= until
         if f.lines.is_empty() && now < f.again_at {
-            if is_due { return f.says() }
+            if is_due || f.is_lost() { return f.says() }
             std.sys.Clock.sleep(std.time.nanos(std.num.min(f.again_at, until) - now))
             continue
         }
@@ -69,8 +84,8 @@ pub fn Follow.next(mut f: Follow, until: u64) -> Vec<std.json.Value> needs { Io 
             if f.lines.is_empty() { f.connect()? }
             f.take(.Some(until))?
         }
-        if went is .Err(_) { for i in 0..f.lines.len() { f.lines[i].close() }; f.lines = []; f.again_at = std.sys.Clock.now() + RETRY }
-        if !f.news.is_empty() || is_due { return f.says() }
+        if went is .Err(_) { for i in 0..f.lines.len() { f.lines[i].close() }; f.lines = []; f.again_at = std.sys.Clock.now() + RETRY; f.alone_since = .Some(f.alone_since ?? std.sys.Clock.now()) }
+        if !f.news.is_empty() || is_due || f.is_lost() { return f.says() }
     }
 }
 
@@ -78,7 +93,8 @@ priv fn Follow.says(mut f: Follow) -> Vec<std.json.Value> { std.mem.take(mut f.n
 
 /// First it listens, then it reads: nothing falls in between.
 priv fn Follow.connect(mut f: Follow) needs { Io } fails { phux.line.Trouble } {
-    f.lines = [phux.line.to(f.socket, "", WELCOME, NAME)?]
+    f.lines = [phux.line.to(f.socket, "", WELCOME, f.name)?]
+    f.alone_since = .None
     f.lines[0].send(client.Subscribe { request_id: f.number(), to: wire.Subscription { host: true, every_session: true, sessions: [], blocks: [] } })?
     f.reads_all()?
 }

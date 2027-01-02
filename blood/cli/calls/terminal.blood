@@ -16,7 +16,9 @@ pub fn Calls.terminal(mut c: Calls, method: str, args: std.json.Value) -> std.js
         "format" => c.format(b, args)?,
         "process" => {
             let seen = process(b, cwd)
-            if c.asks(b, "process", "terminal.process/1")? is .Some(said) { with_all_of(seen, said) } else { seen }
+            // Who may only look hears no more than what the terminal shows anyway.
+            let said = try { c.asks(b, "process", "terminal.process/1")? } catch { no => if no.code == "permission_denied" { .None } else { fail no } }
+            if said is .Some(more) { with_all_of(seen, more) } else { seen }
         },
         "pwd" => if cwd is .Some(at) { lua.object([("pwd", lua.text(at))]) } else { lua.object([]) },
         "title" => lua.object([("title", lua.text(title ?? ""))]),
@@ -137,6 +139,10 @@ pub fn Calls.type_text(mut c: Calls, to: wire.BlockRef, said: str) needs { Io } 
     let (reader, events): (phux.events.Reader, Vec<phux.events.Event>) = (phux.events.Reader.new(), [])
     reader.feed(std.bytes.of_str(said), mut events)
     reader.end(mut events)
+    c.sends(to, events)?
+}
+
+pub fn Calls.sends(mut c: Calls, to: wire.BlockRef, events: Vec<phux.events.Event>) needs { Io } fails { Wrong } {
     let own = try { phux.link.operation()? } catch { no => fail wrong(no) }
     let sent = try c.links[0].send_input(own, to, phux.events.packed(events), .None, .None)
     c.settle(match sent { .Ok(_) => .Ok(()), .Err(why) => .Err(phux.link.refusal(why)) })?

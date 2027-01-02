@@ -181,3 +181,23 @@ test "only the flavors of phux itself are terminals" {
     for rest in ["", ".shell", "/shell"] { assert is_terminal("$TERMINAL$rest") }
     for rest in ["box/shell", ".app/x", "box"] { assert !is_terminal("$TERMINAL$rest") }
 }
+
+priv fn refused(c: Capabilities, name: str) -> bool { (try c.may_call(name, object([]))).is_err() }
+
+test "a script that may do nothing else can neither type, nor list folders, nor reach what nobody can judge" {
+    let (none, runs, reads) = (Capabilities {}, Capabilities { exec: .All }, Capabilities { read: .All })
+    for name in FREE { assert !refused(none, name) }
+    for name in FREE_OF_A_TERMINAL { assert !refused(none, name) }
+    for name in DRIVES { assert refused(none, name) && refused(Capabilities { exec: .Only(["git"]) }, name) && !refused(runs, name) }
+    for name in LISTS { assert refused(none, name) && refused(Capabilities { read: .Only(["/"]) }, name) && !refused(reads, name) }
+    for name in ANYTHING { assert refused(Capabilities { exec: .All, read: .All, write: .All }, name) && !refused(Capabilities.all(), name) }
+    for name in ["", "block.new_one", "$TERMINAL.new_one", "$TERMINAL", "phux.data.new_one", "pane.zoom", "type"] { assert refused(runs, name) }
+}
+
+test "an action is held to the same lists, but for one of the file itself" {
+    let none = Capabilities {}
+    for name in ACTIONS { assert (try none.may_perform(name, object([]))).is_err() == (name == "pane.send_key" || name == "client.url.open") }
+    assert (try none.may_perform("my_own", object([]))).is_ok() && (try none.may_perform("pane.new_one", object([]))).is_err()
+    assert (try none.may_perform("block.event", object([]))).is_err() && (try none.may_perform("session.focus_block", object([]))).is_ok()
+    assert (try none.may_invoke("anything")).is_err() && (try Capabilities.all().may_invoke("anything")).is_ok()
+}

@@ -197,7 +197,11 @@ Results and payloads have the fields that Rex gives them.
 | `active_window_changed` | `window_id` |
 
 - **Focus.** Each client keeps its own. A script's focus call asks every client
-  that shows the session, and fails with `needs_client` when none does.
+  that shows the session, and fails with `needs_client` when none does. While
+  someone types in a client, and for 1.5 seconds after, it fails with `busy`.
+- **A server that goes away.** A script stays through an upgrade, under the
+  label it set. Once no server has answered for ten seconds, `rex.wait` raises
+  `server went away`, and a script with handlers ends with code 1.
 - **Layers.** A script's layer has one block. The block runs whether or not
   anybody looks. A client shows it alone and not drawn over the window. What a
   client's own `init.lua` opens with the focus stays that client's popup.
