@@ -105,6 +105,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if asked != a.asked_sign { changed = true }
     let sections = sections_of(a.plugins.all, computers)
     let says = a.widgets.says()
+    let can_drop = a.plugins.drop_handler() is .Some(_)
     let (quick, now) = (a.quick, a.now)
     let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
     for w in mut a.windows {
@@ -129,6 +130,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         w.facts.widgets = says.clone()
         w.facts.plugin_ask = .None
         w.facts.plugin_card = .None
+        w.facts.can_drop_session = can_drop
         w.facts.selection = selection_in(a.panes, w)
     }
     if !a.windows.is_empty() {

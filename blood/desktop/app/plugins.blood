@@ -89,6 +89,44 @@ pub fn Plugins.commands(p: Plugins, mac: bool, had: [desk.base.Command]) -> Vec<
     out
 }
 
+/// Facts for a session dropped onto another computer.
+pub struct SessionDrop {
+    pub from_computer: str,
+    pub from_line: desk.base.LineId,
+    pub session: str,
+    pub session_key: str,
+    pub to_computer: str,
+}
+
+/// First enabled plugin action registered for cross-host session drops.
+pub fn Plugins.drop_handler(p: Plugins) -> Option<(str, str)> {
+    for x in p.all {
+        for a in x.actions {
+            if a.contexts.any({ c => c == "session-drop" }) { return .Some((x.id.clone(), a.id.clone())) }
+        }
+    }
+    .None
+}
+
+/// Invokes the registered `session-drop` plugin action with structured target and input JSON.
+pub fn App.drop_session(mut a: App, drop: SessionDrop) {
+    let .Some((plugin, action)) = a.plugins.drop_handler() else { return }
+    let n = a.line(drop.from_line) ?? { return }
+    if a.lines[n].core.is_talking() {
+        a.lines[n].say("A plugin action is already running on this computer.")
+        return
+    }
+    if a.lines[n].listed != a.plugins.listed {
+        a.lines[n].listed = a.plugins.listed
+        a.lines[n].core.client.plugins = a.plugins.all.clone()
+        a.lines[n].core.state_dir = a.plugins.dir.clone()
+    }
+    let host_part = if drop.from_computer.is_empty() { "" } else { "\"host\":${std.json.encode(drop.from_computer)}," }
+    let target = "{${host_part}\"session\":${std.json.encode(drop.session_key)},\"session_name\":${std.json.encode(drop.session)}}"
+    let input = "{\"event\":\"session-drop\",\"source_host\":${std.json.encode(drop.from_computer)},\"source_local\":${drop.from_computer.is_empty()},\"source_session\":${std.json.encode(drop.session)},\"source_session_key\":${std.json.encode(drop.session_key)},\"target_host\":${std.json.encode(drop.to_computer)},\"target_local\":${drop.to_computer.is_empty()}}"
+    let _ = a.lines[n].core.run_plugin_input(bphux.state.PluginCall { plugin, action, target, input, anchored: false, host_access: true })
+}
+
 /// Tells the connections which plugins there are, and starts what they were asked to run.
 pub fn App.settle_plugins(mut a: App) {
     let runs: Vec<(desk.base.LineId, bphux.state.PluginRun)> = []
@@ -140,7 +178,8 @@ priv fn App.run_again(mut a: App, line: desk.base.LineId, run: bphux.state.Plugi
         there = if run.on is .Some(p) { panes.contains(p) } else { true }
         if there {
             if run.on is .Some(p) { a.lines[n].core.act(.FocusPane { pane: p.clone() }) }
-            a.lines[n].core.act(.RunPlugin { plugin: run.plugin.clone(), action: run.action.clone(), from: .Palette })
+            let next = a.lines[n].core.replay_plugin(run)
+            a.lines[n].core.running.push(next)
         }
     }
     if !there { a.say_in_front("The pane that ${a.plugins.title_of(run)} was for is gone. Run it from another one.") }

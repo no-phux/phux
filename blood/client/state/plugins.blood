@@ -17,6 +17,8 @@ pub struct PluginAction {
     pub can: Vec<str> = [],
     /// A chord for everywhere, such as `ctrl+alt+f`; empty for none.
     pub shortcut: str = "",
+    /// Contexts where the action applies, such as `session-drop`.
+    pub contexts: Vec<str> = [],
 }
 
 pub struct PluginPane { pub id: str, pub title: str, pub place: PluginPlace, pub command: Vec<str> }
@@ -59,6 +61,8 @@ pub struct PluginRun {
     pub can: Vec<str> = [],
     /// The pane that it is about.
     pub on: Option<PaneId> = .None,
+    /// Pass host environment variables (SSH, runtime dir, profile) and allow a longer timeout.
+    pub host_access: bool = false,
 }
 
 /// The most sections the sidebar takes.
@@ -80,7 +84,7 @@ pub fn read_plugins(json: [u8]) -> Option<Vec<Plugin>> {
             while list.at_view(k) is .Some(a) {
                 k += 1
                 if !runs_here(a) { continue }
-                q.actions.push(PluginAction { id: word(a, "id"), title: word(a, "title"), keys: word(a, "keys"), command: words(a, "command"), talks: word(a, "protocol") != "legacy", can: words(a, "capabilities"), shortcut: word(a, "shortcut") })
+                q.actions.push(PluginAction { id: word(a, "id"), title: word(a, "title"), keys: word(a, "keys"), command: words(a, "command"), talks: word(a, "protocol") != "legacy", can: words(a, "capabilities"), shortcut: word(a, "shortcut"), contexts: words(a, "contexts") })
             }
         }
         if p.get_view("panes") is .Some(list) {
@@ -232,6 +236,46 @@ pub fn Core.run_plugin(mut c: Core, plugin: str, action: str, from: PluginFrom) 
     let run = PluginRun { plugin: plugin.clone(), action: action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone(), on: c.focused() }
     if p.actions[i].talks { run.talk = .Some(c.begin_talk(plugin)) }
     c.running.push(run)
+}
+
+/// Facts for running a plugin action with explicit target and input JSON.
+pub struct PluginCall {
+    pub plugin: str,
+    pub action: str,
+    pub target: str = "{}",
+    pub input: str = "null",
+    pub anchored: bool = true,
+    pub host_access: bool = false,
+}
+
+/// Hands an action to the event loop with explicit target and input JSON.
+pub fn Core.run_plugin_input(mut c: Core, call: PluginCall) -> bool {
+    let .Some(p) = c.plugin(call.plugin) else { c.say(.Warning, "no plugin ${call.plugin} is enabled"); return false }
+    let .Some(i) = p.actions.find_index({ a => a.id == call.action }) else { c.say(.Warning, "${call.plugin} has no action ${call.action}"); return false }
+    let context = "{\"schema_version\":1,\"source\":\"rune_plugin\",\"client\":0,\"observed\":true,\"executor\":\"invoking_machine\",\"target\":${call.target},\"input\":${call.input}}"
+    let on: Option<PaneId> = if call.anchored { c.focused() } else { .None }
+    let run = PluginRun { plugin: call.plugin.clone(), action: call.action.clone(), command: p.actions[i].command.clone(), root: p.root.clone(), context, can: p.actions[i].can.clone(), on, host_access: call.host_access }
+    if p.actions[i].talks { run.talk = .Some(if call.anchored { c.begin_talk(call.plugin) } else { c.begin_talk_unanchored(call.plugin) }) }
+    c.running.push(run)
+    true
+}
+
+/// Prepares a plugin run to execute again, preserving its context and starting a fresh dialogue when it talks.
+pub fn Core.replay_plugin(mut c: Core, run: PluginRun) -> PluginRun {
+    let talk: Option<u64> = if run.talk is .Some(_) {
+        .Some(if run.on is .Some(_) { c.begin_talk(run.plugin) } else { c.begin_talk_unanchored(run.plugin) })
+    } else { .None }
+    PluginRun {
+        plugin: run.plugin.clone(),
+        action: run.action.clone(),
+        command: run.command.clone(),
+        root: run.root.clone(),
+        context: run.context.clone(),
+        talk,
+        can: run.can.clone(),
+        on: run.on.clone(),
+        host_access: run.host_access,
+    }
 }
 
 /// What an action or a pane's facts are about, as `ActionTarget` there has it. `placed`: with the tab

@@ -384,8 +384,15 @@ the starter [distro](./distros.md) enables some of them.
 [Built-in plugins](./builtin-plugins.md) ship inside phux and are switched
 on and off by name under `[builtin-plugins]`: `agent-stats` (work per
 agent), `agent-tools`, `browser` (web pages, on by default), `continuum`, `host-stats` (this host's load, memory,
-swap, disk and agents over the last day, sampled by a startup sidecar), and
+swap, disk and agents over the last day, sampled by a startup sidecar), `teleport`
+(move sessions, git state, and agent conversations between hosts), and
 `usage` (vendor plan limits).
+
+An `[[actions]]` entry that includes `"session-drop"` in its `contexts` runs
+when you drag a session header onto another reachable computer in the desktop
+app's sidebar. Its `PHUX_ACTION_CONTEXT` `input` carries `event`
+(`"session-drop"`), `source_host`, `source_local`, `source_session`,
+`source_session_key`, `target_host`, and `target_local`.
 
 ## Debugging
 
