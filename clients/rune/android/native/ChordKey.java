@@ -32,8 +32,11 @@ final class ChordKey {
 
     /** Whether a key is the app's before Gboard sees it. That keeps an Escape now and then, which is its own only while
      *  it composes. And for a letter it writes the one of its layout, whatever Control or Alt say. It still sees that
-     *  letter come up: for an Alt with no key between it opens its emoji. */
-    static boolean first(int code, KeyEvent event, boolean idle) {
+     *  letter come up: for an Alt with no key between it opens its emoji. At Control-Shift-Space it changes its
+     *  language: with `copies` that key is a command's, Copy Mode unless somebody gave it another. */
+    static boolean first(int code, KeyEvent event, boolean idle, boolean copies) {
+        if (code == KeyEvent.KEYCODE_SPACE)
+            return copies && event.isCtrlPressed() && event.isShiftPressed() && !event.isAltPressed() && event.getAction() == KeyEvent.ACTION_DOWN;
         if (code < KeyEvent.KEYCODE_A || code > KeyEvent.KEYCODE_Z) return code == KeyEvent.KEYCODE_ESCAPE && idle;
         return (event.isCtrlPressed() || event.isAltPressed()) && event.getAction() == KeyEvent.ACTION_DOWN;
     }
