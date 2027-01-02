@@ -61,7 +61,6 @@ same commit. `stable` changes when the list is empty.
   computer, which asks its own `phux plugin list`. A phone has none, and one for another computer names only the plugins of this one.
 - The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
   the whole plugin for them, unless it says `manifest = 2`.
-- `phux skill` no longer tells every agent to keep a mission.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 
