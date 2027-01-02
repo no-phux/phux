@@ -15,6 +15,9 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   back that one time: the log names the folder and the command, and after that command there is one.
 - While this phux takes over, every pane stands still and takes no key, as a rule for a second. Old programs that don't answer
   have 30 s for that, all of them together, and then the try with the copy of the store has 30 s. Seen only in a test.
+- Before `stable`: a phone or another computer over a slow line (150 ms, 1 Mbit), once over QUIC and once over WSS: somebody types
+  beside a program that writes without end, with this phux and with 2.2.1. The edge has buffers of its own. On a socket of the
+  same computer both take 2.1 s.
 - On a Mac: a window goes on drawing over the upgrade to this phux.
 - On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
   it off, so that was only tried with a stand-in that hides them.
@@ -35,7 +38,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
 - `port.yml` is green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
-- A disk that is really full at an upgrade, from either side.
 - The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
   rehearsal before `next` switches, and not first with what `next` gives out.
 - The iPhone app at this server, over QUIC and over WSS, left and opened again.

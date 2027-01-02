@@ -164,6 +164,7 @@ fn a_letter_waits_for_little_of_what_another_block_prints() {
         made(&near.done(&Request::open_tab(work, None, &tab)))
     });
     let seen = near.open_view(typed, Some((80, 24)));
+    near.open_view(flood, Some((80, 24)));
     let mut slow = Client::new(&server.socket());
     let view = slow.open_view(typed, Some((80, 24)));
     let beside = slow.open_view(flood, Some((80, 24)));
@@ -173,7 +174,8 @@ fn a_letter_waits_for_little_of_what_another_block_prints() {
             slow.views[&beside].cuts > had
         });
         // It reads nothing until there is more than it can be sent.
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        let enough = near.read + 2_000_000;
+        near.until("much of it", |near| near.read > enough);
         slow.type_in(view, letter);
         near.shows(seen, letter);
         let before = slow.read;
