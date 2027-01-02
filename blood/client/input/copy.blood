@@ -161,7 +161,8 @@ pub fn CopyKeys.key(mut k: CopyKeys, mut copy: bphux.state.Copy, mut eye: Eye, t
     if copy.typing { k.type_search(mut copy, mut eye, t, pressed); return .Stay }
     let .Some(key) = k.remapped(pressed) else { k.clear(mut copy); return .Stay }
     let text = key.text.clone()
-    if text == "/" || text == "?" {
+    // With Control it is a key of the view, whatever sign it carries.
+    if key.mods & CTRL == 0 && (text == "/" || text == "?") {
         copy.typing = true
         copy.search = ""
         copy.search_back = text == "?"
