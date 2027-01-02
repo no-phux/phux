@@ -215,7 +215,8 @@ impl IrohLink {
         }
     }
 
-    /// Why it ended, once it has.
+    /// Why it ended, once it has. If the refusal and the reset came in one go,
+    /// it only knows of the reset.
     #[must_use]
     pub fn why(&self) -> Option<DialError> {
         if let Some(why) = self.first.get() {
