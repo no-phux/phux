@@ -15,9 +15,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   back that one time: the log names the folder and the command, and after that command there is one.
 - While this phux takes over, every pane stands still and takes no key, as a rule for a second. Old programs that don't answer
   have 30 s for that, all of them together, and then the try with the copy of the store has 30 s. Seen only in a test.
-- Before `stable`: a phone or another computer over a slow line (150 ms, 1 Mbit), once over QUIC and once over WSS: somebody types
-  beside a program that writes without end, with this phux and with 2.2.1. The edge has buffers of its own. On a socket of the
-  same computer both take 2.1 s.
 - On a Mac: a window goes on drawing over the upgrade to this phux.
 - On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
   it off, so that was only tried with a stand-in that hides them.
@@ -63,6 +60,12 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - `docs/organization.md` says that missions are a plugin that is off at first, and that `phux plugin enable mission` turns it on.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
+
+## After `stable`
+
+- A Mac as the server, behind a slow line over WSS: macOS holds more than it has sent, and a typed letter waits behind that. Linux is
+  told to hold little (`TCP_NOTSENT_LOWAT`, in `ws_upgrade.rs`). macOS has the same option, but neither `socket2` nor `libc` gives it
+  to us there, and `phux-edge` has no unsafe code. Over QUIC a Mac holds little already.
 
 ## If `next` has to go back
 

@@ -48,6 +48,16 @@ test "a letter goes before what other views put out" {
     assert rest == [109, 110, 111, 112, 1, 202, 113]
 }
 
+/// A client at another computer asks that now and then, also while it types.
+test "a letter does not wait for the answer to a ping" {
+    let o = Out.new()
+    o.types_into(2)
+    for n in 1..=12 { o.put(1, n, OF_ONE) }
+    o.say(server.Pong { nonce: 1 }, .Link)
+    o.put(2, 1)
+    assert goes_first(o.next(), [201, 1])
+}
+
 /// Also where nobody types.
 test "a view that says little goes beside one that says a lot" {
     let o = Out.new()
@@ -203,7 +213,7 @@ pub fn Course.has(mut c: Course, part: Vec<u64>, seed: u64) needs { std.test.Ass
     c.had.append_cloned(part)
 }
 
-priv fn goes_with(about: About, view: u64) -> bool { match about { .Any => true, .Block(key) => key == shown_by(view), .View(at, _) => at.n == view } }
+priv fn goes_with(about: About, view: u64) -> bool { match about { .Any => true, .Link => false, .Block(key) => key == shown_by(view), .View(at, _) => at.n == view } }
 
 /// Whether the later one may be written before.
 priv fn may_pass(later: Uttered, before: Uttered) -> bool {
@@ -212,9 +222,11 @@ priv fn may_pass(later: Uttered, before: Uttered) -> bool {
             .View(other, _) => one != other,
             .Block(key) => shown != key || before.is_behind,
             .Any => before.is_behind,
+            .Link => true,
         },
         .Block(key) => if later.about is .View(_, shown) { before.is_held || shown != key } else { false },
         .Any => later.about is .View(_, _) && before.is_held,
+        .Link => later.about is .View(_, _),
     }
 }
 
@@ -235,11 +247,11 @@ priv fn runs_through(seed: u64) needs { std.test.Asserts } {
     // A view that is behind says nothing. With that little waits, and with it seldom more than fits at once.
     let heeds = seed % 2 == 0
     for n in 1..=49u64 {
-        let (view, what) = (any(mut state, 3) + 1, any(mut state, 12))
+        let (view, what) = (any(mut state, 3) + 1, any(mut state, 13))
         let bytes = [1u64, AT_A_TIME / 3, AT_A_TIME, BEHIND / 2][any(mut state, if heeds { 4 } else { 3 })]
         match what {
-            0 | 1 => {
-                let about: About = if what == 0 { .Any } else { .Block(shown_by(view)) }
+            0 | 1 | 12 => {
+                let about: About = match what { 0 => .Any, 1 => .Block(shown_by(view)), _ => .Link }
                 let logged = any(mut state, 3)
                 o.is_asked()
                 if logged == 0 { o.waits_for_line(n) }

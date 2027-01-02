@@ -1,7 +1,7 @@
 use bytes::{Bytes, BytesMut};
 use phux_core::block::BlockKey;
 use phux_protocol::ids::StreamId;
-use phux_protocol::v2::server::{BlockResult, EventSent, Output, ToClient};
+use phux_protocol::v2::server::{BlockResult, EventSent, Output, Pong, ToClient};
 use phux_protocol::v2::{self as wire, Change, Data, Event, Extra, FromServer, Opaque, Open};
 use phux_protocol::wire::framing::split_frame;
 
@@ -81,6 +81,7 @@ fn next(written: &mut Written) -> Vec<(u64, u64)> {
             Ok(FromServer::Client(ToClient::Output(it))) => (it.stream.get(), it.seq),
             Ok(FromServer::Client(ToClient::BlockResult(it))) => (0, it.request_id.into()),
             Ok(FromServer::Client(ToClient::EventSent(it))) => (0, it.live.unwrap_or(0)),
+            Ok(FromServer::Client(ToClient::Pong(it))) => (0, it.nonce),
             other => unreachable!("{other:?}"),
         });
     }
@@ -107,6 +108,19 @@ fn a_letter_goes_before_what_other_views_put_out() {
         rest,
         [(1, 9), (1, 10), (1, 11), (1, 12), (0, 1), (2, 2), (1, 13)]
     );
+}
+
+/// A client at another computer asks that now and then, also while it types.
+#[test]
+fn a_letter_does_not_wait_for_the_answer_to_a_ping() {
+    let (out, mut written) = views();
+    out.types_into(view(2));
+    for seq in 1..=12 {
+        out.say(output(1, seq, WRITE_BYTES / 4));
+    }
+    out.say(Pong { nonce: 1 });
+    out.say(output(2, 1, 1));
+    assert_eq!(next(&mut written)[..2], [(2, 1), (0, 1)]);
 }
 
 /// Also where nobody types.
@@ -279,9 +293,10 @@ impl Line {
             (About::View(one, _), About::View(other, _)) => one != other,
             (About::Block(block), About::View(_, shown)) => shown != block,
             (About::View(_, shown), About::Block(block)) if shown != block => true,
+            (About::View(..), About::Link) | (About::Link, About::View(..)) => true,
             // All else goes before a picture and what its view says after it.
             (About::View(..), _) => said.is_behind,
-            (About::Any | About::Block(_), _) => false,
+            (About::Any | About::Block(_) | About::Link, _) => false,
         }
     }
 
@@ -313,10 +328,11 @@ fn goes_on(seed: u64) {
         let of = any(&mut state, 3) + 1;
         let sizes = [1, WRITE_BYTES / 3, WRITE_BYTES];
         let bytes = sizes[usize::try_from(any(&mut state, 3)).unwrap_or(0)];
-        let what = any(&mut state, 9);
+        let what = any(&mut state, 10);
         let message = match what {
             0 => piece(u32::try_from(number).unwrap_or(0), 1).into(),
             1 => event(number, block(of)).into(),
+            9 => Pong { nonce: number }.into(),
             2 => {
                 out.types_into(view(of));
                 continue;

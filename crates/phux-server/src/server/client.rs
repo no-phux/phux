@@ -155,13 +155,16 @@ enum About {
     Block(wire::BlockKey),
     /// Perhaps any view, such as an answer or a change of the tree.
     Any,
+    /// The connection alone, and so nothing that a view shows. A client asks
+    /// how it is while somebody types, and the letters would wait for the answer.
+    Link,
 }
 
 impl About {
     const fn view(self) -> Option<StreamId> {
         match self {
             Self::View(view, _) => Some(view),
-            Self::Block(_) | Self::Any => None,
+            Self::Block(_) | Self::Any | Self::Link => None,
         }
     }
 
@@ -171,6 +174,7 @@ impl About {
             (Self::View(one, _), Self::View(other, _)) => one == other,
             (Self::View(_, shown), Self::Block(block))
             | (Self::Block(block), Self::View(_, shown)) => shown == block,
+            (Self::View(..), Self::Link) | (Self::Link, Self::View(..)) => false,
             _ => true,
         }
     }
@@ -371,6 +375,7 @@ impl Out {
             ToClient::LogGap(it) => it.stream,
             ToClient::ViewDown(it) => it.stream,
             ToClient::ViewEnd(it) => it.stream,
+            ToClient::Pong(_) => return About::Link,
             ToClient::EventSent(it) => match &it.event.change {
                 // These come often, and most from what puts out a lot.
                 Open::Known(
