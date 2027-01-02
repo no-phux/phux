@@ -227,7 +227,7 @@ pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: des
     for h in s.held {
         if s.told.any({ x => x == h.id }) { continue }
         s.told.push(h.id.clone())
-        out.asks.push(.Notice { note: approval_notice(h, with_names(f, h.computer, h.title)) })
+        out.asks.push(.Notice { note: approval_notice(h, with_names(s, f, h, h.title)) })
     }
 }
 
