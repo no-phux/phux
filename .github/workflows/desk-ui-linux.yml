@@ -42,10 +42,7 @@ jobs:
           cd "$RUNNER_TEMP/blood"
           "$GITHUB_WORKSPACE/.github/again.sh" git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
           git checkout -q --detach FETCH_HEAD
-          if [ "$TREE" = patched ]; then
-            git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch
-            sh "$GITHUB_WORKSPACE"/blood/desktop/patches/bindings.sh pkg/ui
-          fi
+          if [ "$TREE" = patched ]; then git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch; fi
       - name: Run the tests
         env:
           SUITE: ${{ matrix.suite }}

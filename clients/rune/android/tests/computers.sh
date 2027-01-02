@@ -32,6 +32,7 @@ java -ea -cp "$tmp/looper:$tmp:$api" dev.phux.phone.WatchTest
 javac --release 17 -cp "$tmp:$api" -d "$tmp/typing" tests/typing/*.java
 java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.TypingTest
 java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.IconsTest
+java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.PageTest
 
 # Link only the recognizer, without the Android renderer or a running JVM.
 jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}

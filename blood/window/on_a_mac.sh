@@ -101,17 +101,18 @@ ls -l "$here/picture"
 check "its tree has what is in the file" has "what is in this file" "$phux" agent tree snapshot "$at"
 front() { lsappinfo info -only name "$(lsappinfo front)"; }
 echo "before it is typed in front: $(front)"
-"$phux" agent page type "$at" "typed from phux "
+# With a capital: macOS makes one of the first letter otherwise, sometimes before it is looked at.
+"$phux" agent page type "$at" "Typed from phux "
 said $? "it takes what is typed"
-check "and shows it" has "typed from phux" "$phux" agent tree snapshot "$at"
+check "and shows it" has "Typed from phux" "$phux" agent tree snapshot "$at"
 helper_runs
 said $? "the helper goes on"
 "$phux" agent page key "$at" Meta+a
 "$phux" agent page key "$at" Meta+c
-copied() { has "typed from phux" "$phux" agent page copy "$at"; }
+copied() { has "Typed from phux" "$phux" agent page copy "$at"; }
 sleep 1
 # A program takes no keys while macOS asks something in front of it, and nobody is here to answer.
-if front | grep -q UserNotificationCenter && ! copied >/dev/null; then
+if front | grep -q UserNotificationCenter && ! copied; then
     echo "not shown here: what it copies comes back, as macOS asks something in front of it"
 else
     check "what it copies comes back" copied

@@ -120,7 +120,11 @@ Unicode character data and property tables used by `std/unicode.blood`, `std/uni
 `std/url/idna/data.blood`, and `pkg/regex/` are Copyright © 1991-2026 Unicode, Inc.
 Licensed under the Unicode License V3; the full text is in [UNICODE-LICENSE.txt](UNICODE-LICENSE.txt)
 (copied into each packaged tool release archive).
-This notice also covers the normalization tables in `std/text/norm_data.blood`.
+This notice also covers the normalization tables in `std/text/norm_data.blood`, the UCD property
+and case-folding tables in `pkg/fuzzy/ucd.blood`, `pkg/md/flank.blood`, and
+`pkg/md/reference.blood`, the emoji property ranges in `pkg/ui/terminal/render.blood`, the
+line-break and property tables in `pkg/ui/tokens/text.blood`, and the bracket-mirroring subset in
+`pkg/vt/protocol/bidi.blood`.
 
 ### Zstandard — BSD License
 

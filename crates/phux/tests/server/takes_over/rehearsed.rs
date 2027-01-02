@@ -71,6 +71,10 @@ fn who_tries_it_first_has_nothing_of_the_server() -> Tested {
             .filter_map(|one| std::fs::read_link(one.path()).ok())
             .collect();
         let is_harmless = |path: &PathBuf| {
+            // SQLite opens the folder of the copy for a moment, to sync it.
+            if *path == copies {
+                return true;
+            }
             let path = path.to_string_lossy();
             path.contains(".trying-")
                 || path.contains(".back")
