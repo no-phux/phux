@@ -2,6 +2,9 @@
 #import "app_mac.h"
 #import "window_mac.h"
 
+/* In allowed_mac.m. */
+int32_t phux_window_allowed(int32_t what);
+
 static _Thread_local void *g_kept = NULL;
 
 int64_t window_keeps(NSData *data) {
@@ -29,7 +32,8 @@ void phux_window_take(uint8_t *out, uint64_t len) {
 /* macOS itself asks the person, once. */
 int32_t phux_window_sees(void) { return mac.CGPreflightScreenCaptureAccess() || mac.CGRequestScreenCaptureAccess(); }
 
-int32_t phux_window_acts(void) { return mac.AXIsProcessTrusted(); }
+/* A tile that is open when the person says yes works from then on. */
+int32_t phux_window_acts(void) { return phux_window_allowed(2) == 0; }
 
 /* 1: the screen is asleep. 2: the Mac waits for a password. */
 int32_t phux_window_dark(void) {
