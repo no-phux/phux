@@ -37,7 +37,7 @@ Things you'll want once, and then be glad you found.
 Change the keys, the colours and what happens when.
 
 - [Settings file](./config.md): change one thing and reload
-- [Phux Blood](./blood-desktop.md): the new desktop app
+- [Desktop app](./blood-desktop.md): a real app around your terminals
 - [In a browser](./browser.md): the same sessions in a tab, and what a link opens
 - [Desktop app settings](./desktop-settings.md): fonts, alerts, sidebar views
 - [Coming from the old desktop app](./move-desktop.md): what comes along
