@@ -18,9 +18,11 @@ click Close
 gone Nothing may be cut off
 sleep 400
 click Start the next by itself
-# Only once the first one runs: before, other tasks are open than `auto` saw, and it says so.
 wait 1 at once: next 2, 3, 4
 wait Stop
+# Only once the first one has its pane: before, other tasks are open than `auto` saw, and it says so. The line above
+# leaves a task out as soon as its turn has come.
+wait @4
 gone Start the next by itself
 sh phux mission auto 2 -s work && phux mission say -t 1 -s work "the query is kept, tests next"
 wait 2 at once: next 3, 4
