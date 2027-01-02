@@ -7,7 +7,7 @@ pub bundle Starts = { terminal.Sys, tile.Session, std.tasks.Tasks, window.Mac, s
 /// Run a creator as a program of its own
 @derive(phux.Family)
 @phux.Family(name: "creator", heading: "Scripting", hidden: true, examples: "phux creator run -- ./my-creator --config creator.json")
-pub enum Creator { Run(Run), Chat(Chat), Document(Document), Page(Page), Window(Window), Mission(Mission) }
+pub enum Creator { Run(Run), Chat(Chat), Document(Document), Page(Page), Window(Window), Mission(Mission), OpenCode(OpenCode) }
 
 /// Hold the chats of the server
 ///
@@ -59,10 +59,19 @@ pub struct Mission {
     pub words: Vec<str>,
 }
 
+/// Talk with the OpenCode of this computer, for the plugin opencode-talk
+///
+/// The server starts it while somebody looks at a conversation with OpenCode or wants something of it, and speaks the
+/// Agent Client Protocol with it on its input and output.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "opencode")
+pub struct OpenCode {}
+
 pub fn run(c: Creator, mut out: phux.Out) -> u8 needs { phux.Io, Starts } {
     let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let (name, ended) = match c {
         .Run(r) => return run_program(r.program, socket),
+        .OpenCode(_) => return opencode.run(),
         .Mission(m) => match m.words.get(0) ?? "" {
             "boards" => ("mission", provide { Own(socket) } { try tile.run<mission.BoardTile>(socket) }),
             "board-works" => return mission.works(m.words.slice(1, m.words.len())),

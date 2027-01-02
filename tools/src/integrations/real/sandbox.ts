@@ -37,7 +37,7 @@ export function runInSandbox({ name, agent, phux, socket, isChat }: Check): numb
   const work = mkdtempSync(join(tmpdir(), "agent-real-"));
   const [bun, node] = [realpathSync(process.execPath), found("node")];
   const [program, server] = [found(agent), found(phux)];
-  const [repo, run] = [repoPath("."), "/work/run"];
+  const [repo, run] = [repoPath("."), "/tmp/work/run"];
   mkdirSync(join(work, "run"));
   chmodSync(join(work, "run"), 0o700);
   mkdirSync(join(work, "home/project"), { recursive: true });
@@ -48,7 +48,7 @@ export function runInSandbox({ name, agent, phux, socket, isChat }: Check): numb
   ]);
   const env = {
     HOME,
-    PATH: ["/work/bin", dirname(bun), dirname(node), "/usr/bin", "/bin"].join(":"),
+    PATH: ["/tmp/work/bin", dirname(bun), dirname(node), "/usr/bin", "/bin"].join(":"),
     PHUX_SOCKET: `${run}/${socket}`,
     XDG_RUNTIME_DIR: run,
     TERM: "xterm-256color",
@@ -72,7 +72,7 @@ export function runInSandbox({ name, agent, phux, socket, isChat }: Check): numb
         "/proc",
         "--bind",
         work,
-        "/work",
+        "/tmp/work",
         ...seen,
         "--chdir",
         `${HOME}/project`,

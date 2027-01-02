@@ -23,7 +23,7 @@ priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Ve
     rows
 }
 
-priv const SEARCH_TERMS: [(str, str); 28] = [
+priv const SEARCH_TERMS: [(str, str); 29] = [
     ("pane-material", "classic glass translucent"),
     ("repeat", "key repeat keyboard press and hold accent menu"),
     ("motion", "animations smoothness reduce motion"),
@@ -43,6 +43,7 @@ priv const SEARCH_TERMS: [(str, str); 28] = [
     ("lightning", "lightning bolt thunder electric cursor trail shader lazer"),
     ("laser-strength", "laser trail strength lazer intensity"),
     ("plugin-browser", "builtin plugin feature flag web page html tile"),
+    ("plugin-opencode-talk", "builtin plugin feature flag chat conversation agent"),
     ("plugin-teleport", "builtin plugin feature flag drag move session host transfer remote"),
     ("plugin-mission", "builtin plugin feature flag missions board goals tasks"),
     ("plugin-continuum", "builtin plugin feature flag autosave restore workspace layout"),

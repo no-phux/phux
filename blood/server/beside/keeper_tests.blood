@@ -62,3 +62,19 @@ priv fn heard_as(mut h: Host, maker: Option<u64>) -> bool needs { std.os.Libc } 
     c.close()
     is_heard
 }
+
+test "a program gets no variable of the server in place of one that its agent lacks" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd, plugin.Carried } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let servers = std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin")?.set("HOME", "/home/server")?.set("XDG_STATE_HOME", "/home/server/state")?
+        let k = new_keeper(dir.path())?
+        k.a.env = servers
+        let names: Vec<str> = ["HOME", "XDG_STATE_HOME"]
+        let (has, others) = (try k.errand(.None, ["x"], [("HOME", "/home/her")], names), try k.errand(.None, ["x"], []))
+        (move k).close()
+        let env = has?.env
+        assert env.get("HOME") == Option.Some("/home/her") && env.get("XDG_STATE_HOME") is .None && env.get("PATH") is .Some(_)
+        assert others?.env.get("XDG_STATE_HOME") is .Some(_)
+    }
+}

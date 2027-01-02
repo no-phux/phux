@@ -120,9 +120,10 @@ pairing.
 
 ## A pane's agent as a conversation
 
-A 2.0 server talks with an agent that has an API of its own, OpenCode for now, or has [a
-plugin](./plugin-talks.md) read what was said, and shows that as an output of the agent's session block (creator `phux.agent`, flavor `session`,
-bound to the terminal's block).
+A 2.0 server has [a plugin](./plugin-talks.md) read what was said, and shows that as an
+output of the agent's session block (creator `phux.agent`, flavor `session`, bound to the
+terminal's block). phux 2.2 and older talk with OpenCode themselves. After that a plugin
+that comes with phux does, and any plugin may say that it can write too.
 
 - **Is it there?** `detail.talk` in the block's status: absent, there is only the terminal;
   `{}`, open it; `{"why":"..."}`, it can't be, and that is why. With `can`, only the methods

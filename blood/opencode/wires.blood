@@ -1,0 +1,186 @@
+/// The real connections: HTTP with OpenCode's service, and the pipes to phux. There is one thread, and every wait is the
+/// same one, so what comes from the others meanwhile is taken and waits for its turn.
+namespace opencode
+
+priv const CONNECTS_WITHIN: i64 = 2
+/// How long nothing may come from the stream. It says that it lives every 10 s.
+priv const SILENT_FOR: u64 = 35_000
+/// Most bytes of an answer. A picture that somebody showed the agent is in it.
+priv const MOST_ANSWER: u64 = 32 * 1024 * 1024
+/// The most of an answer before what it says begins.
+priv const MOST_HEAD: u64 = 64 * 1024
+/// Most bytes of an event. One that is larger says only that it was there.
+priv const MOST_EVENT: u64 = 4 * 1024 * 1024
+priv const AT_ONCE: u64 = 256 * 1024
+priv const NO_FD: i32 = -1
+
+/// What phux said without an end yet.
+priv struct InBytes { came: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+/// The stream of events.
+priv struct Stream {
+    fd: i32,
+    came: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Nothing before its head is there.
+    body: Option<Body> = .None,
+    parser: http.SseParser,
+    /// When something came last.
+    at: u64,
+}
+
+/// A body, as it comes.
+priv struct Body { is_chunked: bool, decoder: http.ChunkedDecoder }
+
+pub layer Live(file: str): Far needs { Io } {
+    fn ask(mut w: Wires, how: str, path: str, body: str, until: u64) -> str fails { Failed } {
+        let fd = dialled(file, Request { how: how.clone(), path: path.clone(), body: body.clone() })?
+        let answer = try answered(mut w, fd, until)
+        hang_up(fd)
+        answer?
+    }
+    fn listens(mut w: Wires, until: u64) fails { Failed } {
+        let fd = dialled(file, Request { how: "GET", path: "/event" })?
+        w.stream = .Some(Stream { fd, parser: http.SseParser { max_line: MOST_EVENT, max_data: MOST_EVENT }, at: millis() })
+    }
+    fn hangs_up(mut w: Wires) { w.drops() }
+    fn wait(mut w: Wires, until: u64) { let _ = waited(mut w, NO_FD, until) }
+    fn says(mut w: Wires, line: str) { if (try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))) is .Err(_) { w.is_over = true } }
+    fn now() -> u64 { millis() }
+}
+
+priv fn millis() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+priv fn hang_up(fd: i32) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(fd)) }
+
+pub fn Wires.drops(mut w: Wires) needs { std.os.Libc } {
+    if w.stream is .Some(s) { hang_up(s.fd) }
+    w.stream = .None
+}
+
+// ---- A request ----
+
+/// `path` is below `/api`.
+priv struct Request { how: str, path: str, body: str = "" }
+
+/// Sends it over a connection of its own, and gives that.
+priv fn dialled(file: str, asked: Request) -> i32 needs { Io } fails { Failed } {
+    let at = found(file)?
+    let url = http.parse_url("http://${at.host}/api${asked.path}") catch { _ => fail .Unreadable }
+    let method: http.Method = match asked.how { "POST" => .Post, "DELETE" => .Delete, _ => .Get }
+    let text = http.request_text_accept(method, url, "application/json, text/event-stream", "content-type: application/json\r\n${at.lets_in}", asked.body) catch { _ => fail .Unreadable }
+    for address in at.addresses {
+        let .Ok(fd) = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: CONNECTS_WITHIN, nsec: 0 })) else { continue }
+        let went = try std.sys.Net.send(fd, std.bytes.of_str(text))
+        let raw = std.os.into_raw(move fd)
+        if went is .Ok(_) { return raw }
+        hang_up(raw)
+        fail .Lost
+    }
+    fail .NotReached
+}
+
+/// Waits for all of the answer.
+priv fn answered(mut w: Wires, fd: i32, until: u64) -> str needs { Io } fails { Failed } {
+    let came = std.bytes.Bytes.new()
+    let head: Option<http.ReplyHead> = .None
+    while true {
+        let is_over = if waited(mut w, fd, until) { read_from(fd, mut came) == 0 } else if millis() >= until { fail .Lost } else { continue }
+        if head is .None { if (try http.parse_reply_head(came.view_of(), false)) is .Ok(is) { head = .Some(is) } else if came.len() > MOST_HEAD { fail .Unreadable } }
+        if head is .Some(is) {
+            if is.framing is .Sized { len } { if len > MOST_ANSWER { fail .TooLarge } }
+            if came.len() > MOST_ANSWER + is.body_start + AT_ONCE { fail .TooLarge }
+            if is_over || is_whole(is, came.view_of()) { return whole_of(is.status, came.view_of())? }
+        } else if is_over { fail .Lost }
+    }
+    fail .Lost
+}
+
+priv fn is_whole(head: http.ReplyHead, came: [u8]) -> bool {
+    match head.framing {
+        .Empty => true,
+        .Sized { len } => came.len() - head.body_start >= len,
+        // The end of the last piece. Something in the middle that looks like it is not read as an end below.
+        .Chunked => std.text.from_utf8_lossy(came[std.num.max(head.body_start, came.len().saturating_sub(5))..]) == "0\r\n\r\n" && is_reply(came),
+        .UntilClose => false,
+    }
+}
+
+priv fn is_reply(came: [u8]) -> bool { let all: Option<http.Reply> = try http.parse_reply_bounded(came, false, MOST_ANSWER); all is .Some(_) }
+
+priv fn whole_of(status: u16, came: [u8]) -> str fails { Failed } {
+    let reply = http.parse_reply_bounded(came, false, MOST_ANSWER) catch { http.BodyTooLarge { .. } => fail .TooLarge, _ => fail .Lost }
+    let body = std.text.from_utf8_lossy(reply.body)
+    if status < 200 || status >= 300 { fail refusal(status, body) }
+    body
+}
+
+// ---- Waiting ----
+
+priv fn read_from(fd: i32, mut into: std.bytes.Bytes) -> u64 needs { Io } {
+    let from = std.os.from_raw(fd)
+    let count = into.read_from_fd_upto(from, AT_ONCE) ?? 0
+    let _ = std.os.into_raw(move from)
+    count
+}
+
+/// Waits until `fd` has something, or phux or the stream had, or it is that late. Whether `fd` has.
+priv fn waited(mut w: Wires, fd: i32, until: u64) -> bool needs { Io } {
+    let now = millis()
+    let end = if w.stream is .Some(s) { std.num.min(until, s.at + SILENT_FOR) } else { until }
+    let all = std.os.poll_batch(fd, std.os.POLLIN)
+    all.items[1] = std.os.PollFd { fd: if w.is_over { NO_FD } else { 0 }, events: std.os.POLLIN, revents: 0 }
+    all.items[2] = std.os.PollFd { fd: if w.stream is .Some(s) { s.fd } else { NO_FD }, events: std.os.POLLIN, revents: 0 }
+    let count = std.os.Libc.poll(mut all, std.ffi.CNfds.from_u64(3), std.num.min(end.saturating_sub(now), 60_000).to_i32()) ?? 0
+    if count > 0 && all.items[1].revents != 0 { w.takes_lines() }
+    if count > 0 && all.items[2].revents != 0 { w.takes_events() }
+    if w.stream is .Some(s) { if millis() >= s.at + SILENT_FOR { w.ends_stream() } }
+    count > 0 && all.items[0].revents != 0
+}
+
+pub fn Wires.takes_lines(mut w: Wires) needs { Io } {
+    if read_from(0, mut w.input.came) == 0 { w.is_over = true; return }
+    while std.bytes.find_byte_opt(w.input.came, '\n') is .Some(end) {
+        w.lines.push(Line { text: std.text.from_utf8_lossy(w.input.came.view_range(0, end)), at: millis() })
+        w.input.came.consume(end + 1)
+    }
+}
+
+// ---- The stream ----
+
+pub fn Wires.ends_stream(mut w: Wires) needs { std.os.Libc } { w.drops(); w.heard.push(.Ended) }
+
+pub fn Wires.takes_events(mut w: Wires) needs { Io } {
+    let .Some(s) = std.mem.take(mut w.stream) else { return }
+    let is_over = read_from(s.fd, mut s.came) == 0
+    s.at = millis()
+    let went = try s.reads(mut w.heard)
+    w.stream = .Some(s)
+    if is_over || went.is_err() { w.ends_stream() }
+}
+
+pub fn Stream.reads(mut s: Stream, mut heard: Vec<Heard>) fails { Failed } {
+    if s.body is .None {
+        let head = http.parse_reply_head(s.came.view_of(), false) catch { _ => { if s.came.len() > AT_ONCE { fail .Unreadable }; return } }
+        if head.status != 200 { fail refusal(head.status, "") }
+        s.body = .Some(Body { is_chunked: head.framing is .Chunked, decoder: http.ChunkedDecoder.new() })
+        s.came.consume(head.body_start)
+    }
+    let .Some(body) = std.mem.take(mut s.body) else { return }
+    let text = std.bytes.Bytes.new()
+    if body.is_chunked {
+        let count = body.decoder.feed(s.came.view_of(), mut text) catch { _ => fail .Unreadable }
+        s.came.consume(count)
+    } else { text.push_bytes(s.came.view_of()); s.came.clear() }
+    s.body = .Some(body)
+    s.events(text.view_of(), mut heard)
+}
+
+pub fn Stream.events(mut s: Stream, text: [u8], mut heard: Vec<Heard>) {
+    let at: u64 = 0
+    while at < text.len() {
+        match try s.parser.step(text, mut at) {
+            .Ok(event) => if event is .Some(one) { heard.push(.Event(one.data)) },
+            .Err(_) => heard.push(.Large),
+        }
+    }
+}

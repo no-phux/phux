@@ -1,0 +1,183 @@
+/// What is done in OpenCode for a talk: saying something, stopping it and answering what it asks. A session that is not
+/// there begins with the first message: OpenCode has none before somebody says something. Its terminal program names the
+/// next one, and goes there once it is made, so what is said here begins the very session that is on its screen then.
+namespace opencode
+
+/// How long something is tried after phux asked for it. Phux waits 15 s, and looks for the agent before.
+priv const TRIES_FOR: u64 = 8_000
+priv const TOO_SLOW: str = "OpenCode took too long to answer"
+/// How long to wait before it is tried again.
+priv const PAUSE: u64 = 250
+
+/// Why a wish was not done, and whether it may have been nevertheless.
+pub struct No { pub why: str, pub is_unknown: bool = false }
+
+priv fn no_of(f: Failed) -> No { No { why: f.why(), is_unknown: f.may_have_worked() } }
+
+/// How it begins, and how far that is.
+pub struct Begins {
+    directory: str,
+    agent: str,
+    provider: str,
+    model: str,
+    variant: Option<str>,
+    /// OpenCode had it. If it has it no more, somebody deleted it.
+    was_there: bool = false,
+    /// It was made here, and nothing that was said here is in it yet.
+    is_bare: bool = false,
+    /// It was removed again here, as nothing could be said in it.
+    is_undone: bool = false,
+}
+
+/// How phux says that it begins.
+priv fn begins_of(v: std.json.Value) -> Option<Begins> {
+    let model = part_in(v, "model")
+    .Some(Begins { directory: text_in(v, "directory")?, agent: text_in(v, "agent")?, provider: text_in(model, "provider")?, model: text_in(model, "id")?, variant: text_in(model, "variant") })
+}
+
+/// No other field of a session is set here: OpenCode takes rules of what it may do without a yes there too.
+pub fn Begins.body(b: Begins, id: str) -> str {
+    let variant = if b.variant is .Some(one) { ",\"variant\":${quoted(one)}" } else { "" }
+    "{\"id\":${quoted(id)},\"location\":{\"directory\":${quoted(b.directory)}},\"agent\":${quoted(b.agent)},\"model\":{\"providerID\":${quoted(b.provider)},\"id\":${quoted(b.model)}$variant}}"
+}
+
+pub fn Talk.begun(mut t: Talk, change: |mut Begins| -> ()) {
+    let .Some(b) = t.begins.clone() else { return }
+    change(mut b)
+    t.begins = .Some(b)
+}
+
+/// Whether it is no surprise that OpenCode does not have it.
+pub fn Talk.may_be_missing(t: Talk) -> bool { if t.begins is .Some(b) { !b.was_there || b.is_undone } else { false } }
+
+// ---- Trying ----
+
+/// How long something is tried, and whether anybody knows that it did nothing so far.
+@derive(Copy)
+priv struct Tries { until: u64, is_known: bool = true }
+
+/// Tries it until it is done or refused, or it is too late. It has to be something that is done once however often it is
+/// asked.
+pub fn Talk.tries(mut t: Talk, mut tries: Tries, path: str, body: str) -> str needs { Far } fails { Failed } {
+    while true {
+        match try t.ask("POST", path, body, tries.until) {
+            .Ok(answer) => return answer,
+            .Err(no) => {
+                if no.may_have_worked() { tries.is_known = false }
+                if no.is_final() || Far.now() + PAUSE >= tries.until { fail no }
+            },
+        }
+        let next = Far.now() + PAUSE
+        while Far.now() < next { Far.wait(mut t.wires, next) }
+    }
+    fail .Lost
+}
+
+/// Makes the session if nobody did. The same one again changes nothing, so an answer that is lost is no reason to stop.
+pub fn Talk.begin(mut t: Talk, mut tries: Tries) needs { Far } fails { Failed } {
+    let .Some(b) = t.begins.clone() else { return }
+    if !t.may_be_missing() { return }
+    let made = try t.tries(mut tries, "/session", b.body(t.root))
+    // Where the answer was lost, it may be there.
+    let is_bare = if made is .Err(no) { !no.is_final() } else { true }
+    t.begun({ mut b => b.is_bare = is_bare })
+    if made is .Err(no) { fail no }
+    t.begun({ mut b => b.is_undone = false })
+}
+
+/// Removes the session again when it was made for a message that OpenCode then refused, unless somebody else has said
+/// something in it meanwhile.
+pub fn Talk.undo(mut t: Talk, until: u64) needs { Far } fails { Failed } {
+    let .Some(b) = t.begins.clone() else { return }
+    if !b.is_bare { return }
+    for what in ["/message?limit=1", "/inbox"] {
+        if !t.list(in_session(t.root, what))?.is_empty() { t.begun({ mut b => b.is_bare = false }); return }
+    }
+    t.begun({ mut b => b.is_undone = true })
+    let _ = t.ask("DELETE", in_session(t.root), "", until)?
+    t.begun({ mut b => b.is_bare = false })
+}
+
+// ---- What a person wants ----
+
+priv fn hex(n: u64) -> str { let digits = std.text.fmt_hex_u64(n, 0); "${"0".repeat(16 - digits.len())}$digits" }
+
+/// Says something, and gives the name that it has. That is made of `operation`, so OpenCode takes it once however often it
+/// is said.
+pub fn Talk.tell(mut t: Talk, operation: str, text: str, at: u64) -> str needs { Far } fails { No } {
+    if text.trim().is_empty() { fail No { why: "there is nothing to say" } }
+    if text.len() > agents.MOST_TELL { fail No { why: "the message is too long" } }
+    let named = wire.OperationId.from_text(operation) ?? { fail No { why: UNFIT } }
+    let id = "msg_${hex(named.hi)}${hex(named.lo)}"
+    let tries = Tries { until: at + TRIES_FOR }
+    // Others were said before it. Whoever waits for this one hears that it was not said.
+    if Far.now() >= tries.until { fail no_of(.NotReached) }
+    match try t.says_it(mut tries, "{\"id\":${quoted(id)},\"text\":${quoted(text)}}") {
+        .Ok(answer) => { t.begun({ mut b => b.is_bare = false }); is_told(answer, id, text)? },
+        .Err(no) => {
+            // What is refused leaves nothing behind, if OpenCode still answers.
+            if no.is_final() { t.undo(tries.until) ?? {} }
+            fail No { why: no.why(), is_unknown: !no.is_final() && !tries.is_known }
+        },
+    }
+}
+
+pub fn Talk.says_it(mut t: Talk, mut tries: Tries, body: str) -> str needs { Far } fails { Failed } {
+    t.begin(mut tries)?
+    t.tries(mut tries, in_session(t.root, "/prompt"), body)?
+}
+
+/// Whether what OpenCode has is what was said.
+priv fn is_told(answer: str, id: str, text: str) -> str fails { No } {
+    let has = text_in(part_in(part_in(std.json.Value.parse(answer) ?? std.json.Value.Null, "data"), "payload"), "text")
+    if has is .None { fail No { why: Failed.Unreadable.why(), is_unknown: true } }
+    if has != Option.Some(text.clone()) { fail No { why: "OpenCode has another message of this name" } }
+    id.clone()
+}
+
+/// Stops every one of its agents that works, and says whether there was one. What waits is taken up then, as OpenCode's own
+/// terminal program has it.
+pub fn Talk.stop(mut t: Talk, at: u64) -> bool needs { Far } fails { No } {
+    let until = at + TRIES_FOR
+    if Far.now() >= until { fail no_of(.NotReached) }
+    let active = t.active(until) catch { no => fail No { why: no.why() } }
+    let stopped = t.rejects_all(active, until)
+    for session in active {
+        // It would stop what somebody began since.
+        if Far.now() >= until { fail No { why: TOO_SLOW, is_unknown: stopped } }
+        match try t.ask("POST", in_session(session, "/interrupt?resume=true"), "", until) {
+            .Ok(answer) => if is_true(std.json.Value.parse(answer) ?? std.json.Value.Null, "interrupted") { stopped = true },
+            // One that was deleted works no more.
+            .Err(no) => if !no.is_missing() { fail no_of(no) },
+        }
+    }
+    stopped
+}
+
+/// Says no to what it asks to do. OpenCode forgets a permission when its agent is stopped and tells nobody, so its terminal
+/// program would go on asking. Whether there was one.
+pub fn Talk.rejects_all(mut t: Talk, active: Vec<str>, until: u64) -> bool needs { Far } {
+    let all = t.asks.rejections()
+    // Nobody may have read them yet, or not since the connection was lost.
+    for session in active {
+        if Far.now() >= until { return false }
+        for asked in t.permissions(session, until) ?? [] { let no = asked.rejection(); if !all.contains(no) { all.push(no) } }
+    }
+    let rejected = false
+    // One that is over needs no answer, and the stop comes in any case.
+    for one in all { if Far.now() < until && (try t.ask("POST", one.path, one.body, until)).is_ok() { rejected = true } }
+    rejected
+}
+
+/// Passes an answer on, and says whether it came in time.
+pub fn Talk.answer(mut t: Talk, id: str, reply: std.json.Value, at: u64) -> bool needs { Far } fails { No } {
+    let .Some(asked) = t.asks.get(id) else { return false }
+    let reply = wire.part_from<wire.Reply>(reply.encode()) ?? { fail No { why: UNFIT } }
+    let what = asked.sent(reply) catch { no => fail No { why: no.why } }
+    let taken = match try t.ask("POST", what.path, what.body, at + TRIES_FOR) {
+        .Ok(_) => true,
+        .Err(no) => if no is .Refused { status: 404 | 409, .. } { false } else { fail no_of(no) },
+    }
+    t.asks.remove(id)
+    taken
+}

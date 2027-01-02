@@ -17,15 +17,15 @@ pub struct Report {
     pub reconciled: u64 = 0,
     /// The request that was refused last, and why.
     pub rejected: Option<(u64, str)> = .None,
-    priv source: std.json.Value,
+    priv source: plugin.Listed,
 }
 
 pub fn Report.new(store: str, server: wire.InstanceId, socket: str) -> Report {
-    Report { server, socket: socket.clone(), path: "$store/${plugin.REPORT}", source: plugin.source_json([]) }
+    Report { server, socket: socket.clone(), path: "$store/${plugin.REPORT}", source: plugin.Listed { known: plugin.source_json([]), newer: plugin.source_json([]) } }
 }
 
 /// A new plan is in force.
-pub fn Report.follows(mut r: Report, source: std.json.Value) {
+pub fn Report.follows(mut r: Report, source: plugin.Listed) {
     r.generation += 1
     r.source = source.clone()
     r.rejected = .None
@@ -46,10 +46,10 @@ priv fn Entry.json(e: Entry) -> std.json.Value {
     o.finish()
 }
 
-priv fn Report.source_json(r: Report) -> std.json.Value {
+priv fn Report.source_json(r: Report, source: std.json.Value) -> std.json.Value {
     let o = std.json.object()
     o.push("generation", number_json(r.generation))
-    for key in ["rows", "entries", "manifests"] { o.push(key, r.source.get(key) ?? .Null) }
+    for key in ["rows", "entries", "manifests"] { o.push(key, source.get(key) ?? .Null) }
     o.finish()
 }
 
@@ -69,7 +69,8 @@ priv fn Report.json(r: Report, reload: str, entries: Vec<Entry>) -> std.json.Val
     o.push("reconciled", number_json(r.reconciled))
     o.push("reload", plugin.text(reload))
     o.push("rejected", if r.rejected is .Some(no) { rejected_json(no) } else { .Null })
-    o.push("source", r.source_json())
+    o.push("source", r.source_json(r.source.known))
+    o.push("newer", r.source_json(r.source.newer))
     o.push("entries", plugin.listed_json([e.json() for e in entries]))
     o.finish()
 }

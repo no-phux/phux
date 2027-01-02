@@ -1,0 +1,99 @@
+/// What OpenCode's messages and its stream become.
+namespace opencode
+
+priv const ID: str = "msg_1/text/0"
+
+priv fn began() -> What { .Began { id: ID, role: .Assistant } }
+priv fn more(text: str) -> What { .More { id: ID, text: text.clone() } }
+priv fn ended(text: str) -> What { .Ended { id: ID, role: .Assistant, text: text.clone() } }
+
+/// What a session shows that was read with `read` in it, after `what`.
+priv fn heard(read: Option<agents.Entry>, what: Vec<What>) -> Option<agents.Entry> {
+    let (picture, parts) = (agents.TalkPicture.new(), Parts {})
+    if read is .Some(entry) { picture.put(entry) }
+    for one in what { parts.hear(mut picture, one) }
+    picture.get(ID)
+}
+
+priv fn text(read: Option<str>, what: Vec<What>) -> Option<str> { .Some((heard(if read is .Some(text) { .Some(said(ID, .Assistant, text, false)) } else { .None }, what)?).text) }
+
+test "a text grows and ends" {
+    assert text(.None, [began(), more("\n")]) is .None && text(.None, [began(), more("\n"), more("a\u{1b}["), more("1mb")]) == Option.Some("\nab")
+    let whole = heard(.None, [began(), more("a"), ended("whole")]).get()?
+    assert whole.text == "whole" && whole.is_final && heard(.None, [began(), ended(" \n")]) is .None
+}
+
+/// It was read in the middle, and the stream held pieces of before and after.
+test "a text that was read is not doubled" {
+    let read: Option<str> = .Some("one two three")
+    assert text(read, [more(" two"), more(" three")]) == read
+    assert text(read, [more(" two"), more(" three"), more(" four"), more(" five")]) == Option.Some("one two three four five")
+    assert text(read, [began(), more("one two"), more(" three"), more(" four")]) == Option.Some("one two three four")
+    assert text(read, [more(" four")]) == Option.Some("one two three four") && text(.Some(""), [more("one")]) == Option.Some("one")
+    assert heard(.Some(said(ID, .Assistant, "wrong", false)), [ended("right")]) == Option.Some(said(ID, .Assistant, "right", true))
+}
+
+test "what is over or left out stays so, and a text may begin again" {
+    let over = said(ID, .Assistant, "over", true)
+    assert heard(.Some(over.clone()), [began(), more("late")]) == Option.Some(over) && heard(.None, [more("late"), ended("late")]) is .None
+    assert text(.None, [began(), more("first"), began(), more("second")]) == Option.Some("second")
+}
+
+test "a tool is used" {
+    let (tool, called): (What, What) = (.Tool { id: ID, called: "shell" }, .Called { id: ID, summary: "ls" })
+    let gave: What = .Gave { id: ID, status: .Ok, output: "\u{1b}[1ma" }
+    assert !heard(.None, [tool.clone(), called.clone()]).get()?.is_final
+    let entry = heard(.None, [tool.clone(), called.clone(), gave.clone(), .Gave { id: ID, status: .Ok, output: "again" }, called.clone(), tool.clone()]).get()?
+    assert entry.is_final && entry.tool == Option.Some(agents.ToolUse { name: "shell", summary: "ls", status: .Ok, output: "a" })
+    assert heard(.None, [called, gave]) is .None
+}
+
+// ---- Messages ----
+
+priv fn shown(message: str) -> Vec<agents.Entry> { entries_of(std.json.Value.parse(j(message)) ?? std.json.Value.Null) }
+/// Id and text of each.
+priv fn short(message: str) -> str { std.text.join(["${e.id}: ${e.text}" for e in shown(message)], "; ") }
+
+test "a prompt names what comes with it" {
+    assert short("{'id':'msg_1','type':'user','text':'see','files':[{'mime':'text/plain','name':'a\\nb.txt'},{'mime':'image/png'}]}") == "msg_1: see\na b.txt\nimage/png"
+}
+
+test "a step is its parts" {
+    let all = shown("{'id':'msg_1','type':'assistant','time':{'created':1,'streamed':2},'content':[{'type':'reasoning','text':'hm','time':{'created':1,'completed':2}},{'type':'text','text':''},{'type':'text','text':'I do'},{'type':'new'},{'type':'tool','id':'call_1','name':'shell','state':{'status':'running','input':{'command':'ls\\n-l'}}},{'type':'tool','id':'call_2','name':'read','state':{'status':'error','input':{'path':'/a'},'content':[{'type':'text','text':'a'},{'type':'file','uri':'x'}],'error':{'message':'not there'}}}]}")
+    assert [(e.id.clone(), e.is_final) for e in all] == [("msg_1/reasoning/0", true), ("msg_1/text/1", true), ("msg_1/call_1", false), ("msg_1/call_2", true)]
+    assert all[2].tool == Option.Some(agents.ToolUse { name: "shell", summary: "ls -l", status: .Running }) && all[3].tool == Option.Some(agents.ToolUse { name: "read", summary: "/a", status: .Error, output: "a\nnot there" })
+}
+
+/// One that is written has an end only when that is said.
+test "a step that is written is open" {
+    for (time, count, is_over) in [("{'created':1}", 2u64, false), ("{'created':1,'completed':2}", 1, true)] {
+        let all = shown("{'id':'msg_1','type':'assistant','time':$time,'content':[{'type':'text','text':'so'}],'retry':{'attempt':1,'error':{'message':'busy'}}}")
+        assert all.len() == count && all[0].is_final == is_over
+        if count == 2 { assert all[1].id == "msg_1/retry" && all[1].text == "Trying again: busy" }
+    }
+}
+
+test "notices are for people, and an end is told when it is no good one" {
+    for (message, text) in [
+        ("'type':'system'", ""), ("'type':'synthetic','metadata':{'agent':1}", ""), ("'type':'synthetic','description':'Continuing after restart'", "msg_1: Continuing after restart"),
+        ("'type':'synthetic','description':'tests','metadata':{'agent':'General','state':'completed'}", "msg_1: General: tests (completed)"), ("'type':'skill','name':'poem'", "msg_1: Skill: poem"),
+        ("'type':'agent-switched','agent':'plan'", ""), ("'type':'something-new'", ""), ("'type':'idle','outcome':'succeeded'", ""), ("'type':'idle','outcome':'interrupted'", "msg_1: Interrupted"),
+        ("'type':'idle','outcome':'failed','error':{'message':'the model is broken'}", "msg_1: the model is broken"),
+    ] { std.test.assert_eq(message, short("{'id':'msg_1','text':'for the model',$message}"), text) }
+    assert !shown("{'id':'msg_1','type':'compaction','status':'running'}")[0].is_final
+}
+
+test "a command of a person is a tool" {
+    for (status, exit, is) in [("exited", 0u64, agents.ToolStatus.Ok), ("exited", 1, .Error), ("killed", 0, .Error), ("running", 0, .Running)] {
+        let used = shown("{'id':'msg_1','type':'shell','command':'ls','status':'$status','exit':$exit,'output':{'output':'${"x".repeat(5000)}end'}}")[0].tool.clone().get()?
+        assert used.status == is && used.output.len() == agents.MOST_OUTPUT && used.output.ends_with("end")
+    }
+    // Something that reads otherwise is not shown, whatever is in it.
+    assert shown("{'id':'msg_1','type':'shell','command':'env','status':'exited','output':'TOKEN'}").is_empty()
+}
+
+test "a call is told in one line" {
+    for (input, line) in [("{'path':'/a','pattern':'x.*'}", "x.*"), ("{'questions':[{'question':'Which?'}]}", "Which?"), ("{'limit':3,'to':'b\\nc','deep':{}}", "limit=3 to=b c"), ("{}", ""), ("'text'", "")] {
+        std.test.assert_eq(input, summary(std.json.Value.parse(j(input))?), line)
+    }
+}

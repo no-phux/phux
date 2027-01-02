@@ -1,0 +1,85 @@
+/// What the stream says of messages while they are written.
+namespace opencode
+
+/// The texts and thoughts that are written now.
+pub struct Parts { priv all: Vec<Part> = [] }
+
+priv struct Part { id: str, cleaner: agents.Cleaner = agents.Cleaner.new(), at: At }
+
+priv enum At {
+    /// Nothing of it is shown, as this was blank so far.
+    New(agents.TalkRole, str),
+    /// What comes goes to its end.
+    Follows,
+    /// It was read while it was written. Nobody says how much of what comes was in it by then, so these pieces wait until
+    /// one does not fit.
+    Joins(Vec<str>),
+}
+
+/// How many of these pieces `text` ends with: it has those already.
+priv fn overlap(text: str, news: Vec<str>) -> u64 {
+    let count = news.len()
+    while count > 0 && !text.ends_with(std.text.join(news.slice(0, count), "")) { count -= 1 }
+    count
+}
+
+priv fn Parts.at(p: Parts, id: str) -> Option<u64> { p.all.find_index { one => one.id == id } }
+
+pub fn Parts.hear(mut p: Parts, mut picture: agents.TalkPicture, what: What) {
+    match what {
+        .Waits(entry) => if picture.get(entry.id) is .None { picture.put(entry) },
+        .Cancelled(id) => if picture.get(id) is .Some(had) { if had.queued { picture.drop(id) } },
+        .Began { id, role } => p.began(picture, id, role),
+        .More { id, text } => p.more(mut picture, id, text),
+        .Ended { id, role, text } => p.ended(mut picture, id, role, text),
+        .Retries { message, why } => picture.put(retrying(message, why)),
+        .Past(id) => picture.drop(id),
+        .Tool { id, called } => if picture.get(id) is .None { picture.put(tool(id, called, "", .Running, "")) },
+        .Called { id, summary } => if running(picture, id) is .Some(had) { picture.put(tool(id, had.name, summary, .Running, "")) },
+        .Gave { id, status, output } => if running(picture, id) is .Some(had) { picture.put(tool(id, had.name, had.summary, status, output)) },
+        _ => {},
+    }
+}
+
+/// The use of a tool that is not over.
+priv fn running(picture: agents.TalkPicture, id: str) -> Option<agents.ToolUse> { let had = picture.get(id)?; if had.is_final { .None } else { had.tool.clone() } }
+
+priv fn Parts.began(mut p: Parts, picture: agents.TalkPicture, id: str, role: agents.TalkRole) {
+    // One that was read stays. One that began here begins again when the step is tried again.
+    let had = p.at(id)
+    if picture.get(id) is .Some(_) && had is .None { return }
+    let part = Part { id: id.clone(), at: .New(role, "") }
+    if had is .Some(i) { p.all[i] = part } else { p.all.push(part) }
+}
+
+priv fn Parts.more(mut p: Parts, mut picture: agents.TalkPicture, id: str, text: str) {
+    let (read, had) = (picture.get(id), p.at(id))
+    let is_new = if had is .Some(i) { p.all[i].at is .New(_, _) } else { false }
+    // It was read when it was over, or left out for the limits.
+    if !is_new { if (read.clone() ?? { return }).is_final { return } }
+    let i = had ?? { p.all.push(Part { id: id.clone(), at: .Joins([]) }); p.all.len() - 1 }
+    let piece = p.all[i].cleaner.push(text)
+    match p.all[i].at.clone() {
+        .New(role, before) => {
+            let entry = said(id, role, "$before$piece", false)
+            if is_blank(entry) { p.all[i].at = .New(role, "$before$piece") } else { picture.put(entry); p.all[i].at = .Follows }
+        },
+        .Follows => picture.add(id, piece),
+        .Joins(before) => {
+            let (shown, pieces) = (if read is .Some(entry) { entry.text.clone() } else { "" }, before.clone())
+            pieces.push(piece)
+            if shown.contains(std.text.join(pieces, "")) { p.all[i].at = .Joins(pieces); return }
+            p.all[i].at = .Follows
+            picture.add(id, std.text.join(pieces.slice(overlap(shown, pieces), pieces.len()), ""))
+        },
+    }
+}
+
+/// The end is always right.
+priv fn Parts.ended(mut p: Parts, mut picture: agents.TalkPicture, id: str, role: agents.TalkRole, text: str) {
+    let had = p.at(id)
+    if had is .None && picture.get(id) is .None { return }
+    p.all.retain { one => one.id != id }
+    let entry = said(id, role, text, true)
+    if is_blank(entry) { picture.drop(id) } else { picture.put(entry) }
+}

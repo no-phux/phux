@@ -1,0 +1,18 @@
+/// `phux creator opencode`: the conversation with OpenCode 2, for the plugin that comes with phux (`[[talks]]` in
+/// plugins/opencode-talk). It speaks the lines of docs/plugin-talks.md with phux and HTTP with OpenCode's own service, and
+/// knows nothing else of phux: `agents` is what an entry of a conversation is, and `wire` what a question is.
+Package {
+    name: "opencode"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "agents", caps: [] }
+        Dep { name: "wire", caps: [] }
+        Dep {
+            name: "http"
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/http" }
+            caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+        }
+    ]
+    ffi: Ffi {}
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+}

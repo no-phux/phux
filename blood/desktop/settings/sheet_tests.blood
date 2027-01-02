@@ -16,11 +16,11 @@ test "Terminal groups Mac keyboard choices and General opens with update checks"
         if mac {
             assert input == ["repeat", "meta", "copy", "scrollback", "bell"]
             assert general == ["check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"]
-            assert plugins == ["plugin-browser", "plugin-teleport", "plugin-mission", "plugin-continuum", "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage", "manage-plugins"]
+            assert plugins == ["plugin-browser", "plugin-opencode-talk", "plugin-teleport", "plugin-mission", "plugin-continuum", "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage", "manage-plugins"]
         } else {
             assert input == ["copy", "scrollback", "bell"]
             assert general == ["check-update", "channels", "updates", "start", "quick", "awake"]
-            assert plugins == ["plugin-browser", "plugin-teleport", "plugin-mission", "plugin-continuum", "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage", "plugin-omarchy", "manage-plugins"]
+            assert plugins == ["plugin-browser", "plugin-opencode-talk", "plugin-teleport", "plugin-mission", "plugin-continuum", "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage", "plugin-omarchy", "manage-plugins"]
         }
     }
 }

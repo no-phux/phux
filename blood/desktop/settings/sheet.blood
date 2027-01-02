@@ -34,7 +34,7 @@ pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
         "group-alerts", "notes", "ended",
         "group-app", "check-update", "channels", "updates",
         "start", "login", "quick", "icon", "awake",
-        "group-plugins", "plugin-browser", "plugin-teleport", "plugin-mission", "plugin-continuum",
+        "group-plugins", "plugin-browser", "plugin-opencode-talk", "plugin-teleport", "plugin-mission", "plugin-continuum",
         "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage",
         "plugin-omarchy", "manage-plugins",
     ].to_vec()
@@ -59,7 +59,7 @@ priv fn mobile_setting_available(name: str) -> bool {
     }
 }
 
-priv const LABELS: [(str, str, str); 41] = [
+priv const LABELS: [(str, str, str); 42] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("pane-material", "Pane material", "Solid or frosted backgrounds"),
     ("interface-style", "Corner style", "Rounded or angular controls"),
@@ -91,6 +91,7 @@ priv const LABELS: [(str, str, str); 41] = [
     ("icon", "Menu bar icon", "Show Phux in the menu bar"),
     ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
     ("plugin-browser", "Browser", "Show web pages and HTML as tiles"),
+    ("plugin-opencode-talk", "OpenCode Chat", "Chat with OpenCode in place of its terminal"),
     ("plugin-teleport", "Teleport", "Drag and move sessions, git state, and agent chats between hosts"),
     ("plugin-mission", "Missions", "See who does what for one goal, and what is done"),
     ("plugin-continuum", "Continuum", "Save and restore workspace layouts across restarts"),

@@ -1,3 +1,11 @@
 /// The command line, the client, the server, the settings of phux and the packages that they are made of, with the terminal
 /// engine and its C interface. The rest stand alone, and the desktop app has a workspace of its own.
-Workspace { members: ["agents", "chat", "cli", "client", "config", "document", "edge", "engine", "engine/c", "inside", "lua", "machine", "mail", "mission", "page", "plugin", "server", "share", "shipped", "state", "store", "store/tool", "terminal", "tile", "tui", "window", "wire", "words"] }
+Workspace {
+    members: ["agents", "chat", "cli", "client", "config", "document", "edge", "engine", "engine/c", "inside", "lua", "machine", "mail", "mission", "opencode", "page", "plugin", "server", "share", "shipped", "state", "store", "store/tool", "terminal", "tile", "tui", "window", "wire", "words"]
+    /// What `http` is built on, for `opencode`.
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Git { url: "https://github.com/anomalyco/blood.git", path: "pkg/schedule" }, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Git { url: "https://github.com/anomalyco/blood.git", path: "pkg/tls" }, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Git { url: "https://github.com/anomalyco/blood.git", path: "pkg/tls/io" }, caps: [.Fs, .Net] }
+    ]
+}

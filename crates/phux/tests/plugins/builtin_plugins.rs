@@ -4,8 +4,12 @@ use super::support::{TestHome, repo_root};
 
 /// It is on unless the person says otherwise.
 const BROWSER: &str = "com.phux.browser";
+/// So is this one, in the phux that has it. The one in Rust talks with
+/// `OpenCode` itself.
+const OPENCODE: &str = "com.phux.opencode-talk";
 const CONTINUUM: &str = "com.phux.demo.continuum";
 
+/// Those that are on, but for `OPENCODE`.
 fn listed_ids(home: &TestHome) -> Vec<String> {
     let output = home.run_ok(&["plugin", "list", "--json"]);
     let value: serde_json::Value = serde_json::from_str(&output).unwrap();
@@ -14,6 +18,7 @@ fn listed_ids(home: &TestHome) -> Vec<String> {
         .unwrap()
         .iter()
         .map(|row| row["id"].as_str().unwrap().to_owned())
+        .filter(|id| id != OPENCODE)
         .collect()
 }
 

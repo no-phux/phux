@@ -1,0 +1,204 @@
+/// A talk with a service that is not OpenCode but answers as it does.
+namespace opencode
+
+test "a talk is read and followed" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        says(w, "{'id':'msg_2','type':'assistant','agent':'build','model':{'id':'m'},'content':[{'type':'text','text':'one two'}],'time':{'created':1}},{'id':'msg_x','type':'user','text':7},{'id':'msg_y','type':'something-new'},${user("msg_1", "count")}")
+        has(w, "/session/active", "{'data':{'ses_1':{'type':'running'}}}")
+        has(w, "/session/ses_1/inbox", "{'data':[{'id':'msg_1','type':'user','payload':{'text':'count'}},{'id':'msg_3','type':'user','payload':{'text':'later'}},{'id':'msg_4','type':'compaction','payload':{}}]}")
+        let s = sees()
+        s.goes(w)
+        assert s.texts() == ["count", "one two", "[later]"]
+        let state = s.state()
+        assert state.busy && state.phase == .Live && state.title == Option.Some("A talk") && state.agent == Option.Some("build") && state.model == Option.Some("m")
+        // The stream still brings what was read, and what cannot be read.
+        let writes = "'assistantMessageID':'msg_2','ordinal':0"
+        for more in ["' two'", "' three'", "3"] { s.event("session.text.delta", ROOT, ",$writes,'delta':$more") }
+        s.t.wires.heard.push(.Event("not JSON"))
+        s.goes(w)
+        assert s.texts()[1] == "one two three" && !s.cut().entries[1].is_final
+        s.event("session.text.ended", ROOT, ",$writes,'text':'one, two, three'")
+        s.event("session.inbox.delivered", ROOT, ",'inboxID':'msg_3'")
+        s.event("session.execution.succeeded", ROOT)
+        s.event("session.renamed", ROOT, ",'title':'Numbers'")
+        s.goes(w)
+        assert s.texts() == ["count", "one, two, three", "later"] && s.state().title == Option.Some("Numbers")
+        assert !s.state().busy && s.cut().entries[1].is_final && s.loads == 1 && posts(w).is_empty()
+    }
+}
+
+test "what waits may be taken before anybody saw it" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        let s = sees()
+        s.goes(w)
+        has(w, "/session/ses_1/message/msg_1", "{'data':${user("msg_1", "seen")}}")
+        for id in ["msg_1", "msg_gone"] { s.event("session.inbox.delivered", ROOT, ",'inboxID':'$id'") }
+        for id in ["msg_2", "msg_3"] { s.event("session.inbox.enqueued", ROOT, ",'inboxID':'$id','item':{'type':'user','payload':{'text':'$id'},'delivery':'steer'}") }
+        s.event("session.inbox.cancelled", ROOT, ",'inboxID':'msg_2'")
+        s.goes(w)
+        assert s.texts() == ["seen", "[msg_3]"]
+    }
+}
+
+test "the newest are read when an event does not say them" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        let (first, idle) = (user("msg_1", "a"), "{'id':'msg_2','type':'idle','outcome':'interrupted'}")
+        says(w, first)
+        let s = sees()
+        s.goes(w)
+        says(w, "$idle,$first")
+        s.event("session.execution.interrupted", ROOT)
+        s.goes(w)
+        assert s.texts() == ["a", "Interrupted"] && s.loads == 1
+        // A number is missing between the two.
+        says(w, "${user("msg_3", "missed")},$idle,$first")
+        for n in [4u64, 6] { s.t.wires.heard.push(.Event(j("{'type':'session.viewed','data':{'sessionID':'ses_1'},'durable':{'seq':$n}}"))) }
+        s.goes(w)
+        assert s.texts() == ["a", "Interrupted", "missed"] && s.loads == 1
+        // These are not the ones that were there, so all begins anew.
+        says(w, user("msg_9", "z"))
+        s.event("session.revert.committed", ROOT, ",'to':'msg_1'")
+        s.goes(w)
+        assert s.texts() == ["z"] && s.loads == 2
+    }
+}
+
+test "a person went back" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        says(w, "${user("msg_3", "c")},${user("msg_2", "b")},${user("msg_1", "a")}")
+        has(w, "/session/ses_1", "{'data':{'id':'ses_1','revert':{'messageID':'msg_2'}}}")
+        let s = sees()
+        s.goes(w)
+        assert s.texts() == ["a"]
+    }
+}
+
+test "a long talk is read from its end" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        for n in 0..20u64 {
+            let from = 400 - 20 * n
+            let all = std.text.join([user("msg_${from + 19 - i}", "${from + 19 - i}") for i in 0..20u64], ",")
+            has(w, if n == 0 { NEWEST } else { "/session/ses_1/message?cursor=c%2F$n&limit=20" }, "{'data':[$all],'cursor':{'next':'c/${n + 1}'}}")
+        }
+        let s = sees()
+        s.goes(w)
+        let texts = s.texts()
+        assert s.cut().older && texts.len() == agents.MOST_ENTRIES && texts[0] == "220" && texts[199] == "419"
+    }
+}
+
+priv fn page(text: str, next: str) -> str { "{'data':[$text],'cursor':{'next':'$next'}}" }
+priv fn idle(id: str) -> str { "{'id':'$id','type':'idle','outcome':'interrupted'}" }
+
+/// One message is larger than all that phux takes, and the others are there. Nobody fetches it again each time.
+test "a message that is too large hides only the older" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        let at = "/session/ses_1/message?"
+        for path in ["order=desc&limit=20", "order=desc&limit=5", "cursor=c&limit=1"] { has(w, "$at$path", "LARGE") }
+        has(w, "${at}order=desc&limit=1", page(user("msg_2", "small"), "c"))
+        let s = sees()
+        s.goes(w)
+        assert s.texts() == [HIDDEN, "small"] && s.cut().older && s.cut().entries[0].truncated && s.cut().entries[0].role == .System
+        has(w, "${at}order=desc&limit=1", page(idle("msg_3"), "d"))
+        has(w, "${at}cursor=d&limit=1", page(user("msg_2", "small"), "c"))
+        change(w, { mut o => o.gets = [] })
+        s.event("session.shell.ended", ROOT)
+        s.goes(w)
+        assert s.texts() == [HIDDEN, "small", "Interrupted"] && s.loads == 1
+        assert std.sync.Shared.with_mutex<World, bool>(w, |mut o: World| -> bool { o.gets.all { get => !get.contains("limit=20") } })
+    }
+}
+
+test "a service that starts again is found again" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        says(w, user("msg_1", "a"))
+        has(w, "/session/ses_1/permission", "{'data':[{${asks(w, ROOT, "per_1")}}]}")
+        let s = sees()
+        s.goes(w)
+        assert s.titles() == ["per_1"]
+        change(w, { mut o => o.is_down = true })
+        s.t.wires.heard.push(.Ended)
+        s.goes(w)
+        assert s.state().phase == .Away && s.why() == "the connection to OpenCode ended" && s.asked.is_empty() && s.texts() == ["a"]
+        for _ in 0..4 { Far.wait(mut s.t.wires, s.t.joins_at ?? 0); s.goes(w) }
+        assert s.why() == DOWN && s.texts() == ["a"] && s.loads == 1
+        // It waits longer each time, and at last always as long.
+        assert s.t.again == MOST_AGAIN
+        change(w, { mut o => o.is_down = false })
+        has(w, "/session/ses_1/permission", "{'data':[]}")
+        says(w, "${user("msg_2", "b")},${user("msg_1", "a")}")
+        Far.wait(mut s.t.wires, s.t.joins_at ?? 0)
+        s.goes(w)
+        assert s.texts() == ["a", "b"] && s.loads == 2 && s.state().phase == .Live && s.state().why is .None && s.t.again == AGAIN
+    }
+}
+
+test "one that is not there at first is waited for" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        change(w, { mut o => o.is_shut = true })
+        let s = sees()
+        s.goes(w)
+        assert s.phux.is_loaded() && s.state().phase == .Away && s.why() == "OpenCode does not take phux's password"
+        change(w, { mut o => o.is_shut = false })
+        says(w, user("msg_1", "a"))
+        Far.wait(mut s.t.wires, s.t.joins_at ?? 0)
+        s.goes(w)
+        assert s.state().phase == .Live && s.texts() == ["a"]
+    }
+}
+
+test "a session that is gone is the end, and nothing is done in it" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        let s = sees()
+        s.goes(w)
+        s.event("session.deleted", ROOT)
+        s.goes(w)
+        let gone = "this session is not there any more"
+        assert s.over == Option.Some(gone.clone())
+        lacks(w, THERE)
+        let late = sees()
+        late.goes(w)
+        assert late.over == Option.Some(gone.clone()) && !late.phux.is_loaded()
+        late.over = .None
+        assert late.tells(w, 1, "a") == "no: $gone" && late.stops(w) == "no: $gone" && posts(w).is_empty()
+    }
+}
+
+test "another OpenCode is refused" {
+    for (status, answer, version) in [(404u16, "{}", "1"), (200, "{'version':'3.0.0'}", "3.0.0"), (200, "{'version':'20.1'}", "20.1")] {
+        let w = world()
+        defer std.sync.Shared.release_mutex<World>(move w)
+        provide { Fake(w) } {
+            answers(w, "GET /info", status, answer)
+            let s = sees()
+            s.goes(w)
+            assert s.over == Option.Some("phux talks with OpenCode 2, and this is OpenCode $version")
+        }
+    }
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        has(w, "/info", "'text'")
+        let s = sees()
+        s.goes(w)
+        assert s.state().phase == .Away && s.why() == "phux does not understand this OpenCode"
+    }
+}
