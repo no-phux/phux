@@ -28,6 +28,7 @@ pub struct State {
 @derive(Eq, Show)
 pub enum Update { Unknown, Current { now: str }, Newer { now: str, next: str }, Installed }
 
+/// LTS still has phux 1.x, which a 2.x refuses to go back to. Only who follows it already is shown it, until it has a 2.x.
 priv const CHANNELS: [(str, str, str); 3] = [
     ("stable", "Stable", "Numbered releases"),
     ("next", "Next", "The newest, before a release"),

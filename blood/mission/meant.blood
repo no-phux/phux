@@ -29,9 +29,9 @@ pub fn Phux.meant(p: Phux, w: World, named: Option<str>) -> Mission needs { Io }
         let (key, name) = w.session(typed)?
         return p.mission_at(key, name)? ?? { fail no("mission_not_found", "the session ${quoted(name)} has no mission", "`phux mission new GOAL -s SESSION` gives it one") }
     }
+    if text(w.me.block, "session") is .Some(own) { for (key, name) in w.sessions { if key == own { if p.mission_at(key, name)? is .Some(m) { return m } } } }
     let all = p.missions(w)?
     if text(w.me.block, "id") is .Some(own) {
-        for m in all { if text(w.me.block, "session") == .Some(m.at.clone()) { return m.clone() } }
         for m in all { if m.tasks.any({ one => one.1.is_open() && one.1.block() == .Some(own.clone()) }) { return m.clone() } }
     }
     if all.len() == 1 { return all[0].clone() }

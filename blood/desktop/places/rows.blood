@@ -53,7 +53,7 @@ pub fn state_of(c: desk.base.Computer) -> str {
 pub fn rows(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
     let all = rows_of(s, f, what)
     let names = desk.base.told_apart([name_of(r) for r in all])
-    for i in 0..all.len() { all[i].name = names[i].clone() }
+    for i in 0..all.len() { all[i].name = std.mem.take(mut names[i]) }
     all
 }
 
@@ -129,6 +129,7 @@ priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
 priv fn channel_rows(current: str) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in CHANNELS {
+        if c.0 == "lts" && current != c.1 { continue }
         if current == c.1 {
             out.push(Row { title: c.1.clone(), detail: "Current · Check for updates", run: .Some(desk.base.named("check-update")), leaves: true })
         } else {

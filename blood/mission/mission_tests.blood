@@ -69,6 +69,10 @@ test "the options stand anywhere before the check, and the check is as it was ty
     let t = typed("done", ["-t", "1", "--note=x", "just", "-t", "2"], takes("done"))?
     assert t.of("--task") == .Some("1") && t.of("--note") == .Some("x") && t.rest == ["just", "-t", "2"]
     assert typed("done", ["-t1", "--", "-x"], takes("done"))?.rest == ["-x"]
+    assert typed("start", ["1", "--", "-x"], takes("start"))?.rest == ["-x"]
+    // Where no program follows, a word may begin with a dash behind it.
+    assert typed("say", ["-t", "1", "--", "-50% faster"], takes("say"))?.words == ["-50% faster"]
+    assert (try typed("add", ["a", "--", "b"], takes("add"))) is .Err(_)
     let (command, rest) = behind(["-s", "work", "add", "TITLE"])
     assert command == "add" && typed(command, rest, takes(command))?.of("--session") == .Some("work")
     for (command, words) in [("add", ""), ("drop", "1 2"), ("say", "x --nope"), ("take", "1 --block")] {
@@ -92,6 +96,8 @@ test "the board says who does what, and a row without words takes no room" {
     b.doers.insert("x", with(with(row, "state", word("ended")), "outcome", record([("ok", flag(false)), ("code", number(3))])))
     assert b.line(t) == "ended with code 3; press Enter in @7 to start it again"
     assert line_of(b.mission) == .Some("2 open tasks: 'a', 'bb'")
+    b.mission.tasks = [(i, Task.new("é".repeat(900), "")) for i in 1..60u64]
+    assert (line_of(b.mission) ?? "").starts_with("59 open tasks: 'éé") && (line_of(b.mission) ?? "").len() < 1100
 }
 
 /// A mission is an opinion, so it is made of what every plugin has.

@@ -2,7 +2,7 @@
 
 Continuum saves the workspace when a client detaches or a pane exits.
 Restoring an archive recreates the layout. Running processes don't survive
-an exit.
+an exit. When the last pane closes, the last archive with panes in it stays.
 
 ```text
 client-detached ─┐

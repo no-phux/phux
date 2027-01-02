@@ -49,6 +49,7 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.recent = a.recents(w)
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
+    a.windows[w].follow_slide()
     a.windows[w].note_split_slide(prev_focus, prev_folded, prev_at)
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list

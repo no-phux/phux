@@ -31,6 +31,20 @@ test "a registry that cannot be read changes nothing" {
     assert a.hosts.len() == 1
 }
 
+test "only a computer with a connection of its own is dialled beside one that is silent" {
+    let a = app_with("")
+    let quic = "{\"hosts\":[{\"name\":\"box\",\"endpoint\":\"quic://box:7\"}]}"
+    registry(mut a, quic.clone())
+    let _ = a.settle()
+    connect(mut a)
+    registry(mut a, move quic)
+    assert a.lines[1].server.two_ways && !a.lines[0].server.two_ways
+    for other in ["\"endpoint\":\"ssh://box\"", "\"endpoint\":\"quic://box:7\",\"role\":\"satellite\""] {
+        registry(mut a, "{\"hosts\":[{\"name\":\"box\",$other}]}")
+        assert !a.lines[1].server.two_ways
+    }
+}
+
 test "a computer on which nothing is open is said to be empty, and left alone" {
     let a = app_with("")
     registry(mut a, "{\"hosts\":[{\"name\":\"box\"}]}")

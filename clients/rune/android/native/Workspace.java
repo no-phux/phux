@@ -42,6 +42,7 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -53,7 +54,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Context of one BloodView. Only its render thread enters the shared phone ABI. */
 final class Workspace extends ContextWrapper {
     // The external event codes in view.c.
-    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6, BACK = 7, PASTE = 8;
+    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6, BACK = 7, PASTE = 8, LOOK = 9;
     final FrameLayout view;
     private final BloodView surface;
     private final View editor;
@@ -63,8 +64,8 @@ final class Workspace extends ContextWrapper {
     private final Activity activity;
     /** The order that the open picker answers, or 0. */
     private int attaching;
-    private final boolean dark;
-    private final float fontScale;
+    /** What the renderer opens with. */
+    private volatile byte[] look;
     private volatile boolean closed;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     /** A file from the cloud can take minutes, and must not keep a connection waiting. */
@@ -98,9 +99,7 @@ final class Workspace extends ContextWrapper {
         name = config.optString("name", "").isEmpty() ? endpoint : config.optString("name");
         String key = config.optString("key_id");
         path = new File(getNoBackupFilesDir(), "workspace/" + key).getPath();
-        dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        fontScale = getResources().getConfiguration().fontScale;
+        look = Look.of(getResources().getConfiguration());
         view = new FrameLayout(this);
         surface = new BloodView(this);
         view.addView(surface);
@@ -117,6 +116,14 @@ final class Workspace extends ContextWrapper {
     /** Goes one level back, or gives the order to leave. False when it has to be left from here. */
     boolean back() { return back.waits() && surface.postEvent(BACK, null); }
     private void backed() { back.taken(); }
+
+    /** Android tells of a turn or a keyboard here too. */
+    void look(Configuration phone) {
+        byte[] now = Look.of(phone);
+        if (Arrays.equals(now, look)) return;
+        look = now;
+        surface.postEvent(LOOK, now);
+    }
 
     void save() { surface.postEvent(SAVE, null); }
 

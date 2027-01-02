@@ -5,12 +5,21 @@ namespace desk.line
 /// directory that no other person can enter.
 pub fn Server.open_door(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if s.handed { s.due = true; return s.ask_way(core, []) }
-    s.door_path = "${s.path[..s.path.rfind("/") ?? 0]}/d${core.now_ns}"
-    match try std.os.unix_listen(s.door_path, 1) {
-        .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; s.door = std.os.into_raw(move fd) },
+    s.door_path = s.door_name(core.now_ns)
+    match open_at(s.door_path) {
+        .Ok(fd) => s.door = fd,
         .Err(e) => return s.no_way(mut core, .Lost, "cannot open a socket at ${s.door_path} (${e.code})"),
     }
     s.ask_way(core, if s.starts && !s.untold { ["--start", "--", s.host.clone(), s.door_path.clone()] } else { ["--", s.host.clone(), s.door_path.clone()] })
+}
+
+pub fn Server.door_name(s: Server, now_ns: u64) -> str { "${s.path[..s.path.rfind("/") ?? 0]}/d${now_ns}" }
+
+pub fn open_at(path: str) -> Result<i32, std.os.Errno> needs { std.os.Libc } {
+    match try std.os.unix_listen(path, 1) {
+        .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; .Ok(std.os.into_raw(move fd)) },
+        .Err(e) => .Err(e),
+    }
 }
 
 priv fn Server.ask_way(mut s: Server, core: bphux.state.Core, move words: Vec<str>) -> bool {
@@ -24,8 +33,12 @@ priv fn Server.ask_way(mut s: Server, core: bphux.state.Core, move words: Vec<st
 /// `fd` is the way that `calls` asked for. It is closed if nobody waits for it any longer.
 pub fn Server.take_way(mut s: Server, fd: i32) needs { std.os.Libc } {
     let way = std.os.from_raw(fd)
-    if !s.due { std.os.close_quiet(move way); return }
     std.os.set_nonblocking(way) ?? {}
+    if !s.due {
+        let raw = std.os.into_raw(move way)
+        if !s.take_beside(raw) { std.os.close_quiet(std.os.from_raw(raw)) }
+        return
+    }
     s.due = false
     s.fd = std.os.into_raw(move way)
     s.rx.clear()
@@ -33,19 +46,38 @@ pub fn Server.take_way(mut s: Server, fd: i32) needs { std.os.Libc } {
 }
 
 pub fn Server.shut_door(mut s: Server) needs { std.os.Libc } {
-    if s.door < 0 { return }
-    std.os.close_quiet(std.os.from_raw(s.door))
-    s.door = -1
-    std.os.unlink(s.door_path) ?? {}
+    shut(mut s.door, s.door_path)
+}
+
+pub fn shut(mut door: i32, path: str) needs { std.os.Libc } {
+    if door < 0 { return }
+    std.os.close_quiet(std.os.from_raw(door))
+    door = -1
+    std.os.unlink(path) ?? {}
+}
+
+/// Who called there, once somebody did.
+pub fn called(door: i32) -> Option<i32> needs { std.os.Libc } {
+    let at = std.os.from_raw(door)
+    let got = try std.os.unix_accept(at)
+    let _ = std.os.into_raw(move at)
+    let .Ok(fd) = move got else { return .None }
+    std.os.set_nonblocking(fd) ?? {}
+    .Some(std.os.into_raw(move fd))
+}
+
+/// Reads what a way said so far. True when it is over.
+pub fn read_way(way: i32, mut rx: std.bytes.Bytes) -> bool needs { std.os.Libc } {
+    let fd = std.os.from_raw(way)
+    let got = try rx.read_from_fd_upto(fd, READ)
+    let _ = std.os.into_raw(move fd)
+    match got { .Ok(n) => n == 0, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
 }
 
 pub fn Server.wait_at_door(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    let door = std.os.from_raw(s.door)
-    let got = try std.os.unix_accept(door)
-    let _ = std.os.into_raw(move door)
-    match move got {
-        .Ok(fd) => { std.os.set_nonblocking(fd) ?? {}; s.fd = std.os.into_raw(move fd) },
-        .Err(_) => return if core.now_ns < s.opened_ns + OPENS_NS { false } else { s.no_way(mut core, .Lost, "${s.host} did not answer") },
+    match called(s.door) {
+        .Some(fd) => s.fd = fd,
+        .None => return if core.now_ns < s.opened_ns + OPENS_NS { false } else { s.no_way(mut core, .Lost, "${s.host} did not answer") },
     }
     s.shut_door()
     s.rx.clear()
@@ -55,10 +87,7 @@ pub fn Server.wait_at_door(mut s: Server, mut core: bphux.state.Core) -> bool ne
 
 /// Its first line is empty when the way is open. Else it says how it stands, and why.
 pub fn Server.hear_way(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    let fd = std.os.from_raw(s.fd)
-    let got = try s.rx.read_from_fd_upto(fd, READ)
-    let _ = std.os.into_raw(move fd)
-    let over = match got { .Ok(n) => n == 0, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+    let over = read_way(s.fd, mut s.rx)
     let .Some(end) = first_break(s.rx.view_of()) else {
         return if over { s.no_way(mut core, .Lost, "the way to ${s.host} was lost") } else { core.now_ns >= s.opened_ns + OPENS_NS && s.no_way(mut core, .Lost, "${s.host} did not answer") }
     }
@@ -83,7 +112,7 @@ pub fn Server.late_word(mut s: Server, mut core: bphux.state.Core) -> bool needs
     true
 }
 
-priv fn first_break(b: [u8]) -> Option<u64> { for i in 0..b.len { if b[i] == 10 { return .Some(i) } }; .None }
+pub fn first_break(b: [u8]) -> Option<u64> { for i in 0..b.len { if b[i] == 10 { return .Some(i) } }; .None }
 
 priv const APP_TOO_OLD: str = "this phux is too old"
 
@@ -112,9 +141,9 @@ pub fn Server.no_way(mut s: Server, mut core: bphux.state.Core, how: desk.base.S
     !same
 }
 
-/// The program that should have called has ended without doing so.
-pub fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str) needs { Io } {
-    if !s.is_opening() { return }
+/// The program that should have called at `door` has ended without doing so. A way that is handed over has no door.
+pub fn Server.never_called(mut s: Server, mut core: bphux.state.Core, door: str, said: str) needs { Io } {
+    if s.ended_beside(door) || !s.is_opening() || s.door_path != door { return }
     if s.starts && !s.untold && said.contains(NO_START) { s.untold = true; let _ = s.again(mut core); return }
     if said.contains(UNKNOWN) { let _ = s.no_way(mut core, .Old, APP_TOO_OLD); return }
     let _ = s.no_way(mut core, .Lost, if said.is_empty() { "phux cannot be started here, and the way to ${s.host} is its work" } else { said })
