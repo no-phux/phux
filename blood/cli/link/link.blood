@@ -44,6 +44,9 @@ pub fn Link.version(l: Link) -> str {
 /// The address of a block of this server.
 pub fn Link.address(l: Link, alias: wire.Alias) -> phux.address.Address { phux.address.Address.of(alias, l.home) }
 
+/// A target as it was written here, of which its server knows only what stands behind the computer.
+pub fn Link.written(l: Link, target: str) -> str { if l.home is .On(computer) { "${computer}/${target}" } else { target.clone() } }
+
 /// ` on 'box'`, for a sentence.
 pub fn Link.there(l: Link) -> str { if l.home is .On(computer) { " on '${computer}'" } else { "" } }
 

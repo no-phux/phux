@@ -94,29 +94,40 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io, terminal.Sys } fail
 
 /// Asks, or reads an answer that is there.
 priv fn asks(c: Ask, mut out: phux.Out, mut l: phux.link.Link, of: phux.link.Found) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (ask, said) = begun(c, mut l, of)?
+    let ask = if c.question is .Some(question) { asked(mut l, of, c, question)? } else { c.named() }
+    let said = c.said(of, ask)
     if c.question is .None { return ends(mut out, said, l.became_of(of, ask)?)? }
     if out.json { out.line(document(said)); return 0 }
-    out.line("reported ask ${ask.id} to ${of.at.there()}")
+    out.line("reported ask ${ask.id} to ${of.at.text()}")
     // A server that keeps no answers gave it no number.
     if ask.revision is .Some(_) && !c.for_program { out.say(.Info, "${command(ask, of)} reads the answer") }
     0
 }
 
-/// The question that this is about, which may be a new one.
-priv fn begun(c: Ask, mut l: phux.link.Link, of: phux.link.Found) -> (phux.link.AskRef, Said) needs { phux.Io } fails { phux.Refusal } {
-    let said = Said { terminal: of.at.there(), id: "" }
-    let ask = match c.question {
-        .Some(question) => asked(mut l, of, c, question)?,
-        .None => phux.link.AskRef { id: (c.result ?? "").clone() },
+/// The question whose answer is read.
+priv fn Ask.named(c: Ask) -> phux.link.AskRef { phux.link.AskRef { id: (c.result ?? "").clone() } }
+
+/// What is asked.
+priv fn Ask.words(c: Ask, question: str) -> phux.link.Asked needs { std.sys.Process } {
+    let id = c.id ?? ""
+    phux.link.Asked {
+        id: if id.is_empty() { "ask-${std.sys.Process.pid()}" } else { id.clone() },
+        question: question.clone(),
+        suggestions: c.suggestions.clone(),
+        for_program: if c.for_program { .Some(true) } else { .None },
     }
-    said.id = ask.id.clone()
+}
+
+/// What a script reads of it.
+priv fn Ask.said(c: Ask, of: phux.link.Found, ask: phux.link.AskRef) -> Said {
+    let said = Said { terminal: of.at.text(), id: ask.id.clone() }
     if c.question is .Some(question) { said.event = .Some(.Asked); said.question = .Some(question.clone()); said.suggestions = .Some(c.suggestions.clone()) }
-    (ask, said)
+    said
 }
 
 priv fn waits(c: Ask, mut out: phux.Out, mut l: phux.link.Link, of: phux.link.Found, until: u64, stopped: std.sys.SignalWatcher) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (ask, said) = begun(c, mut l, of)?
+    let ask = if c.question is .Some(question) { l.ask_unless(of, c.words(question), stopped)? } else { c.named() }
+    let said = c.said(of, ask)
     let state = match l.answer_to(of, ask, until, stopped)? {
         .Some(state) => state,
         .None => if std.sys.Clock.now() < until { l.unask(of, ask)? } else { l.stops_waiting(of, ask) ?? { fail phux.refused("timed_out", "nobody has answered it yet, and it stays open", "`${command(ask, of)}` reads the answer", 124) } },
@@ -132,7 +143,7 @@ priv fn ends(mut out: phux.Out, said: Said, state: phux.link.AskState) -> u8 nee
 }
 
 /// What prints its answer.
-priv fn command(ask: phux.link.AskRef, of: phux.link.Found) -> str { "phux ask --result ${ask.id} ${of.at.there()}" }
+priv fn command(ask: phux.link.AskRef, of: phux.link.Found) -> str { "phux ask --result ${ask.id} ${of.at.text()}" }
 
 /// Integrations that are out there refuse one without `elapsed_seconds`.
 priv fn document(s: Said) -> str {
@@ -142,9 +153,7 @@ priv fn document(s: Said) -> str {
 }
 
 priv fn asked(mut l: phux.link.Link, of: phux.link.Found, c: Ask, question: str) -> phux.link.AskRef needs { phux.Io } fails { phux.Refusal } {
-    let id = (c.id ?? "").clone()
-    if id.is_empty() { id = "ask-${std.sys.Process.pid()}" }
-    match try l.ask(of, phux.link.Asked { id: id.clone(), question: question.clone(), suggestions: c.suggestions.clone(), for_program: if c.for_program { .Some(true) } else { .None } }) {
+    match try l.ask(of, c.words(question)) {
         .Ok(ask) => ask,
         .Err(no) => {
             let why = no.clone()

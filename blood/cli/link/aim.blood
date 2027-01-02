@@ -118,7 +118,7 @@ pub fn Link.one(mut l: Link, said: phux.words.Target, found: Vec<wire.Match>) ->
     let all: Vec<str> = []
     for m in found {
         let f = l.named(m)?
-        all.push("${f.at.there()} ${phux.plain(f.name ?? f.made_by.flavor.text())}")
+        all.push("${f.at.text()} ${phux.plain(f.name ?? f.made_by.flavor.text())}")
     }
     fail phux.refused("ambiguous_target", "`${said.text()}` could mean ${found.len()} blocks: ${std.text.join(all, ", ")}; name one of them", "", 2)
 }

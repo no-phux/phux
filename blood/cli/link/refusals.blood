@@ -11,12 +11,23 @@ pub fn refusal(why: phux.line.Trouble) -> phux.Refusal {
         .NotLetIn(_) => phux.refused("permission_denied", text, "", 2),
         .Old => old(""),
         .Newer => phux.refused("unsupported_server", text, "", 1),
-        .Unreached { .. } | .Broke(_) | .Over(_) | .Away(_) | .Dismissed =>
+        .Unreached { .. } | .Broke(_) | .Over(_) | .Away(_) | .Dismissed | .Stopped =>
             phux.refused("server_disconnected", text, "`phux status` says whether the server still runs", 1),
         .Silent(_) => phux.refused("timeout", text, "`phux doctor` looks for what is wrong", 4),
         .Nonsense(_) => phux.refused("transport", text, "", 1),
     }
 }
+
+/// It runs a phux 2.0 that could not read a request with something newer in it. Nothing was done then.
+pub fn older(computer: str) -> phux.Refusal {
+    let (whose, remedy) = if computer.is_empty() { ("the server", "`phux upgrade` replaces it, and what runs in it goes on") } else { ("phux on '${computer}'", "run `phux update` there") }
+    let r = phux.refused("unsupported_server", "${whose} is older than this phux and does not know all that was asked, so nothing was done", remedy, 2)
+    r.is_older = true
+    r
+}
+
+/// How each 2.0 server begins when it does not know a part of a request.
+priv const NOT_KNOWN: str = "this build does not know "
 
 /// The server here does not get to the computer that a target names.
 pub fn no_way(why: str) -> phux.Refusal {
@@ -32,6 +43,7 @@ pub fn old(computer: str) -> phux.Refusal {
 }
 
 priv fn of_server(no: server.Failed) -> phux.Refusal {
+    if no.code is .Unsupported && no.refusal is .None && no.message.starts_with(NOT_KNOWN) { return older("") }
     let gone = no.code is .NotFound
     let code = if no.outcome == .Some(.Unknown) { "outcome_unknown" } else if gone { "no_such_target" } else if no.code is .PermissionDenied { "permission_denied" } else { "cli_error" }
     let reason = if no.refusal is .Some(r) { r.reason.clone() } else { "" }

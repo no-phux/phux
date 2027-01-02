@@ -25,7 +25,7 @@ pub fn run(c: Seen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     if all.is_empty() { fail phux.refused("no_such_target", "it has just gone", "", 1) }
     // As far as now: the server takes a later time for that.
     l.looked([wire.LookedAt { block: f.block, up_to: wire.Stamp { n: std.u64.MAX } } for f in all])?
-    if out.json { out.answer(Marked { terminals: [f.at.there() for f in all] }) }
+    if out.json { out.answer(Marked { terminals: [f.at.text() for f in all] }) }
     0
 }
 

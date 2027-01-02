@@ -70,7 +70,7 @@ priv fn questions(c: Questions, mut out: phux.Out) -> u8 needs { phux.Io } fails
 
     let (l, rest) = phux.link.of_read(mut out, c.target)?
     let of = l.block(rest)?
-    out.line(std.json.encode_pretty(Open { terminal: of.at.there(), questions: [phux.link.Question.of(a) for a in asks_of(mut l, of)?] }))
+    out.line(std.json.encode_pretty(Open { terminal: of.at.text(), questions: [phux.link.Question.of(a) for a in asks_of(mut l, of)?] }))
     0
 }
 
@@ -100,20 +100,20 @@ priv fn answer(c: Answer, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     }
     match said.verdict {
         .Taken => {},
-        .TooLate => fail phux.refused(REFUSED, "${of.at.there()}: somebody else was first", "", 1),
-        .Refused => fail phux.refused(REFUSED, said.why ?? "${of.at.there()} refused the answer", "", 1),
+        .TooLate => fail phux.refused(REFUSED, "${of.at.text()}: somebody else was first", "", 1),
+        .Refused => fail phux.refused(REFUSED, said.why ?? "${of.at.text()} refused the answer", "", 1),
         // It may have arrived, so it is not to be sent again.
-        _ => fail phux.refused("outcome_unknown", "${of.at.there()}: nobody can say whether the answer was taken", "", 1),
+        _ => fail phux.refused("outcome_unknown", "${of.at.text()}: nobody can say whether the answer was taken", "", 1),
     }
     let answer = shown(ask, c)
-    if out.json { out.answer(Answered { terminal: of.at.there(), ask: phux.link.Question.of(ask), answer, source, operation_id: operation.text() }) }
-    else { out.line("answered ${phux.quoted(ask.title)} on ${of.at.there()}: ${answer}") }
+    if out.json { out.answer(Answered { terminal: of.at.text(), ask: phux.link.Question.of(ask), answer, source, operation_id: operation.text() }) }
+    else { out.line("answered ${phux.quoted(ask.title)} on ${of.at.text()}: ${answer}") }
     0
 }
 
 /// The question that was read is not open. Says which ones are, so that nobody takes one for the other.
 priv fn not_asked(of: phux.link.Found, id: str, now: Vec<wire.Ask>) -> phux.Refusal {
-    let at = of.at.there()
+    let at = of.at.text()
     let message = "${at} is not asking ${phux.quoted(id)}"
     if !now.is_empty() { message.push(": it now asks ${std.text.join([phux.quoted(a.title) for a in now], " and ")}") }
     for a in now { if a.id.text() == id { message = "${at} changed its question ${phux.quoted(id)}: it now asks ${phux.quoted(a.title)}"; break } }

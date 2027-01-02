@@ -48,7 +48,7 @@ pub fn run(c: OpenUrl, mut out: phux.Out) -> u8 needs { phux.Io, terminal.Sys } 
 }
 
 priv fn asked(mut l: phux.link.Link, own: phux.link.Found, what: phux.link.Asked, stopped: std.sys.SignalWatcher) -> phux.link.AskState needs { phux.Io } fails { phux.Refusal } {
-    let ask = l.ask(own, what)?
+    let ask = l.ask_unless(own, what, stopped)?
     l.answer_to(own, ask, std.sys.Clock.now() + phux.link.LINK_WITHIN, stopped)? ?? l.unask(own, ask)?
 }
 

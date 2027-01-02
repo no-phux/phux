@@ -33,10 +33,13 @@ pub struct Moved {
     pub schema_version: u32 = 1,
     pub operation: str,
     pub source_terminal_id: u32,
+    pub source_at: str,
     pub source_block: str,
-    /// Without the two, it went to a session.
+    /// Without these, it went to a session.
     @std.Json(omit_empty: true)
     pub target_terminal_id: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    pub target_at: Option<str> = .None,
     @std.Json(omit_empty: true)
     pub target_block: Option<str> = .None,
 }
@@ -44,19 +47,20 @@ pub struct Moved {
 pub fn run(c: Mv, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let (l, from, to) = phux.link.of_both(mut out, c.source, c.dest)?
     let source = l.block(from)?
-    let (source_terminal_id, source_block) = phux.layout.named(source)
-    let said = Moved { operation: "move-pane", source_terminal_id, source_block }
+    let (source_terminal_id, source_at, source_block) = phux.layout.named(source)
+    let said = Moved { operation: "move-pane", source_terminal_id, source_at, source_block }
     if phux.link.read(to)? is .Named(name) {
         if l.session_called(name)? is .Some(line) {
             let at: wire.PlaceAt = .NewTab(wire.PlaceAtNewTab { session: line.session.key })
-            let sentence = "moved ${source.at.there()} to ${line.session.name}"
+            let sentence = "moved ${source.at.text()} to ${line.session.name}"
             return phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, sentence, mut out)?
         }
     }
     let target = l.block(to)?
-    let (number, key) = phux.layout.named(target)
+    let (number, name, key) = phux.layout.named(target)
     said.target_terminal_id = .Some(number)
+    said.target_at = .Some(name)
     said.target_block = .Some(key)
     let at = phux.layout.beside(target.block.block, c.split, c.ratio)?
-    phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, "moved ${source.at.there()} beside ${target.at.there()}", mut out)?
+    phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, "moved ${source.at.text()} beside ${target.at.text()}", mut out)?
 }

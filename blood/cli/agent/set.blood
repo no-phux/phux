@@ -108,8 +108,8 @@ priv fn set(c: Set, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
         if is_plain { record.name = name_apart(mut l, of, name, had.name)?; said.name = .Some(record.name.clone()) } else { let _ = l.change(.BlockRename(wire.OpBlockRename { block: of.block.block, name: .Some(name) }), [])? }
     }
     declare(mut l, of.block.block, .Some(said))?
-    if out.json { out.answer(Written { action: "set", terminal: of.at.there(), record: .Some(record) }) }
-    else { out.line("${of.at.there()}\t${std.json.encode(record)}") }
+    if out.json { out.answer(Written { action: "set", terminal: of.at.text(), record: .Some(record) }) }
+    else { out.line("${of.at.text()}\t${std.json.encode(record)}") }
     0
 }
 
@@ -148,9 +148,9 @@ priv fn clear(c: Clear, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     declare(mut l, of.block.block, kept)?
     if kept is .Some(k) && k.name is .Some(name) {
         out.say(.Warn, "the name ${name} stays: PHUX_AGENT_KIND says that an agent clears it")
-        out.hint("run `env -u PHUX_AGENT_KIND phux agent clear ${of.at.there()}` to take it away")
+        out.hint("run `env -u PHUX_AGENT_KIND phux agent clear ${of.at.text()}` to take it away")
     }
-    if out.json { out.answer(Written { action: "clear", terminal: of.at.there(), record: .None }) } else { out.line("${of.at.there()}\t-") }
+    if out.json { out.answer(Written { action: "clear", terminal: of.at.text(), record: .None }) } else { out.line("${of.at.text()}\t-") }
     0
 }
 

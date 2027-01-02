@@ -102,7 +102,7 @@ priv fn reached(c: Ls, mut out: phux.Out) -> (phux.link.Link, Option<str>) needs
     let .Some(typed) = c.session else { return (phux.link.at(mut out, c.remote, false)?, .None) }
     if c.remote.remote is .Some(_) { return (phux.link.at(mut out, c.remote, false)?, c.session.clone()) }
     let (way, session) = phux.far.listed(mut out, typed)?
-    (phux.link.to(mut out, way, false)?, session)
+    (phux.link.about(mut out, way, false)?, session)
 }
 
 /// Sessions as people have them in order. The one that new blocks fall into is last.

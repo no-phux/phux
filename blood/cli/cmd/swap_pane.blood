@@ -25,8 +25,10 @@ pub struct Swapped {
     pub schema_version: u32 = 1,
     pub operation: str,
     pub first_terminal_id: u32,
+    pub first_at: str,
     pub first_block: str,
     pub second_terminal_id: u32,
+    pub second_at: str,
     pub second_block: str,
 }
 
@@ -34,9 +36,9 @@ pub fn run(c: SwapPane, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     let (l, a, b) = phux.link.of_both(mut out, c.first, c.second)?
     let first = l.block(a)?
     let second = l.block(b)?
-    let (first_terminal_id, first_block) = phux.layout.named(first)
-    let (second_terminal_id, second_block) = phux.layout.named(second)
-    let said = Swapped { operation: "swap-pane", first_terminal_id, first_block, second_terminal_id, second_block }
+    let (first_terminal_id, first_at, first_block) = phux.layout.named(first)
+    let (second_terminal_id, second_at, second_block) = phux.layout.named(second)
+    let said = Swapped { operation: "swap-pane", first_terminal_id, first_at, first_block, second_terminal_id, second_at, second_block }
     let op = wire.Op.Swap(wire.OpSwap { a: first.block.block, b: second.block.block })
-    phux.layout.done(mut l, op, second, said, "swapped ${first.at.there()} and ${second.at.there()}", mut out)?
+    phux.layout.done(mut l, op, second, said, "swapped ${first.at.text()} and ${second.at.text()}", mut out)?
 }
