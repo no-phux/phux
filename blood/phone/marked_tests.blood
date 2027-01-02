@@ -1,0 +1,62 @@
+/// What an input method still puts together, until its word is done: on the line of a conversation and in a pane.
+namespace phone
+
+/// The same turn as `drawn`, in a pane whose program has the keyboard. What stands in the box at its cursor then, as a
+/// reader of the screen gets it, and after `|` what left for the program.
+priv fn boxed(handle: u64, marked: [str], keys: [bphux.state.Key]) -> str {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return "" }
+    defer std.hot.box_put<Held>(handle, move h)
+    let changed = h.fit()
+    if h.app.tick() { changed = true }
+    if h.app.catch_up(changed) { changed = true }
+    if h.pace.draws(h.app.news(changed), h.app.now) { h.surface.window.invalidate() }
+    if h.surface.window.wants_frame_now() {
+        let _ = h.surface.window.step_with(h.app, mut h.view, ui.OutlineText {}, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+    }
+    let seen = desk.edge.outline_text(h.surface.window.a11y)
+    let shown = ""
+    for m in marked { if seen.contains("  ${m}, text @ ") { shown = m.clone() } }
+    "${shown}|${h.app.lines[0].core.typed_out(keys)}"
+}
+
+test "what an input method put together is gone once its word is done, and each word is typed once" {
+    provide { std.sys.Host } {
+        // The calls of the phone's own app, then the line of a conversation, and the box of a pane with what its program got.
+        let steps: Vec<(str, str, str)> = [
+            ("marked 하", "하|", "하|"), ("done 한", "한|", "|1:한 "),
+            // Other letters take their place, and they end with nothing.
+            ("marked に", "한に|", "に|"), ("marked にほ", "한にほ|", "にほ|"), ("marked no more", "한|", "|"),
+            // The first word of several is done, and the rest is put together on.
+            ("marked にほんご", "한にほんご|", "にほんご|"), ("done 日本 + marked ご", "한日本ご|", "ご|1:日本 "), ("done 語", "한日本語|", "|1:語 "),
+            // A key ends it: the keyboard gives the word, and then the key.
+            ("marked か", "한日本語か|", "か|"), ("done か + Left", "한日本語|か", "|1:か 1: "),
+            ("marked き", "한日本語き|か", "き|"), ("done き + Enter", "|", "|1:き 1: "),
+        ]
+        let marked = ["하", "に", "にほ", "にほんご", "ご", "か", "き"]
+        let keys: Vec<bphux.state.Key> = [desk.base.text_key(word) for word in ["한", "日本", "語", "か", "き"]]
+        for named in [ui.KeyIn.Left, ui.KeyIn.Enter] { if desk.base.key_press(named, ui.Mods {}, .Down, true) is .Some(k) { keys.push(k) } }
+        let wrong: Vec<str> = []
+        for (phone, place) in [("the iPhone", "line"), ("the iPhone", "pane"), ("Android", "line"), ("Android", "pane")] {
+            let none: [u8] = []
+            let handle = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            if place == "line" { with_talk(handle) } else { with_pane(handle) }
+            while drawn(handle) is .Some(_) {}
+            for (what, line, pane) in steps {
+                for call in what.split(" + ") {
+                    if call == "Left" { event(handle, ui.engine.EV_KEY, 0, ui.engine.HOST_KEY_LEFT, 0, 1) }
+                    else if call == "Enter" { event(handle, ui.engine.EV_KEY, 0, ui.engine.HOST_KEY_ENTER, 0, 1) }
+                    else if call == "marked no more" { write(handle, b"", false, 0, 0) }
+                    else if call.starts_with("marked ") {
+                        let text = std.bytes.of_str(call[7..])
+                        write(handle, text, false, text.len().to_u32(), text.len().to_u32())
+                    }
+                    else { write(handle, std.bytes.of_str(call[5..]), true, 0, 0) }
+                }
+                let now = if place == "line" { drawn(handle) ?? "not drawn" } else { boxed(handle, marked, keys) }
+                if now != (if place == "line" { line } else { pane }) { wrong.push("${phone}, ${place}, ${what}: ${now}") }
+            }
+            std.hot.box_drop<Held>(handle)
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    }
+}

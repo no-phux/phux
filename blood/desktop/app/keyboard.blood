@@ -7,6 +7,8 @@ priv fn only_types(a: App, e: Event) -> bool {
     let line = a.keyed(w) ?? { return false }
     if !a.windows[w].areas.list.chosen.tabs.is_empty() { return false }
     if a.waits(line) is .Some(_) || a.windows[w].top() is .Some(_) || a.windows[w].facts.selection is .Some(_) || a.windows[w].areas.pane.ctrl { return false }
+    // The box of an input method at the cursor goes with its word.
+    if !a.windows[w].areas.pane.composing.is_empty() { return false }
     let n = a.numbered(line) ?? { return false }
     let on = a.lines[n].core.client.focus() ?? { return false }
     // Typing goes back to the newest rows.
