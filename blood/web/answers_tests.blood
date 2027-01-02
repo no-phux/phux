@@ -1,0 +1,70 @@
+/// What a command of the page waits for: the terminal client's loop takes it from the core after a turn, and so
+/// does the page's.
+namespace web
+
+/// What covers the panes: the title of a list or a card, the words of a box that waits. Empty for nothing.
+priv fn covers(tab: u64) -> str {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    match t.core.client.overlay {
+        .None => "",
+        .Some(.Menu { title, .. }) => title.clone(),
+        .Some(.Card { title, .. }) => title.clone(),
+        .Some(.Wait { text }) => text.clone(),
+        .Some(_) => "something else",
+    }
+}
+
+priv fn says(tab: u64, text: str) -> bool {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    t.core.client.notices.any { n => n.text.contains(text) }
+}
+
+/// The server has looked through all panes for `text`, and found these lines in pane 1.
+priv fn found(tab: u64, text: str, lines: [str]) {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    let pane = bphux.state.PaneId.local(1)
+    t.core.find_in = [(pane.clone(), "work")]
+    t.core.hunt = .Some(bphux.state.Hunt {
+        text: text.clone(), each: 20, most: 500,
+        lines: [bphux.state.FoundLine { pane: pane.clone(), up: 3, text: l.clone(), at: 0, count: 1 } for l in lines],
+    })
+}
+
+/// The server has listed a folder for a new tab.
+priv fn listed(tab: u64) {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    t.core.listed = .Some(bphux.state.Folder { path: "/home/me", parent: .Some("/home"), entries: [("src", false)] })
+}
+
+test "what a search of all panes found is listed, and that it found nothing is said" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND) && hear(tab, shown(tab, 1), SECOND)
+    let _ = step(tab, SECOND, 0)
+    found(tab, "zzzz", [])
+    let _ = step(tab, 2 * SECOND, 0)
+    assert covers(tab) == "" && says(tab, "No pane shows \"zzzz\".")
+    let before = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut before)
+    found(tab, "needle", ["needle in the hay"])
+    let _ = step(tab, 2 * SECOND, 0)
+    assert covers(tab) == "\"needle\" in all panes"
+    // It is drawn too, with nothing else to draw.
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    assert letters(cells).contains("needle in the hay")
+}
+
+test "a folder that the server listed for a new tab is shown" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND) && hear(tab, shown(tab, 1), SECOND)
+    let _ = step(tab, SECOND, 0)
+    listed(tab)
+    let _ = step(tab, 2 * SECOND, 0)
+    assert covers(tab) == "New tab in folder"
+}

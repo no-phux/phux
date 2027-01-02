@@ -242,6 +242,7 @@ pub fn step(handle: u64, now_ns: u64, local_secs: i64) -> u32 {
 priv fn Tab.act(mut t: Tab) {
     let now = t.core.now_ns
     if t.input.wake(t.core.client) is .Some(at) { if now >= at { for a in t.input.tick(t.core.client, now) { t.core.act(a); t.whole = true } } }
+    if bphux.net.answers(mut t.core) { t.whole = true }
     if t.core.placed { t.leave_out() }
     while t.core.placed && t.core.go is .None && t.input.next(t.core.client, t.screen, now) is .Some(acts) {
         // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.

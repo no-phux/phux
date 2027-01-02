@@ -193,6 +193,19 @@ priv fn scrolled(c: bphux.state.Client) -> bool {
     if c.pane(id) is .Some(p) { p.scroll != 0 } else { false }
 }
 
+/// Shows what the server answered to a command: the lines of a search, a folder. The page has a loop of its
+/// own, and takes them here too. Whether there was any.
+pub fn answers(mut core: bphux.state.Core) -> bool {
+    let any = false
+    if core.hunt is .Some(found) && found.done() { if std.mem.take(mut core.hunt) is .Some(h) {
+        // Someone who has opened something else since is not interrupted.
+        if core.client.overlay is .None { core.act(bphux.input.found(h, core.find_in)) }
+        any = true
+    } }
+    if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); any = true }
+    any
+}
+
 /// Carries out what was typed, one thing at a time: each is read against what the one before did.
 /// Keys typed ahead of a session that is still coming stay queued for it, and so do those typed
 /// ahead of the plugins, which may be about them.
@@ -210,12 +223,7 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     if ui.input.wake(core.client) is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }
-    if core.hunt is .Some(found) && found.done() { if std.mem.take(mut core.hunt) is .Some(h) {
-        // Someone who has opened something else since is not interrupted.
-        if core.client.overlay is .None { core.act(bphux.input.found(h, core.find_in)) }
-        ui.dirty = true
-    } }
-    if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
+    if answers(mut core) { ui.dirty = true }
     if core.placed && !ui.typing.said.is_empty() {
         // The end of a command is not to run without its start.
         let _ = core.drop_typed()
