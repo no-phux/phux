@@ -160,3 +160,109 @@ test "the line of a conversation is its pane's, and a tap on it brings the keybo
         }
     }
 }
+
+/// What Android's own app orders of its keyboard after a tap, as `keyboard` of its `view.c` has it: the keyboard for what
+/// the finger landed on (1 a pane, 2 a field) when that takes the letters, and else only what is new since `was`.
+priv fn ordered(on: u32, to: u32, was: u32) -> str {
+    if on != 0 && on == to { "comes" } else if to == was || to == 1 { "as it was" } else if to == 2 { "comes" } else { "goes" }
+}
+
+/// Pane 1 asks something that a word or a button answers.
+priv fn asked(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.app.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?", answers: ["yes", "no"] })
+    std.hot.box_put<Held>(handle, move h)
+}
+
+/// The middle of the field that has the keyboard of `ui`, or else of the first field that the view shows.
+priv fn in_field(handle: u64) -> Option<(f32, f32)> {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return .None }
+    defer std.hot.box_put<Held>(handle, move h)
+    let s: view ui.Scene<desk.app.Event> = h.surface.window
+    if ui.engine.current_field(s, s.eph.focus) is .Some(_) && s.rect_of(s.eph.focus) is .Some(r) { return .Some((r.x + r.w / 2.0, r.y + r.h / 2.0)) }
+    let a: view ui.engine.Access = s.a11y
+    for p in desk.edge.outline(a) {
+        let n = a.curr.nodes[p.at]
+        if n.role is .TextField { return .Some((p.x + n.bounds.w / 2.0, p.y + n.bounds.h / 2.0)) }
+    }
+    .None
+}
+
+/// The middles of the buttons that the view shows now, each with its name. The name of a pane is typed over the buttons
+/// of its header: what lies under the field that has the keyboard is out of reach, and left out.
+priv fn buttons(handle: u64) -> Vec<(str, f32, f32)> {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return [] }
+    defer std.hot.box_put<Held>(handle, move h)
+    let s: view ui.Scene<desk.app.Event> = h.surface.window
+    let over = s.rect_of(s.eph.focus) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    let all: Vec<(str, f32, f32)> = []
+    for p in desk.edge.outline(s.a11y) {
+        let n = s.a11y.curr.nodes[p.at]
+        let (x, y) = (p.x + n.bounds.w / 2.0, p.y + n.bounds.h / 2.0)
+        if s.a11y.speak(n.id).ends_with(", button") && !over.contains(x, y) { all.push((s.a11y.speak(n.id), x, y)) }
+    }
+    all
+}
+
+test "a tap on a field brings the keyboard that Android's Back put away, and a button beside the field does not" {
+    provide { std.sys.Host } {
+        // How each field comes: what the phone's app runs by name, and what a finger taps.
+        let fields: Vec<(str, Vec<str>)> = [
+            ("the answer to a question", ["run waiting"]),
+            ("Find", ["tap More", "tap Find"]),
+            ("the name of a pane", ["tap More", "tap Pane Options", "tap Rename Pane"]),
+            ("the search of the settings", ["run settings", "tap the field"]),
+            ("the name of a new session", ["run new-session"]),
+        ]
+        let wrong: Vec<str> = []
+        for (field, steps) in fields {
+            let none: [u8] = []
+            let handle = open_at(true, none, "/tmp/none")
+            with_pane(handle)
+            asked(handle)
+            pictured(handle)
+            hand(handle, 59.0, 0.0, 34.0, 0.0, false)
+            turned(handle)
+            // A tap on the field itself comes last: Back has put the keyboard away before it.
+            let all = steps.clone()
+            all.push("Back")
+            all.push("tap the field")
+            let n: u64 = 0
+            for what in all {
+                n += 1
+                let time = n * 1_000_000_000
+                let was = writes(handle)
+                if what.starts_with("run ") { run(handle, std.bytes.of_str(what[4..])) }
+                else if what == "Back" {
+                    // The field has the letters as it comes, and the keyboard with them. Android puts that away at Back
+                    // by itself, and says only how much room there is again: the field keeps the letters.
+                    hand(handle, 59.0, 0.0, 336.0, 0.0, true)
+                    turned(handle)
+                    hand(handle, 59.0, 0.0, 34.0, 0.0, false)
+                    if was != 2 || writes(handle) != 2 { wrong.push("${field}: the letters were for ${was}, and for ${writes(handle)} after Back") }
+                } else {
+                    let at: Option<(f32, f32)> = if what == "tap the field" { in_field(handle) } else { button(handle, what[4..]) }
+                    let (x, y) = at ?? { wrong.push("${field}, ${what}: is not there"); continue }
+                    let (a, b) = ((x * 16.0).round().to_i32(), (y * 16.0).round().to_i32())
+                    let on: u32 = if pane_at(handle, x, y) { 1 } else if field_at(handle, x, y) { 2 } else { 0 }
+                    event(handle, ui.engine.EV_MOVE, 0, a, b, time)
+                    event(handle, ui.engine.EV_DOWN, 0, a, b, time)
+                    turned(handle)
+                    event(handle, ui.engine.EV_UP, 0, a, b, time)
+                    let now = ordered(on, writes(handle), was)
+                    if n == all.len() && now != "comes" { wrong.push("${field}, a tap on it after Back: the keyboard ${now}") }
+                }
+                turned(handle)
+            }
+            // No button that is in view with the field counts as one.
+            for (name, x, y) in buttons(handle) { if field_at(handle, x, y) { wrong.push("${field}: ${name} counts as a field") } }
+            // The next Back is not the keyboard's. It closes what the field is in.
+            back(handle)
+            turned(handle)
+            turned(handle)
+            if writes(handle) == 2 { wrong.push("${field}: the second Back left it open") }
+            std.hot.box_drop<Held>(handle)
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    }
+}

@@ -1,5 +1,6 @@
 // Run the actual render-thread recognizer with a recording phone ABI.
 #include <assert.h>
+#include <stdarg.h>
 #include "../native/view.c"
 
 static int probes, commits, blurs;
@@ -8,7 +9,7 @@ static float preview;
 static bool cancelled;
 static int holds, ups, moves, keyboards, orders_sent;
 static float held_x, held_y, last_x, last_y;
-static uint32_t asks, letters = 1;
+static uint32_t asks, letters = 1, keyboard_for;
 
 void phux_native_hold(uint64_t h, float x, float y) {
     holds++;
@@ -16,6 +17,7 @@ void phux_native_hold(uint64_t h, float x, float y) {
     held_y = y;
 }
 bool phux_native_pane_at(uint64_t h, float x, float y) { return y < 600; }
+bool phux_native_field_at(uint64_t h, float x, float y) { return y >= 800; }
 uint32_t phux_native_turn(uint64_t h) { return asks; }
 uint32_t phux_native_writes(uint64_t h) { return letters; }
 uint64_t phux_native_order(uint64_t h, uint8_t *out, uint64_t cap) { return 0; }
@@ -79,6 +81,11 @@ static jmethodID input_method = (jmethodID)1, order_method = (jmethodID)2;
 static void call(JNIEnv *env, jobject to, jmethodID what, ...) {
     keyboards += what == input_method;
     orders_sent += what == order_method;
+    va_list given;
+    va_start(given, what);
+    if (what == input_method)
+        keyboard_for = va_arg(given, uint32_t);
+    va_end(given);
 }
 static jbyteArray bytes_of(JNIEnv *env, jsize n) { return (jbyteArray)1; }
 static jintArray ints_of(JNIEnv *env, jsize n) { return (jintArray)1; }
@@ -154,6 +161,25 @@ static void finger_rests(void) {
     assert(!rests() && !holds && !orders_sent);
     send(BLOOD_ANDROID_EV_UP, 30, 700);
     assert(ups == 1 && !keyboards);
+
+    // Back put the keyboard away, and Android tells nobody: the field still takes the letters. A tap on the field
+    // brings the keyboard back. One beside it does not, and neither does a finger that scrolls from the field.
+    letters = view.writes = 2;
+    press(30, 900);
+    send(BLOOD_ANDROID_EV_UP, 30, 900);
+    assert(keyboards == 1 && keyboard_for == 2);
+    press(30, 700);
+    send(BLOOD_ANDROID_EV_UP, 30, 700);
+    assert(!keyboards);
+    press(30, 900);
+    scrolls(UI_WHEEL_PHASE_BEGAN, 0, 20);
+    send(BLOOD_ANDROID_EV_UP, 30, 920);
+    assert(!keyboards);
+    // A tap on the field closes what it is in, and a pane has the letters again: that brings none.
+    press(30, 900);
+    letters = 1;
+    send(BLOOD_ANDROID_EV_UP, 30, 900);
+    assert(!keyboards);
 }
 
 int main(void) {

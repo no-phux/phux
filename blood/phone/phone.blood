@@ -212,6 +212,18 @@ pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
     hit
 }
 
+/// Whether a finger that lands there lands on a field. Android puts its keyboard away at Back and tells nobody, so the
+/// field keeps the letters: its app brings the keyboard back for a tap on it, as for one on a pane.
+@export("phux_native_field_at")
+pub fn field_at(handle: u64, x: f32, y: f32) -> bool {
+    let hit = false
+    with(handle) { mut h =>
+        let s: view ui.Scene<desk.app.Event> = h.surface.window
+        hit = s.pick(.Control, x, y) is .Some(p) && ui.engine.current_field(s, ui.Id { bits: p.target.owner.key }) is .Some(_)
+    }
+    hit
+}
+
 /// Lock the destination once. A remote rearrangement must not turn a
 /// preview into a switch to a different pane.
 @export("phux_native_swipe")

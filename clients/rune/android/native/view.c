@@ -34,6 +34,7 @@ extern void phux_native_event(uint64_t, uint32_t, uint32_t, int32_t, int32_t, ui
 extern uint32_t phux_native_turn(uint64_t);
 extern uint32_t phux_native_writes(uint64_t);
 extern bool phux_native_pane_at(uint64_t, float, float);
+extern bool phux_native_field_at(uint64_t, float, float);
 extern bool phux_native_swipe(uint64_t, float, float, float, bool);
 extern bool phux_native_slide(uint64_t, float, bool);
 extern uint64_t phux_native_order(uint64_t, uint8_t *, uint64_t);
@@ -55,7 +56,7 @@ static _Thread_local struct {
     float font_scale, density;
     struct {
         float x, y, dx, dy, direction;
-        bool finger, swiping, held;
+        bool finger, swiping, held, field;
     } touch;
     uint32_t writes;
 } view;
@@ -256,6 +257,7 @@ static uint32_t down(uint64_t h, uint32_t mods, int32_t a, int32_t b, uint64_t n
     // BloodView marks non-finger tools in bit 23.
     view.touch = (typeof(view.touch)){.x = a / 16.f, .y = b / 16.f, .finger = !(mods & (1u << 23))};
     view.pane = phux_native_pane_at(h, view.touch.x, view.touch.y);
+    view.touch.field = phux_native_field_at(h, view.touch.x, view.touch.y);
     phux_native_event(h, BLOOD_ANDROID_EV_MOVE, 0, a, b, now);
     phux_native_event(h, BLOOD_ANDROID_EV_DOWN, mods, a, b, now);
     // Let title and selection drags keep the pointer, including vertical moves.
@@ -305,7 +307,7 @@ static void drag(uint64_t h, uint32_t phase, int32_t a, int32_t b, uint64_t now)
 // can claim navigation; wheel events and momentum have no finger phase.
 static bool swipe(uint64_t h, uint32_t mods, int32_t a, int32_t b, uint64_t now,
                   const uint8_t *bytes, size_t len) {
-    view.pane = false;
+    view.pane = view.touch.field = false;
     uint32_t phase = (mods & UI_WHEEL_PHASE_MASK) >> UI_WHEEL_PHASE_SHIFT;
     if (view.touch.held && phase) {
         drag(h, phase, a, b, now);
@@ -337,15 +339,16 @@ static void keyboard(uint64_t h, uint32_t kind) {
         }
         view.pane = false;
         view.touch.finger = false;
-        view.touch.held = false;
+        view.touch.held = view.touch.field = false;
     }
     uint32_t writes = phux_native_writes(h);
-    bool tap = kind == BLOOD_ANDROID_EV_UP && view.pane && writes == 1;
+    // Back puts the keyboard away and leaves the letters where they go, so a tap on that brings it again.
+    bool tap = kind == BLOOD_ANDROID_EV_UP && ((view.pane && writes == 1) || (view.touch.field && writes == 2));
     if (tap || (writes != view.writes && writes != 1))
         (*view.env)->CallVoidMethod(view.env, view.owner, view.input, writes);
     view.writes = writes;
     if (kind == BLOOD_ANDROID_EV_UP)
-        view.pane = view.touch.held = false;
+        view.pane = view.touch.held = view.touch.field = false;
 }
 
 uint32_t blood_android_event(uint64_t h, uint32_t kind, uint32_t mods, int32_t a, int32_t b, uint64_t now,
