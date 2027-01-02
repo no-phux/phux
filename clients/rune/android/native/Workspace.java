@@ -388,7 +388,7 @@ final class Workspace extends ContextWrapper {
                 }
             };
         }
-        /** What is composed is typed, and the keyboard app begins anew: a finger comes after it. */
+        /** What is composed is typed, and the keyboard app begins anew: a chord or a finger comes after it. */
         void done() {
             if (composing.isEmpty()) return;
             byte[] text = composing.getBytes(UTF_8);
@@ -396,9 +396,10 @@ final class Workspace extends ContextWrapper {
             surface.postEvent(COMMIT, text);
             getSystemService(InputMethodManager.class).restartInput(this);
         }
-        /** Gboard sees a key first, and keeps an Escape now and then. It is the keyboard's only while that composes. */
+        /** Gboard sees a key first: `ChordKey` knows which it is not to have. */
         @Override public boolean onKeyPreIme(int code, KeyEvent event) {
-            if (code != KeyEvent.KEYCODE_ESCAPE || !composing.isEmpty()) return super.onKeyPreIme(code, event);
+            if (!ChordKey.first(code, event, composing.isEmpty())) return super.onKeyPreIme(code, event);
+            done();
             return event.getAction() != KeyEvent.ACTION_DOWN || onKeyDown(code, event);
         }
         @Override public boolean onKeyDown(int code, KeyEvent event) {

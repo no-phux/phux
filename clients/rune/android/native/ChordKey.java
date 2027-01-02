@@ -30,6 +30,14 @@ final class ChordKey {
         }
     }
 
+    /** Whether a key is the app's before Gboard sees it. That keeps an Escape now and then, which is its own only while
+     *  it composes. And for a letter it writes the one of its layout, whatever Control or Alt say. It still sees that
+     *  letter come up: for an Alt with no key between it opens its emoji. */
+    static boolean first(int code, KeyEvent event, boolean idle) {
+        if (code < KeyEvent.KEYCODE_A || code > KeyEvent.KEYCODE_Z) return code == KeyEvent.KEYCODE_ESCAPE && idle;
+        return (event.isCtrlPressed() || event.isAltPressed()) && event.getAction() == KeyEvent.ACTION_DOWN;
+    }
+
     /** A key with its UI_MOD_* above it. Android presses a held key again, and Blood does a command only for the first. */
     static int packed(int key, boolean cmd, boolean ctrl, boolean alt, boolean shift, boolean again) {
         return ((cmd ? 1 : 0) | (shift ? 2 : 0) | (alt ? 4 : 0) | (ctrl ? 8 : 0) | (again ? 16 : 0)) << 16 | key;

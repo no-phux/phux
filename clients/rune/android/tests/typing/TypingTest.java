@@ -85,7 +85,7 @@ public final class TypingTest {
         compose(typing, "one");
         typing.commitText("one\ntwo", 1);
         check("one\ntwo");
-        // A finger that lands ends what is composed: it is typed then, and not again when the keyboard app ends it.
+        // A chord or a finger ends what is composed: it is typed then, and not again when the keyboard app ends it.
         typing = open();
         compose(typing, "하", "한");
         done();

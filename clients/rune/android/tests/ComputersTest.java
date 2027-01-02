@@ -260,7 +260,8 @@ public final class ComputersTest implements Computers.Vault {
         return field;
     }
 
-    /** Gboard kept some of the Escapes that it saw. It gets one only to end what it composes. */
+    /** Gboard kept some of the Escapes that it saw. It gets one only to end what it composes. And it wrote ㅊ for
+     *  Control-C: a letter is asked what is held with it, and no other key is. */
     private static void escapeIsTakenBeforeTheKeyboard() throws Exception {
         java.lang.reflect.Field raw = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         raw.setAccessible(true);
@@ -270,7 +271,10 @@ public final class ComputersTest implements Computers.Vault {
         KeyEvent press = (KeyEvent) unsafe.allocateInstance(KeyEvent.class);
         field(editor, "composing").set(editor, "");
         assert taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape goes to the keyboard app";
-        assert !taken(editor, KeyEvent.KEYCODE_A, press) : "a letter passes the keyboard app by";
+        for (int code : new int[] {KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_DEL})
+            assert !taken(editor, code, press) : "key " + code + " passes the keyboard app by";
+        for (int code : new int[] {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_Z})
+            assert taken(editor, code, press) : "letter " + code + " goes to the keyboard app, whatever is held";
         field(editor, "composing").set(editor, "ni");
         assert !taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape cannot end what is composed";
     }
