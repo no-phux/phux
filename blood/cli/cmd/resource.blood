@@ -5,11 +5,11 @@ namespace phux.resource
 ///
 /// `show` reads one resource's record. `wait` blocks until its process ends (exit 0), reports one already gone (exit 1),
 /// or gives up at `--timeout` (exit 124), and prints a cursor that resumes it. `methods` lists what the resource
-/// answers. None of them attaches or resizes.
+/// answers, and `call` uses one. `open` makes a tile of any kind. None of them attaches or resizes.
 @derive(phux.Family)
 @phux.Family(name: "resource", heading: "Scripting", order: 146,
-    examples: "phux resource show @7\nphux resource wait --timeout 60 @7\nphux resource methods @7")
-pub enum Resource { List(List), Execution(Execution), Show(Show), Wait(Wait), Methods(Methods) }
+    examples: "phux resource show @7\nphux resource wait --timeout 60 @7\nphux resource methods @7\nphux resource open phux.chat/chat\nphux resource call @7 reload")
+pub enum Resource { List(List), Execution(Execution), Show(Show), Wait(Wait), Methods(Methods), Open(Open), Call(Call) }
 
 /// List durable resources in a session, including headless processes
 @derive(phux.Verb)
@@ -163,6 +163,8 @@ pub fn run(c: Resource, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
         .Show(one) => show(one, mut out)?,
         .Wait(one) => wait(one, mut out)?,
         .Methods(one) => methods(one, mut out)?,
+        .Open(one) => open(one, mut out)?,
+        .Call(one) => call(one, mut out)?,
     }
 }
 

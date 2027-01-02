@@ -87,22 +87,11 @@ priv fn phux.link.Link.opening_of(mut l: phux.link.Link, p: Pane) -> phux.link.O
 
 /// A block of any kind that a creator on this server makes.
 priv fn phux.link.Link.other(mut l: phux.link.Link, label: str, flavor: str, options: Option<toml.Value>) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
-    let all = l.kinds(.None, .None)?
-    let there = "there are ${std.text.join(["${k.line.made_by.creator.text()}/${k.line.made_by.flavor.text()}" for k in all], ", ")}"
-    let slash = flavor.find("/") ?? flavor.len()
-    let name = if slash < flavor.len() { flavor[slash + 1..].clone() } else { flavor.clone() }
-    let creator: Option<wire.CreatorName> = .None
-    if slash < flavor.len() {
-        let own = flavor[..slash].clone()
-        creator = .Some(wire.CreatorName.new(own) catch { _ => fail phux.refused("workspace", "${label}: must be two or more dot-separated kebab-case parts, each starting with a letter", there, 2) })
-    }
-    let found = l.kinds(.Some(name), creator)?
-    if found.len() > 1 { found = [k.clone() for k in found if k.line.default] }
-    if found.len() != 1 { fail phux.refused("workspace", "${label}: no single kind of block is called ${phux.quoted(flavor)}", there, 2) }
-    let by = found[0].line.made_by.clone()
+    let kind = l.kind(flavor) catch { no => fail if no.code == phux.link.NO_KIND { phux.refused("workspace", "${label}: ${no.message}", no.remedy, 2) } else { no } }
+    let by = kind.made_by
     if by.creator.text() == TERMINAL { fail phux.refused("workspace", "${label}: a terminal is asked for with `command`", "a pane without `command` and `block` is your shell", 2) }
-    let told = found[0].options.clone()
-    if options is .Some(own) { told.bytes = std.bytes.of_str(config.Setting.write(own).encode()) }
+    let own = if options is .Some(own) { config.Setting.write(own).encode() } else { "{}" }
+    let told = wire.Opaque { format: kind.format, bytes: std.bytes.of_str(own) }
     phux.link.opening(phux.link.Kind { creator: by.creator.text(), flavor: by.flavor.text() }, told)?
 }
 

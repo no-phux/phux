@@ -61,7 +61,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   which no CI runs on Blood yet.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
 - Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
-- The docs of the new command `data`, which keeps values for scripts.
+- The docs of the new command `data`, which keeps values for scripts, and of `open` and `call` under `resource`, which make a tile of
+  any kind and use it.
 - Before `stable`: the server tells clients what its plugins keep with a session. The question before one closes names it on a
   computer, which asks its own `phux plugin list`. A phone has none, and one for another computer names only the plugins of this one.
 - The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses

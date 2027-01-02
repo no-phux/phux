@@ -1,0 +1,156 @@
+/// `phux resource open` and `phux resource call`: a tile of any kind, and what it can do.
+namespace phux.resource
+
+/// Open a tile of any kind that a creator on this server makes
+///
+/// KIND is `CREATOR/FLAVOR`, or the flavor alone when one creator has it. The tile opens beside `--target`, or as a new
+/// tab in `--session`. Without either it goes into the session of this pane, or the one that was shown last. Its number
+/// prints to stdout. A tile that can't start is taken away again. A terminal is opened with `phux spawn`.
+@derive(phux.Verb)
+@phux.Verb(name: "open")
+pub struct Open {
+    /// Existing pane beside which to place the tile.
+    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets")
+    pub target: Option<str>,
+    /// Open a new tab in this session.
+    @phux.Verb(flag: "--session", names: true, value: "NAME", conflicts: "--target")
+    pub session: Option<str>,
+    /// Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side (requires `--target`).
+    @phux.Verb(flag: "--split", default: "vertical", needs: "--target")
+    pub split: phux.layout.Split,
+    /// Fraction of the split retained by TARGET (requires `--target`).
+    @phux.Verb(flag: "--ratio", default: "0.5", needs: "--target")
+    pub ratio: phux.layout.Ratio,
+    /// What its creator is told, as JSON. `-` reads it from stdin. Default: what the creator says itself.
+    @phux.Verb(flag: "--options", value: "JSON")
+    pub options: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.link.Opened>,
+    /// `CREATOR/FLAVOR`.
+    pub kind: str,
+}
+
+/// Use a method of a tile, as its buttons do
+///
+/// `phux resource methods` lists them. What it answers prints to stdout. A dangerous one asks first, or takes `--yes`.
+/// It is asked once: when the answer doesn't come, this ends with `outcome_unknown`, and it may have been done.
+@derive(phux.Verb)
+@phux.Verb(name: "call")
+pub struct Call {
+    /// Say yes to a dangerous method.
+    @phux.Verb(flag: "--yes")
+    pub yes: bool,
+    /// What its creator calls the format of the arguments, when it takes them only under a name of its own.
+    @phux.Verb(flag: "--format", value: "FORMAT")
+    pub format: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Called>,
+    /// Target selector.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Its name.
+    pub method: str,
+    /// Its arguments, as JSON. `-` reads them from stdin. Default: `{}`.
+    pub args: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Called {
+    pub schema_version: u32 = 1,
+    pub resource: str,
+    pub method: str,
+    /// What the answer is in, as its creator says.
+    pub format: str,
+    /// The answer, when it is JSON. Else it is `text`, or `base64` when it is no text.
+    @std.Json(omit_empty: true)
+    pub result: Option<std.json.Value> = .None,
+    @std.Json(omit_empty: true)
+    pub text: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub base64: Option<str> = .None,
+}
+
+/// As much as a value of `phux data` may be. A pipe that does not end is read no further.
+priv const MOST: u64 = 65_536
+
+/// JSON that was typed or piped. `what` is what the creator gets it as.
+priv fn given(said: str, what: str) -> str needs { std.sys.Stdio } fails { phux.Refusal } {
+    let text = said.clone()
+    if said == "-" {
+        let all = std.sys.Stdio.read_all_bytes(MOST) catch {
+            e => fail if e.kind is .Invalid { phux.refused("usage_error", "${what} are at most 64 KiB", "", 2) } else { phux.failed("reading ${what} from stdin: ${config.io_reason(e)}") },
+        }
+        text = std.text.from_utf8(all.view_of().to_vec()) ?? { fail phux.refused("usage_error", "${what} are not text", "", 2) }
+    }
+    if (try std.json.decode<std.json.Value>(text)) is .Err(why) { fail phux.refused("usage_error", "${what} are not JSON: ${phux.archive.told(why, text)}", "", 2) }
+    text
+}
+
+pub fn open(c: Open, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let options = if c.options is .Some(said) { given(said, "the options")? } else { "{}" }
+    let (l, target) = phux.link.of(mut out, c.target ?? "")?
+    let kind = l.kind(c.kind)?
+    if kind.made_by.creator.text() == phux.link.TERMINAL { fail phux.refused("usage_error", "a terminal is opened with `phux spawn`", "", 2) }
+    let at: wire.PlaceAt = if c.target is .Some(_) { phux.layout.beside(l.block(target)?.block.block, c.split, c.ratio)? } else { .NewTab(wire.PlaceAtNewTab { session: l.for_a_new_one(c.session)? }) }
+    let made = opened(mut l, kind, options, at) catch {
+        no => {
+            // Its creator had not run before. It has now, and may have said that it reads its options in another format.
+            if kind.is_said || no.code != FAILED { fail no }
+            let now = l.kind(c.kind)?
+            if !now.is_said || now.format == kind.format { fail no }
+            opened(mut l, now, options, at)?
+        },
+    }
+    if out.json { out.answer(made); return 0 }
+    let name = made.at()
+    out.created(name, if made.session is .Some(s) { "made ${name} in ${s}" } else { "made ${name}, which has ended" })
+    0
+}
+
+/// The code of a refusal when it was made and could not start.
+priv const FAILED: str = "spawn_failed"
+
+/// One that can't start is taken away again. Nobody knows what became of it when the server went away, so it stays then.
+priv fn opened(mut l: phux.link.Link, kind: phux.link.Meant, options: str, at: wire.PlaceAt) -> phux.link.Opened needs { phux.Io } fails { phux.Refusal } {
+    let told = wire.Opaque { format: kind.format.clone(), bytes: std.bytes.of_str(options) }
+    let o = phux.link.opening(phux.link.Kind { creator: kind.made_by.creator.text(), flavor: kind.made_by.flavor.text() }, told)?
+    let applied = l.change(.Open(wire.OpOpen { block: o.block, at: at.clone() }), [o.options])?
+    l.opened(applied) catch {
+        no => {
+            if no.code != FAILED || applied.blocks.is_empty() { fail no }
+            l.take_back(applied.blocks[0].block.block)
+            fail phux.refused(no.code, no.message, "nothing of it is left", no.exit)
+        },
+    }
+}
+
+pub fn call(c: Call, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let args = phux.link.json_args(if c.args is .Some(said) { given(said, "the arguments")? } else { "{}" })
+    if c.format is .Some(name) { args.format = name.clone() }
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let found = l.block(target)?
+    let .Some(flavor) = l.declared(found)? else { fail phux.refused("no_such_target", "its creator has not said what it can do", "", 1) }
+    let i = flavor.methods.find_index({ m => m.name == c.method }) ?? {
+        fail phux.refused("usage_error", "${c.target} has no method ${phux.quoted(c.method)}", "`phux resource methods ${c.target}` lists them", 2)
+    }
+    let m = flavor.methods[i]
+    let said = if m.effect is .Known(.Read) { l.read(found.block, m.name, args)? } else {
+        let is_safe = m.effect is .Known(.Write)
+        if !is_safe { out.confirm(c.yes, "${m.name} on ${c.target}${l.there()}")? }
+        l.call_unsure(found.block, m, args, !is_safe)?
+    }
+    show_answer(found.at.text(), m.name, said, mut out)
+    0
+}
+
+priv fn show_answer(at: str, method: str, said: wire.Opaque, mut out: phux.Out) needs { phux.Io } {
+    let text: Option<str> = try std.text.from_utf8(said.bytes)
+    if out.json {
+        let c = Called { resource: at.clone(), method: method.clone(), format: said.format.clone() }
+        if text is .Some(t) { match try std.json.decode<std.json.Value>(t) { .Ok(v) => c.result = .Some(v), .Err(_) => c.text = .Some(t) } } else { c.base64 = .Some(std.enc.base64_str(said.bytes, .Standard)) }
+        out.answer(c)
+        return
+    }
+    if said.bytes.is_empty() { return }
+    if out.screen { for line in std.text.from_utf8_lossy(said.bytes).split("\n") { out.line(phux.printable(line)) } } else { out.bytes(said.bytes) }
+}
