@@ -39,6 +39,8 @@ pub struct Share {
     pub undoes: bool = false,
     /// Letters that an input method still puts together, at the cursor of that line.
     pub composing: str = "",
+    /// Counts what came back to that line by itself, as a message that did not reach the agent.
+    pub back: u64 = 0,
     pub tells: Vec<str> = [],
     /// The agent whose conversation this is, in place of its terminal.
     pub talk: Option<Agent> = .None,

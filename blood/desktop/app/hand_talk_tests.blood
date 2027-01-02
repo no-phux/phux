@@ -161,6 +161,102 @@ priv fn Chat.board(mut c: Chat, up: bool) {
     c.goes_on()
 }
 
+/// The person writes that on the line.
+priv fn Chat.types(mut c: Chat, text: str) {
+    c.d.app.lines[0].core.act(.EditLine { pane: c.d.app.windows[0].facts.frames[0].tiles[0].pane.pane.clone(), edit: .Insert { text: text.clone() } })
+    c.goes_on()
+}
+
+/// They send what is on the line, which then waits above it. The request of the call that takes it to the agent.
+priv fn Chat.sends(mut c: Chat) -> Vec<u8> fails { std.Malformed } {
+    c.d.app.lines[0].core.says_to_agent(0)
+    c.told([])?
+    let out = std.mem.take(mut c.d.app.lines[0].core.out)
+    let (request, at): (Vec<u8>, u64) = ([], 0)
+    while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
+        let body = out.view_of()[at + 5..at + 4 + n].to_vec()
+        if out.view_of()[at + 4] == bphux.server.BLOCK_CALL && bphux.field(body, 5) == .Some(b"tell") { request = (bphux.field(body, 1) ?? b"").to_vec() }
+        at += 4 + n
+    }
+    assert !request.is_empty()
+    request
+}
+
+/// The server could not give it to the agent, for that reason. `unknown`: nobody can say whether it arrived.
+priv fn Chat.loses(mut c: Chat, request: [u8], reason: str) fails { std.Malformed } {
+    c.d.app.lines[0].core.apply(bphux.ERROR, frame([(1, request.to_vec()), (2, num(1, 2)), (3, std.bytes.of_str("The agent's service does not answer")), (4, std.bytes.of_str("{\"reason\":\"${reason}\"}"))]))?
+    c.goes_on()
+}
+
+/// What is on the line, and what stands under the question.
+priv fn Chat.line(c: Chat) -> (str, str) {
+    let f: view desk.base.Facts = c.d.app.windows[0].facts
+    let .Some(x) = f.share(f.frames[0].tiles[0].pane) else { assert false; return ("", "") }
+    (if x.line is .Some(l) { l.text.clone() } else { "" }, x.says.clone())
+}
+
+test "a message that comes back to the line was not typed, so the answers that its warning moves take no tap at first" {
+    let wrong: Vec<str> = []
+    // `on`: they typed on while it was on its way, and it comes back before that.
+    for (reason, says) in [("unknown", "Nobody can say whether "), ("failed", "Not sent. ")] { for (on, keys) in [(false, false), (false, true), (true, false)] { for ms in [100u64, 600] {
+        let c = chat(false)?
+        if keys { c.board(true) }
+        c.types("hi")
+        let request = c.sends()?
+        if on { c.types("and more") }
+        c.waits(1000)
+        let was = c.yes()
+        c.loses(request, reason)?
+        let (line, said) = c.line()
+        std.test.assert_eq("${reason} ${on}", line, if on { "hi\nand more" } else { "hi" })
+        assert said.starts_with(says)
+        let at = c.yes()
+        if at == was { wrong.push("${reason} typed on ${on} keys ${keys}: stayed at ${at}") }
+        c.waits(ms)
+        let sent = c.taps(at)
+        let want: Vec<u64> = if ms < 500 { [] } else { [1] }
+        if sent != want { wrong.push("${reason} typed on ${on} keys ${keys} ${ms} ms, ${was} to ${at}: ${sent}") }
+    } } }
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
+
+test "a letter typed just after a message came back ends the wait no sooner, and begins no other" {
+    for ms in [300u64, 600] {
+        let c = chat(false)?
+        c.board(true)
+        c.types("hi")
+        let request = c.sends()?
+        c.waits(1000)
+        c.loses(request, "unknown")?
+        c.types("!")
+        let at = c.yes()
+        c.waits(ms)
+        std.test.assert_eq("${ms} ms", c.taps(at), if ms < 500 { [] } else { [1] })
+    }
+}
+
+test "what the person types on the line, or sends again from it, moves the answers and starts no wait" {
+    let c = chat(false)?
+    c.board(true)
+    c.waits(1000)
+    let was = c.yes()
+    c.types("one\ntwo")
+    assert c.yes() != was
+    std.test.assert_eq("typed", c.taps(c.yes()), [1])
+    // The message that came back goes out again, and its warning goes with it.
+    c = chat(false)?
+    c.board(true)
+    c.types("hi")
+    let request = c.sends()?
+    c.waits(1000)
+    c.loses(request, "unknown")?
+    c.waits(1000)
+    was = c.yes()
+    let _ = c.sends()?
+    assert c.yes() != was && c.line() == ("", "")
+    std.test.assert_eq("sent again", c.taps(c.yes()), [1])
+}
+
 test "what the person did to a conversation themselves starts no wait" {
     // It was opened with the question in it, and scrolled.
     let s = held(393.0, 852.0)?
