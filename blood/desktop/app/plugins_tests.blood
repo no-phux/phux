@@ -28,7 +28,7 @@ test "what a plugin may do to a pane is asked once, and before it runs" {
     let a = with_plugins()
     a.command("plugin:ex.pick:file")
     std.test.assert_eq("nothing runs yet", runs(mut a), "")
-    assert a.windows[0].facts.plugin_card == .Some(.May { name: "Picker", wants: ["type into the pane that you run it from"] })
+    assert a.windows[0].facts.plugin_card == .Some(.May { of: "ex.pick file", name: "Picker", wants: ["type into the pane that you run it from"] })
     a.command("refuse-plugin")
     std.test.assert_eq("no is no", runs(mut a), "")
     a.command("plugin:ex.pick:file")

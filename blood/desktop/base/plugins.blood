@@ -35,8 +35,8 @@ pub struct PluginRow { pub id: str, pub label: str, pub detail: str, pub ticked:
 
 @derive(Eq)
 pub enum PluginCard {
-    /// It wants to do these things for the first time.
-    May { name: str, wants: Vec<str> },
+    /// It wants to do these things for the first time. `of` is the plugin and its action.
+    May { of: str, name: str, wants: Vec<str> },
     /// Something failed: how, the end of what it printed, and what the button for once more says, if there is one.
     Failed { name: str, how: str, said: Vec<str>, again: str },
 }

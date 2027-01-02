@@ -71,11 +71,12 @@ priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 /// is typed answers it.
 pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(q) = f.sign else { return }
-    desk.base.card(f, .Sign, 0, f.look.warn, signer_words(f, q), mut v) { mut v =>
+    let asked = q.asked()
+    desk.base.card(f, .Sign, asked, f.look.warn, signer_words(f, q), mut v) { mut v =>
         if q.pane is .Some(_) { desk.base.card_row(f, "who", mut v) { mut v => desk.base.button(f, "show", "Show the Pane", .Bare, mut v, .Signer) } }
         desk.base.card_row(f, "answers", mut v) { mut v =>
-            desk.base.button(f, "no", "Do Not Sign", .Calm, mut v, .Sign { yes: false })
-            if q.armed { desk.base.button(f, "yes", "Sign Once", .Calm, mut v, .Sign { yes: true }) } else { desk.base.button_later(f, "yes", "Sign Once", mut v, .Sign { yes: true }) }
+            desk.base.button(f, "no", "Do Not Sign", .Calm, mut v, .Sign { yes: false, asked: asked.clone() })
+            if q.armed { desk.base.button(f, "yes", "Sign Once", .Calm, mut v, .Sign { yes: true, asked: asked.clone() }) } else { desk.base.button_later(f, "yes", "Sign Once", mut v, .Sign { yes: true, asked: asked.clone() }) }
         }
     }
 }

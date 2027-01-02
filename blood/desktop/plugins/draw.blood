@@ -49,11 +49,12 @@ priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Col
 /// The card. It takes no keys, so nothing that is typed answers it. A question about a key goes before it.
 pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(c) = f.plugin_card else { return }
-    desk.base.card(f, .Plugin, 0, if c is .Failed { .. } { f.look.bad } else { f.look.line }, card_words(f, c), mut v) { mut v =>
+    let asked = c.asked()
+    desk.base.card(f, .Plugin, asked, if c is .Failed { .. } { f.look.bad } else { f.look.line }, card_words(f, c), mut v) { mut v =>
         let (no, yes) = match c { .May { .. } => ("Not Now", "Let It"), .Failed { again, .. } => ("Close", again.clone()) }
         desk.base.card_row(f, "answers", mut v) { mut v =>
-            desk.base.button(f, "no", no, .Calm, mut v, .Card { yes: false })
-            if !yes.is_empty() { desk.base.button(f, "yes", yes, .Calm, mut v, .Card { yes: true }) }
+            desk.base.button(f, "no", no, .Calm, mut v, .Card { yes: false, asked: asked.clone() })
+            if !yes.is_empty() { desk.base.button(f, "yes", yes, .Calm, mut v, .Card { yes: true, asked: asked.clone() }) }
         }
     }
 }
@@ -62,7 +63,7 @@ pub fn card_high(f: desk.base.Facts, c: desk.base.PluginCard, wide: f32) -> f32 
 
 priv fn card_words(f: desk.base.Facts, c: desk.base.PluginCard) -> Vec<desk.base.Words> {
     match c {
-        .May { name, wants } => {
+        .May { name, wants, .. } => {
             let out = [desk.base.Words { key: "title", text: "${name} wants to:", ink: f.look.text }]
             for i in 0..wants.len() { out.push(desk.base.Words { key: "want${i}", text: "\u{2022} ${wants[i]}", ink: f.look.text }) }
             out.push(desk.base.Words { key: "once", text: "You are asked once for each plugin.", ink: f.look.quiet })
