@@ -25,8 +25,8 @@ pub(crate) struct StatusArgs {
 #[usage(
     about = "Download and install a phux release",
     long_about = "Download and install a phux release\n\n\
-            Updates phux on the selected channel, and the Phux Blood app \
-            that was installed with it. No other desktop app is touched. \
+            Updates phux on the selected channel, and the desktop app \
+            that was installed with it. The desktop app before that one is put aside. \
             Downloads the release archive for this platform, verifies its \
             published checksum, replaces the binaries atomically, and asks a \
             running server to re-exec so live panes survive. Use `phux version` \

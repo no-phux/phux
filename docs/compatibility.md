@@ -249,7 +249,8 @@ platforms reject `--open` with exit 2.
 | `binaries`, `backup` | Binary names and nullable backup path |
 | `servers` | Each server of this installation, 1.x and 2.0 and of every profile: `socket`, `result` and `detail`. `current` runs the installed phux already; `behind` runs another one and was not asked (`--check`); `other_installation` runs the program in `detail`, null if nobody can tell, and is left alone; the rest as below. With `up-to-date`, one that is behind is upgraded |
 | `server_handoff` | `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`, `went_back`) and `detail` of the first of them that was asked; else null. Check on exit 0. `went_back`: the update is installed, the new program could not take over, and that server went on with the one before, losing nothing; exit 2 |
-| `desktop` | For an installed Phux Blood: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
+| `desktop` | For an installed desktop app: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
+| `desktop_notes` | What was done so that the app has its name, each in words. Often empty |
 | `path_shadowed_by` | First `phux` on `PATH` if it resolves to a different file from the release install; else null |
 
 Only `direct-release` is mutable. Other sources allow `--check` but refuse

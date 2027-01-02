@@ -518,6 +518,7 @@ mod channels;
 mod desktop;
 mod dry_run;
 mod manifest;
+mod name;
 mod place;
 mod progress;
 mod put_back;

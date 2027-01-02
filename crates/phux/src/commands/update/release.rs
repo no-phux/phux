@@ -59,7 +59,7 @@ pub(crate) fn published(body: &str, channel: Channel, target: &str) -> Result<En
         })
 }
 
-/// The newest Phux Blood that the manifest names. A numbered release has it at the CLI's version; on a
+/// The newest desktop app that the manifest names. A numbered release has it at the CLI's version; on a
 /// channel of commits it has one of its own, published after the CLI.
 pub(crate) fn published_app(body: &str, channel: Channel) -> Option<Build> {
     let document: serde_json::Value = serde_json::from_str(body).ok()?;
