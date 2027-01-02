@@ -2,8 +2,9 @@
 /// shows its window.
 namespace window
 
-/// How long a tile waits for its program, and how long the one that starts it does. macOS may start one late.
-priv const WAITS: u64 = 20_000 * tile.MS
+/// How long a tile waits for its program, and how long the one that starts it does. macOS may start one late: it looks through
+/// the whole of a large one before that runs for the first time.
+priv const WAITS: u64 = 120_000 * tile.MS
 priv const STARTS_LATE_S: i32 = 300
 /// A program that is asked to quit is looked at so often.
 pub const ENDS_EVERY: u64 = 50 * tile.MS

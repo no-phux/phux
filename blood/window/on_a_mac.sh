@@ -1,6 +1,7 @@
 #!/bin/sh
 # What only a Mac can show of its windows: sh blood/window/on_a_mac.sh [--throwaway] PHUX [NEXT]. It wants a
-# PHUX_PROFILE of its own, and opens TextEdit on the screen. With NEXT its server is upgraded to that, and else to itself. macOS gives Screen Recording and Accessibility to the program that is
+# PHUX_PROFILE of its own, and opens TextEdit on the screen. With NEXT, a release if PHUX is one, its
+# server is upgraded to that, and else to itself. macOS gives Screen Recording and Accessibility to the program that is
 # responsible for a process, and that has to be phux Server.app, as it is today, or everybody is asked again.
 set -u
 umask 022
@@ -88,8 +89,18 @@ if [ "$throwaway" = 1 ]; then
 fi
 
 echo "what is in this file" >"$here/notes.txt"
-at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
-said $? "TextEdit is a tile ($at)"
+opens() { "$phux" spawn --app TextEdit -- "$here/notes.txt" 2>"$here/refused"; }
+at=$(opens)
+opened=$?
+# The server in Rust asks macOS only once, and has to start again to hear that it may.
+if [ "$opened" != 0 ] && [ -n "${2:-}" ] && grep -q "see its screen" "$here/refused"; then
+    launchctl kickstart -k "$job"
+    check "the server answers once it was started again" answers
+    at=$(opens)
+    opened=$?
+fi
+cat "$here/refused"
+said "$opened" "TextEdit is a tile ($at)"
 one=$(helper)
 [ -n "$one" ] && echo "its helper is $one" && counted "$one"
 counted "$one" >"$here/counted"
