@@ -50,9 +50,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - `next.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.
 - `packaging/upgrade-published.sh` fails where it now only says that it tried nothing.
 - Whatever publishes waits for the judge, and a numbered release asks for it at its commit, as for its other checks.
-- `.config/released-phux.json` and `LAST_IN_RUST` name the last release in Rust, both at once, and that is 2.1.0 or later. Only
-  from then on do `phux update` and the installer keep a group out of the releases on a Mac, and who has umask 002 has no way
-  back without that.
 - The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
 - `port.yml` runs `blood-packed` on the archive of phux in Blood, and with it the check of a device whose access was taken away,
   which no CI runs on Blood yet.
