@@ -14,10 +14,10 @@ click Terminal, button
 wait 17 pt
 click Appearance, button
 wait Nord
-# Its row is the last one.
-key up
+# Its row is the last one of General.
+click General, button
 wait From the old app
-key enter
+click From the old app
 linux wait Ctrl+Shift+U
 mac wait Split Right
 shot old-app-page.png
