@@ -19,9 +19,15 @@ wait ended 0
 sh phux plugin enable agent-stats
 wait Agent Stats, button, On
 # One that is broken says why, and its switch stays.
-sh printf 'nope = [\n' >> "$XDG_CONFIG_HOME/phux/config.toml"
-wait config.toml
+sh cd "$XDG_CONFIG_HOME/phux" && cp config.toml right.toml && printf 'nope = [\n' >> config.toml
+wait Fix that line in the file
 click Continuum
 wait Could not switch Continuum
 wait Continuum, button, Off
 shot built-in-fault.png
+# Once the line is right again, nothing is said of it.
+sh cd "$XDG_CONFIG_HOME/phux" && mv -f right.toml config.toml
+gone Could not switch Continuum
+gone Fix that line in the file
+click Continuum
+wait Continuum, button, On
