@@ -26,6 +26,40 @@ test "a creator that kept another size during an upgrade hears the right one" {
     }
 }
 
+/// Who looks opens the block at this size, and gets a picture before the size settles.
+priv fn Host.opens_at(mut h: Host, id: u32, block: wire.BlockRef, size: wire.Size, gives_way: bool) -> At {
+    h.ask(id, .ViewOpen(client.ViewOpen { request_id: 1, block, output: "", formats: [terminal.OUTPUT], size: .Some(size.clone()), gives_way: .Some(gives_way) }))
+    for one in std.mem.take(mut h.makers[0].told) { if one is .View(v) { h.pictured(v.block, v.run, size, .Some(v.request_id), .None) } }
+    At { client: id, stream: wire.StreamId { n: 1 } }
+}
+
+priv fn Host.pictured(mut h: Host, block: wire.BlockKey, run: wire.RunId, size: wire.Size, request_id: Option<u32>, why: Option<wire.CutWhy>) {
+    let generation = wire.CreatorGeneration { n: 1 }
+    h.came_cut(creator.Cut { request_id, generation, block, run, output: SCREEN, after: 0, size: .Some(size.clone()), why, format: terminal.OUTPUT, bytes: [120] })
+}
+
+priv fn Host.cuts_of(h: Host, at: At) -> u32 { if h.views.all.get_view(at) is .Some(v) { v.cuts } else { 0 } }
+
+test "who opens a block at another size is drawn once, and everybody else again" {
+    provide { std.sys.Host } {
+        let (h, block) = host_with_block()?
+        let run = (h.m.blocks.get_cloned(block.block).get()?).run.get()?.id
+        let (small, large) = (in_cells(60, 20), in_cells(100, 30))
+        let first = h.opens_at(h.join(client.Hello.new("one"), Peer {}), block, small, true)
+        h.pictured(block.block, run, small, .None, .Some(.Resized))
+        assert h.cuts_of(first) == 1
+        let other = h.opens_at(h.join(client.Hello.new("two"), Peer {}), block, large, false)
+        assert (h.cuts_of(first), h.cuts_of(other)) == (1, 1)
+        h.pictured(block.block, run, large, .None, .Some(.Resized))
+        assert (h.cuts_of(first), h.cuts_of(other)) == (2, 1)
+        // It goes to another size and back. What it has was drawn before.
+        h.sized(block.block, other, small)
+        h.sized(block.block, other, large)
+        h.pictured(block.block, run, large, .None, .Some(.Resized))
+        assert (h.cuts_of(first), h.cuts_of(other)) == (3, 2)
+    }
+}
+
 test "a creator hears how dense the display is that it draws for" {
     provide { std.sys.Host } {
         let (h, at) = host_with_block()?

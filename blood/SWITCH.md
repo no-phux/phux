@@ -31,6 +31,11 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
 - Before `stable`, on a Mac: a phux without phux Server.app, as Homebrew installs it. macOS has to count its server as phux and
   not as the terminal that it was started in, as with 2.2.2. Both give that up in the same way, but no Mac has shown it.
+- Before `stable`, on a Mac with a person at it: a tile of a program is open, Accessibility is switched on in System Settings, the
+  tile is opened again, and somebody types at once. On a Mac of GitHub the first words after the yes never came, though phux
+  said that it had typed them. Neither did they with 2.2.2. Look whether macOS has a question in front then.
+- Before `stable`, on a Mac: Accessibility is switched off again while such a tile is open. The next key has to be refused in
+  words. Nobody has tried it with either phux.
 - On a Mac: a managed profile, whose rules bind this phux and its edge as they bind the one in Rust.
 - On a Mac: the time until a typed letter is seen, much output at once, and the signed log, each beside the phux that is out.
 - `nix build` on a Mac, which can't start the clang for the page yet. If that stays, Nix takes the published file with its
