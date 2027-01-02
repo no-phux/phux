@@ -135,6 +135,10 @@ jobs:
           sudo sysctl kernel.core_pattern=core
           bun tools/main.ts blood-store other "$RUNNER_TEMP/programs/phux" sudo -n -u nobody
           bun tools/main.ts blood-store stop "$RUNNER_TEMP/programs/phux"
+      # Here a crash report takes eight seconds, as that of a large server does.
+      - run: |
+          sudo sysctl kernel.core_pattern='|/usr/bin/sleep 8'
+          bun tools/main.ts blood-store report "$RUNNER_TEMP/programs/phux"
 
   # How far phux in Blood is, in the summary of the run. Later runs hold theirs against it.
   count:

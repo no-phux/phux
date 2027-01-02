@@ -33,6 +33,12 @@ pub fn Record.text(r: Record) -> str {
     }
 }
 
+/// Missions were in phux up to 2.1.0. Their goals and tasks are values of the sessions, and stay there.
+pub const MISSIONS: str = "Missions come back as a plugin. Your tasks are kept."
+
+/// What to say of a creator that was built in and is not any more. Its blocks are there still.
+pub fn moved_out(creator: wire.CreatorName) -> Option<str> { if creator.text() == "phux.mission" { .Some(MISSIONS) } else { .None } }
+
 pub enum Refusal {
     Unauthorized { verb: Verb, on: Record, bound_to: Option<wire.BlockKey> },
     /// Only the server or the block's own creator, as it is registered now, may report this.
@@ -103,7 +109,7 @@ pub fn Refusal.text(r: Refusal) -> str {
         .StillRunning(block) => "block ${block.text()} may still be running",
         .Uncertain(block) => "block ${block.text()} may still be running where nobody here can see it; close it, or wait for its creator to come back",
         .OnlyOnce(block) => "block ${block.text()} can't be started again",
-        .CreatorAway(creator) => "${creator.text()} is not here to start it. Start the program that makes it on the computer of this server",
+        .CreatorAway(creator) => moved_out(creator) ?? "${creator.text()} is not here to start it. Start the program that makes it on the computer of this server",
         .ClosedHere(block) => "someone closed block ${block.text()} here; it comes back when someone opens it",
         .AlreadyHere(block) => "block ${block.text()} is already here",
         .IdTaken(block) => "its creator's id already means block ${block.text()}",

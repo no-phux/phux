@@ -10,6 +10,8 @@
 set -u
 
 [ "$#" -eq 1 ] || exit 2
+# Grok also runs installed Claude plugins. Leave its mail to the Grok plugin.
+[ -z "${GROK_HOOK_EVENT+x}${GROK_PLUGIN_ROOT+x}" ] || exit 0
 [ "${PHUX_AGENT_REPORTING:-1}" != 0 ] || exit 0
 # An ordinary address is not pane authority.
 [ -n "${PHUX_TERMINAL_ID:-}" ] || exit 0

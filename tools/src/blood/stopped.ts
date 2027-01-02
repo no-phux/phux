@@ -94,7 +94,7 @@ export class Tried {
   ) {}
 
   /** `most`: how many units of a file it may write. */
-  static start(phux: string, at: Run, most?: number): Tried {
+  static start(phux: string, at: Run, most?: number, err: "ignore" | "pipe" = "ignore"): Tried {
     const limit = most === undefined ? "" : `ulimit -c 0; ulimit -f ${String(most)}; `;
     const command = ["/bin/sh", "-c", `${limit}exec "$0" server --exit-after-idle 120s`, phux];
     const { env, folder } = at;
@@ -104,10 +104,26 @@ export class Tried {
       cwd: folder,
       stdin: out,
       stdout: out,
-      stderr: out,
+      stderr: err,
       detached: true,
     });
     return new Tried(phux, at, server);
+  }
+
+  get pid(): number {
+    return this.server.pid;
+  }
+
+  /** What it said, if it was started so that somebody hears it. */
+  async said(): Promise<string> {
+    const { stderr } = this.server;
+    return stderr instanceof ReadableStream ? await new Response(stderr).text() : "";
+  }
+
+  /** Ends it as the limit does, and waits until the system is done with it. */
+  async falls(): Promise<void> {
+    this.server.kill("SIGXFSZ");
+    await this.server.exited;
   }
 
   get isGone(): boolean {
