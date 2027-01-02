@@ -365,13 +365,16 @@ pub fn await_value<T: std::fmt::Debug>(
     }
 }
 
+/// The first program that `parent` runs for somebody. The edge of a server is a
+/// child of it too.
 pub fn child_of(parent: u32) -> Option<u32> {
     let out = Command::new("pgrep")
-        .args(["-P", &parent.to_string()])
+        .args(["-l", "-P", &parent.to_string()])
         .output()
         .ok()?;
     String::from_utf8_lossy(&out.stdout)
         .lines()
-        .next()
-        .and_then(|line| line.trim().parse().ok())
+        .filter_map(|line| line.trim().split_once(' '))
+        .find(|(_, name)| !name.ends_with("phux-edge"))
+        .and_then(|(pid, _)| pid.parse().ok())
 }

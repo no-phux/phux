@@ -23,6 +23,7 @@ mod declared;
 mod every;
 pub(in crate::server) mod guest;
 mod in_a_browser;
+mod lacking;
 mod links;
 mod looking;
 mod moves;

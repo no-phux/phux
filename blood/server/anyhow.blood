@@ -1,0 +1,125 @@
+/// What this program does when the one of before left it terminals and neither can have all of it: it goes on with every
+/// terminal that it can, and with a store beside the one that was there. That one keeps its name and is left as it is, and
+/// the next start opens it again. Nothing is put together by itself.
+namespace phuxd
+
+/// How the names of such stores begin.
+priv const BESIDE: str = "v2-"
+/// The session that has the terminals if their own can't be read.
+priv const FOUND: str = "went-on"
+
+/// What `--anyhow` says: with a copy of the store, with a new one beside it, or with a new one beside the socket.
+pub const COPY: str = "copy"
+pub const NEW: str = "new"
+pub const ELSEWHERE: str = "elsewhere"
+
+/// The same as `steps`, for who has no other way.
+pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> Begun needs { Io, std.sys.Random } fails { Refused } {
+    let before = read_before(left_in(fd)?)?
+    // That of the store stays open as long as this runs: no other server has the store meanwhile.
+    let open = open_left(before, fd, lock_left(before, fd))
+    let _ = told.send(.Open(open.clone()))
+    for n in open { std.sys.close_on_exec(n) ?? {} }
+    let others = [one.fd for one in before.runs if is_another(before, fd, one)]
+    let Before { listener, memory, runs: left, .. } = move before
+    let (runs, notes): (Vec<GoesOn>, Vec<str>) = ([], [])
+    let crash = that_crash(absolute(named_in(asked)), fd, told)
+    let (place, left_out): (u64, Vec<i32>) = (0, [])
+    for one in move left {
+        let _ = told.send(.Went)
+        let here = place
+        place += 1
+        if one.fd is .Some(n) { if !is_open(n) || others.any({ n => n == one.fd }) { notes.push("a terminal does not go on: it was not left open"); continue } }
+        let no: Option<str> = .None
+        if crash.contains(here) { no = .Some("this program crashes when it builds it") } else {
+            stops_at("screen $here", absolute(named_in(asked)))?
+            if (try one.builds()) is .Err(says) { no = .Some(says.why.clone()) }
+        }
+        if no is .Some(why) {
+            notes.push("a terminal or a log does not go on: $why")
+            if one.fd is .Some(n) { left_out.push(n) }
+            continue
+        }
+        runs.push(move one)
+    }
+    let address = Address.anyhow(named_in(asked)) ?? { fail refused("no file can be opened") }
+    let edge = match try edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as()))) { .Ok(words) => words, .Err(no) => { notes.push(no.why.clone()); [] } }
+    // `starts_edge` tries that again.
+    edge = keeps_edge(address.path, edge) ?? edge.clone()
+    match move (try makes_beside(address.path, runs, asked)) {
+        .Ok((kept, host, path)) => {
+            notes.push("the store of before can't be used now. This server goes on with $path, and the next start opens the one of before again")
+            host.rules = Rules.first(config.config_path(), .Some(memory.clone())) ?? Rules {}
+            host.beside = .Some(path)
+            host.notes.append_move(notes)
+            Begun { address, door: std.os.from_raw(listener), kept, host, edge, before: .Some(Before { listener, runs, memory }), left_out }
+        },
+        .Err(no) => { address.lets_go(); fail no },
+    }
+}
+
+/// A store beside the one of this socket, or beside the socket if there is no room.
+priv fn makes_beside(socket: str, runs: Vec<GoesOn>, asked: Asked) -> (store.Store, Host, str) needs { Io, std.sys.Random } fails { Refused } {
+    let how = asked.anyhow
+    let ways: Vec<(str, bool)> = [("$socket.store/$STORE", false)]
+    if how != ELSEWHERE { if (try store_at(socket)) is .Ok(usual) { ways = [(usual.clone(), how == COPY), (usual, false), ways[0].clone()] } }
+    let name = "$BESIDE${wall().n}.sqlite3"
+    let last = refused("no store can be made")
+    for (path, copy) in ways {
+        stops_at(if copy { "copy beside" } else if how == ELSEWHERE { "elsewhere" } else { "new beside" }, socket)?
+        let dir = path[..path.len() - STORE.len() - 1]
+        std.sys.Fs.create_dir_mode(dir, 0o700) ?? {}
+        match try made_beside(path, "$dir/$name", runs, copy, asked.policy, asked.own) { .Ok((kept, host)) => return (kept, host, "$dir/$name"), .Err(no) => last = no.clone() }
+    }
+    fail last
+}
+
+priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool, policy: Policy, own: Vec<Offer>) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+    if copy {
+        let name = own_name()?
+        let trial = store.try_alone(old, name) catch { why => fail refused(why.text()) }
+        trial.settles(path) catch { why => fail refused(why.text()) }
+    } else {
+        let rows = rows_of(runs) ?? { fail refused("the system gives no random bytes") }
+        let made = store.Store.create(path, store.Seed { rows }, wall()) catch { why => fail refused(why.text()) }
+        made.close()
+    }
+    let (kept, host) = open_at(path, .None, own)?
+    if (try host.registers(mut kept, policy)) is .Err(no) { kept.close(); fail no }
+    (kept, host)
+}
+
+/// A session with a tab for each of them.
+pub fn rows_of(runs: [GoesOn]) -> store.Rows needs { std.sys.Random, std.sys.Clock } fails { std.os.Errno, wire.Fault } {
+    let now = wall()
+    let rows = new_rows(now)?
+    let (makers, one) = ([declaration()?, sessions_declared()?, shares_declared()?], wire.Revision { n: 1 })
+    let session = wire.SessionKey { hi: random()?, lo: random()? }
+    let tabs: Vec<wire.TabKey> = []
+    for i in 0..runs.len() {
+        let m = if runs[i].creator == SESSIONS { 1 } else if runs[i].creator == SHARES { 2 } else { 0 }
+        let (creator, flavor) = (makers[m].name.clone(), makers[m].flavors[0].clone())
+        let (key, tab) = (runs[i].block, wire.TabKey { hi: random()?, lo: random()? })
+        let run = wire.Run { id: runs[i].run, server: wire.InstanceId { hi: 0, lo: 0 }, generation: wire.CreatorGeneration { n: 0 }, state: .Running, started: now }
+        rows.blocks.push(wire.Block {
+            key, alias: wire.Alias { n: i.to_u32() + 1 }, session, home: .Here, facts: flavor.facts.clone(), made_by: wire.FlavorRef { creator, flavor: flavor.name.clone() },
+            started_by: state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }.attribution(), acts_for: .Known(.Unknown), reach: .Granted,
+            created: now, on_end: .Keep, revision: one, run: .Some(run),
+        })
+        rows.tabs.push(wire.Tab { key: tab, session, locked: false, layout: .Leaf(wire.Stack { blocks: [key], front: 0 }), revision: one })
+        tabs.push(tab)
+    }
+    if runs.is_empty() { return rows }
+    rows.next_alias = wire.Alias { n: runs.len().to_u32() + 1 }
+    rows.sessions.push(wire.Session { key: session, name: FOUND, lifetime: .Persistent, tabs, r#view: 1, attrs: wire.Attrs {}, created: now, revision: one })
+    rows
+}
+
+/// Stores that a server made when it could not use this one.
+pub fn others_beside(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let dir = path[..path.rfind("/") ?? 0].clone()
+    let out: Vec<str> = []
+    for one in std.sys.Fs.list(dir) ?? [] { if one.name.starts_with(BESIDE) && one.name.ends_with(".sqlite3") { out.push("$dir/${one.name}") } }
+    out.sort()
+    out
+}

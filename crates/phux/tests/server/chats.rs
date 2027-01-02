@@ -7,6 +7,8 @@ use crate::line::Computer;
 use crate::server::until;
 
 mod devices;
+#[cfg(target_os = "linux")]
+mod rests;
 
 /// A chat in a session of its own, and what it is called: `@N`.
 fn made(host: &Host, name: &str) -> Tested<String> {
@@ -140,6 +142,32 @@ fn a_guest_has_the_chat_and_nothing_else() -> Tested {
         let said = ana.phux(&["chat", "read", &there]).ok()?;
         (said.code != Some(0)).then_some(())
     });
+    Ok(())
+}
+
+/// The link names the computer, which gets another name when one has that.
+#[test]
+fn a_guest_comes_in_with_the_link() -> Tested {
+    let host = Host::new()?;
+    let chat = made(&host, "talk")?;
+    let ana = Computer::new()?;
+    for (who, name) in [("Ana", "the-talk"), ("Bo", "the-talk-2")] {
+        let pair = host.asks_for_a_link(&["chat", "invite", "talk", who, "--json"]);
+        let link = host.link(&pair)?.replace("?url=", "?name=the%20talk&url=");
+        // There is no terminal to show it in.
+        let join = ana.phux(&["chat", "join", &link])?;
+        assert_ne!(join.code, Some(0), "{join:?}");
+        let there = format!("{name}/{chat}");
+        ana.does(&["chat", "send", &there, "-m", "I am in"])?;
+        let read = said(&host.here, "talk", 0)?;
+        let last = read.last().ok_or("nothing was said")?;
+        assert_eq!(
+            (&*last.1, &*last.2),
+            (&*format!("{who} (guest)"), "I am in")
+        );
+    }
+    let taken = ana.phux(&["chat", "join", "phux://connect?url=x", "--as", "the-talk"])?;
+    assert_ne!(taken.code, Some(0));
     Ok(())
 }
 

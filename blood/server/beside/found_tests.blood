@@ -1,0 +1,36 @@
+namespace phuxd
+
+/// What this shell says to the question for these names.
+priv fn shell_says(shell: str, names: Vec<str>) -> Option<Vec<str>> needs { std.sys.Process } {
+    let c = std.sys.command(shell)
+    c.args = ["-i", "-c", shell_question(names)]
+    c.stdout = .Capture
+    c.stderr = .Null
+    shell_answer((std.sys.Process.run(c) ?? { return .None }).stdout, names)
+}
+
+test "the shell says which programs it would run" {
+    provide { std.sys.Host } {
+        let names: Vec<str> = ["cat", "no-such-agent", "ls; echo phux-agent:ls", "sh"]
+        assert shell_says("/bin/sh", names) == Option.Some(["cat", "sh"])
+        assert shell_says("/no/such/shell", names) is .None
+        assert shell_says("/bin/true", names) is .None
+    }
+}
+
+test "what startup files print is no answer, and without the end nothing is known" {
+    assert shell_answer("hello\nphux-agent:odd\nphux-agent:sh\nphux-agent:\nphux-agent:cat\n", ["cat", "sh"]) == Option.Some(["sh"])
+    assert shell_answer("phux-agent:sh\n", ["sh"]) is .None
+}
+
+test "all who ask meanwhile hear the same, and who asks soon after hears it at once" {
+    let b = new_bench()?
+    let (one, other) = (b.owner(), b.owner())
+    let args = json_of("{}")
+    for client in [one, other] { b.asks(client, .BlockRead(client.BlockRead { request_id: 1, to: .Host, method: "host.agents", args: args.clone() })) }
+    assert std.mem.take(mut b.h.installed.is_due) && b.heard(one)?.results.is_empty()
+    b.h.found_installed(.Some(["codex"]))
+    assert b.heard(one)?.results == ["[\"codex\"]"] && b.heard(other)?.results == ["[\"codex\"]"]
+    b.asks(one, .BlockRead(client.BlockRead { request_id: 2, to: .Host, method: "host.agents", args: args.clone() }))
+    assert !b.h.installed.is_due && b.heard(one)?.results == ["[\"codex\"]"]
+}

@@ -23,12 +23,13 @@ priv fn dark_sheet(t: Theme) -> bool {
     true
 }
 
-priv fn draw_dialog(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str) {
-    if r.w < 2 || r.h < 2 { return }
+priv fn draw_dialog(mut f: Frame, t: Theme, r: bphux.state.Rect, bare: bool, title: str) {
+    if r.w < 2 || r.h < 2 && !bare { return }
     let line = sheet(t, ACCENT)
     let right = r.x + r.w - 1
     let low = r.y + r.h - 1
     f.fill(r, sheet(t, TEXT))
+    if bare { return }
     for x in r.x + 1..right { f.put(x, r.y, 0x2500, line); f.put(x, low, 0x2500, line) }
     for y in r.y + 1..low { f.put(r.x, y, 0x2502, line); f.put(right, y, 0x2502, line) }
     f.put(r.x, r.y, 0x256D, line)
@@ -71,30 +72,84 @@ priv fn draw_button(mut f: Frame, r: bphux.state.Rect, label: str, s: vt.Style) 
 
 priv fn is_stacked(w: u64, no: str, yes: str) -> bool { width(no) + width(yes) + 10 > w - std.num.min(w, 4) }
 
+/// Where a question stands: its box, its first line, and the rows for its lines. With none of them its text
+/// stands before the buttons.
+@derive(Copy)
+priv struct Asking { r: bphux.state.Rect, top: u64, rows: u64, tight: bool, bare: bool }
+
+/// The place of a question of `lines` lines in a box `w` wide.
+priv fn asking(area: bphux.state.Rect, w: u64, lines: u64, no: str, yes: str) -> Asking {
+    let whole = lines + 6 + (if is_stacked(w, no, yes) { 1 } else { 0 })
+    if whole <= area.h {
+        let r = centered(area, 0, w, whole)
+        return Asking { r, top: r.y + 2, rows: lines, tight: false, bare: false }
+    }
+    let bare = bphux.state.is_bare(area)
+    let edge: u64 = if bare { 0 } else { 1 }
+    let inner = area.h - std.num.min(area.h, edge * 2)
+    let below: u64 = if inner >= 3 && snug_widths(w, no, yes) is .None { 2 } else { 1 }
+    let rows = std.num.min(lines, inner - std.num.min(inner, below))
+    let r = centered(area, 0, w, std.num.min(rows + below + edge * 2, area.h))
+    Asking { r, top: r.y + edge, rows, tight: true, bare }
+}
+
+/// The widths of two buttons with little around them, when a box `w` wide has room for both in a row.
+priv fn snug_widths(w: u64, no: str, yes: str) -> Option<(u64, u64)> {
+    let both = (width(no) + 2, width(yes) + 2)
+    if both.0 + both.1 + 5 > w { .None } else { .Some(both) }
+}
+
 /// `no`, then `yes`, at the box's lower right, or one over the other in a narrow box.
-priv fn draw_buttons(mut f: Frame, r: bphux.state.Rect, no: str, plain: vt.Style, yes: str, loud: vt.Style) {
-    let .Some(at) = buttons(r, no, yes) else { return }
+priv fn draw_buttons(mut f: Frame, q: Asking, no: str, plain: vt.Style, yes: str, loud: vt.Style) {
+    let .Some(at) = buttons(q, no, yes) else { return }
     draw_button(mut f, at.0, no, plain)
     draw_button(mut f, at.1, yes, loud)
 }
 
-priv fn buttons(r: bphux.state.Rect, no: str, yes: str) -> Option<(bphux.state.Rect, bphux.state.Rect)> {
-    if r.w < 5 || r.h < 5 { return .None }
-    let y = r.y + r.h - 3
-    if is_stacked(r.w, no, yes) {
-        let low = bphux.state.Rect { x: r.x + 2, y, w: r.w - 4, h: 1 }
-        return .Some((bphux.state.Rect { y: y - 1, ..low }, low))
+priv fn buttons(q: Asking, no: str, yes: str) -> Option<(bphux.state.Rect, bphux.state.Rect)> {
+    let r = q.r
+    if r.w < 7 || r.h == 0 { return .None }
+    let y = r.y + r.h - (if q.bare { 1 } else if q.tight { 2 } else { 3 })
+    let low = bphux.state.Rect { x: r.x + 2, y, w: r.w - 4, h: 1 }
+    if q.tight {
+        let fits = snug_widths(r.w, no, yes)
+        if fits is .None && y > q.top + q.rows { return .Some((bphux.state.Rect { y: y - 1, ..low }, low)) }
+        let w = fits ?? ((low.w - 1) / 2, (low.w - 1) / 2)
+        let x = low.x + low.w - w.1
+        return .Some((bphux.state.Rect { x: x - 1 - w.0, w: w.0, ..low }, bphux.state.Rect { x, w: w.1, ..low }))
     }
+    if is_stacked(r.w, no, yes) { return .Some((bphux.state.Rect { y: y - 1, ..low }, low)) }
     let w = width(yes) + 4
     let x = r.x + r.w - 2 - w
     let before = width(no) + 4
     .Some((bphux.state.Rect { x: x - 2 - before, y, w: before, h: 1 }, bphux.state.Rect { x, y, w, h: 1 }))
 }
 
-/// What a click in the box `r` presses.
-priv fn button_hit(r: bphux.state.Rect, no: str, yes: str, col: u64, row: u64) -> Hit {
-    if !holds(r, col, row) { return .Nothing }
-    if buttons(r, no, yes) is .Some(at) {
+/// The row of the buttons and the column their room begins to be theirs, for what stands before them.
+priv fn before_buttons(q: Asking, no: str, yes: str) -> (u64, u64) {
+    let .Some(at) = buttons(q, no, yes) else { return (q.top, q.r.x + q.r.w - std.num.min(q.r.w, 2)) }
+    (at.0.y, at.0.x - 1)
+}
+
+/// The text of a question: what has no room ends in `…`.
+priv fn draw_asked(mut f: Frame, t: Theme, q: Asking, lines: Vec<str>, no: str, yes: str) {
+    if q.r.w < 5 || q.r.h == 0 { return }
+    let x = q.r.x + 2
+    if q.rows == 0 {
+        let (y, end) = before_buttons(q, no, yes)
+        let _ = f.write(x, y, end, clip(std.text.join(lines, " "), end - std.num.min(end, x)), sheet(t, DIM))
+        return
+    }
+    for i in 0..q.rows {
+        let line = if i + 1 == q.rows && q.rows < lines.len() { clip("${lines[i]} …", q.r.w - 4) } else { lines[i].clone() }
+        let _ = f.write(x, q.top + i, q.r.x + q.r.w - 2, line, sheet(t, DIM))
+    }
+}
+
+/// What a click in the box of `q` presses.
+priv fn button_hit(q: Asking, no: str, yes: str, col: u64, row: u64) -> Hit {
+    if !holds(q.r, col, row) { return .Nothing }
+    if buttons(q, no, yes) is .Some(at) {
         if holds(at.0, col, row) { return .Answer { yes: false } }
         if holds(at.1, col, row) { return .Answer { yes: true } }
     }
@@ -119,9 +174,9 @@ priv fn wording(ask: bphux.state.Ask, terms: bphux.state.Terms) -> (str, str, st
     }
 }
 
-priv fn prompt_box(look: Look, area: bphux.state.Rect, yes: str) -> bphux.state.Rect {
-    let w = centered_panel(area, look, 5, 40, 0).w
-    centered(area, 0, w, 8 + (if is_stacked(w, "Cancel", yes) { 1 } else { 0 }))
+/// Its lines are the field and a note.
+priv fn prompt_place(look: Look, area: bphux.state.Rect, yes: str) -> Asking {
+    asking(area, centered_panel(area, look, 5, 40, 0).w, 2, "Cancel", yes)
 }
 
 priv fn field_cursor(t: Theme) -> vt.Style {
@@ -131,17 +186,28 @@ priv fn field_cursor(t: Theme) -> vt.Style {
 
 priv fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, words: (str, str, str), text: str, cursor: u64, selected: bool, note: str, title: str) {
     let t: view Theme = look.theme
-    let r = prompt_box(look, area, words.1)
-    draw_dialog(mut f, t, r, if title.is_empty() { words.0 } else { title })
-    if r.w < 5 || r.h < 4 { return }
-    draw_field(mut f, t, r.x + 2, r.y + 2, r.x + r.w - 2, text, cursor, words.2, moved(t, SURFACE, dark_sheet(t), 4, TEXT), field_cursor(t))
-    if !note.is_empty() && r.h > 5 { let _ = f.write(r.x + 2, r.y + 3, r.x + r.w - 2, clip(note, r.w - 4), sheet(t, ERROR)) }
-    if selected {
-        // All but the cursor's cell, which is last.
-        let n = std.num.min(width(text), r.w - 5)
-        for x in r.x + 2..r.x + 2 + n { f.cells[(r.y + 2) * f.cols + x].style = t.selected(t.fg(SELECTION_FG)) }
+    let q = prompt_place(look, area, words.1)
+    let r = q.r
+    let name = if title.is_empty() { words.0 } else { title }
+    draw_dialog(mut f, t, r, q.bare, name)
+    if r.w < 5 || r.h == 0 { return }
+    let (low, before) = before_buttons(q, "Cancel", words.1)
+    let x = r.x + 2
+    let end = if q.rows == 0 { before } else { r.x + r.w - 2 }
+    let y = if q.rows == 0 { low } else { q.top }
+    // A note without a row of its own stands before the buttons, or where the title was.
+    if q.bare { x = draw_label(mut f, t, x, y, end, if q.rows == 0 && !note.is_empty() { note } else { name }) }
+    draw_field(mut f, t, x, y, end, text, cursor, words.2, moved(t, SURFACE, dark_sheet(t), 4, TEXT), field_cursor(t))
+    if !note.is_empty() && q.rows > 0 {
+        let to = if q.rows > 1 { end } else { before }
+        let _ = f.write(r.x + 2, if q.rows > 1 { y + 1 } else { low }, to, clip(note, to - std.num.min(to, r.x + 2)), sheet(t, ERROR))
     }
-    draw_buttons(mut f, r, "Cancel", sheet(t, DIM), words.1, t.selected(t.fg(SELECTION_FG)))
+    if selected && x < end {
+        // All but the cursor's cell, which is last.
+        let n = std.num.min(width(text), end - x - 1)
+        for x in x..x + n { f.cells[y * f.cols + x].style = t.selected(t.fg(SELECTION_FG)) }
+    }
+    draw_buttons(mut f, q, "Cancel", sheet(t, DIM), words.1, t.selected(t.fg(SELECTION_FG)))
 }
 
 /// The title, the button that agrees, and the one that does not, each with the key that presses it.
@@ -159,39 +225,34 @@ priv fn confirm_words(yes: bphux.state.Action) -> (str, str, str) {
     (title, "${agree}  y", "${refuse}  ⏎")
 }
 
-priv fn confirm_box(look: Look, area: bphux.state.Rect, text: str, no: str, yes: str) -> bphux.state.Rect {
+priv fn confirm_place(look: Look, area: bphux.state.Rect, text: str, no: str, yes: str) -> Asking {
     let w = centered_panel(area, look, 5, 40, 0).w
-    let lines = wrapped(text, w - std.num.min(w, 4)).len()
-    centered(area, 0, w, lines + 6 + (if is_stacked(w, no, yes) { 1 } else { 0 }))
+    asking(area, w, wrapped(text, w - std.num.min(w, 4)).len(), no, yes)
 }
 
 priv fn draw_confirm(mut f: Frame, look: Look, area: bphux.state.Rect, text: str, yes: bphux.state.Action) {
     let t: view Theme = look.theme
     let words = confirm_words(yes)
     let ends = yes is .ClosePane { .. } | .CloseTab { .. } | .KillSession | .KillSessionId { .. }
-    let r = confirm_box(look, area, text, words.2, words.1)
-    let lines = wrapped(text, r.w - std.num.min(r.w, 4))
-    draw_dialog(mut f, t, r, words.0)
-    for i in 0..lines.len() {
-        if r.w >= 5 && i + 5 < r.h { let _ = f.write(r.x + 2, r.y + 2 + i, r.x + r.w - 2, lines[i], sheet(t, DIM)) }
-    }
+    let q = confirm_place(look, area, text, words.2, words.1)
+    let lines = wrapped(text, q.r.w - std.num.min(q.r.w, 4))
+    draw_dialog(mut f, t, q.r, q.bare, words.0)
+    draw_asked(mut f, t, q, lines, words.2, words.1)
     // Enter takes the safe answer, which is the lit one.
     let raised = moved(t, SURFACE, dark_sheet(t), 6, if ends { ERROR } else { TEXT })
-    draw_buttons(mut f, r, words.2, t.selected(t.fg(SELECTION_FG)), words.1, raised)
+    draw_buttons(mut f, q, words.2, t.selected(t.fg(SELECTION_FG)), words.1, raised)
 }
 
 /// "Use your ssh key?". Refuse is on the right and lit until Left moves off it.
 priv fn draw_sign(mut f: Frame, look: Look, area: bphux.state.Rect, s: bphux.state.SignAsk) {
     let t: view Theme = look.theme
-    let r = confirm_box(look, area, s.text, "Sign", "Refuse")
-    let lines = wrapped(s.text, r.w - std.num.min(r.w, 4))
-    draw_dialog(mut f, t, r, "Use your ssh key?")
-    for i in 0..lines.len() {
-        if r.w >= 5 && i + 5 < r.h { let _ = f.write(r.x + 2, r.y + 2 + i, r.x + r.w - 2, lines[i], sheet(t, DIM)) }
-    }
+    let q = confirm_place(look, area, s.text, "Sign", "Refuse")
+    let lines = wrapped(s.text, q.r.w - std.num.min(q.r.w, 4))
+    draw_dialog(mut f, t, q.r, q.bare, "Use your ssh key?")
+    draw_asked(mut f, t, q, lines, "Sign", "Refuse")
     let lit = t.selected(t.fg(SELECTION_FG))
     let plain = moved(t, SURFACE, dark_sheet(t), 6, DIM)
-    draw_buttons(mut f, r, "Sign", if s.yes { lit } else { plain }, "Refuse", if s.yes { plain } else { lit })
+    draw_buttons(mut f, q, "Sign", if s.yes { lit } else { plain }, "Refuse", if s.yes { plain } else { lit })
 }
 
 /// Its left button is the one that agrees.

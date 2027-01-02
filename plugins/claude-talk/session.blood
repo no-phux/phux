@@ -35,7 +35,7 @@ pub linear struct Session {
 
 /// The conversation is in another file now, or in a part of it that is gone.
 pub fn Session.is_same(s: Session) -> bool needs { Files } {
-    let now = std.sys.Fs.stat(s.path) ?? { return false }
+    let now = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(s.path)) ?? { return false }
     let had = std.sys.Fs.stat_fd(s.file) ?? { return false }
     now.file_id() == had.file_id() && now.len >= s.end
 }

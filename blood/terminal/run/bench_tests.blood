@@ -1,0 +1,100 @@
+/// Terminals with real programs, in a loop like that of the server.
+namespace terminal
+
+bundle World = { Runs, std.sys.Clock, std.sys.Env, std.sys.Fs }
+
+priv const S: u64 = 1_000_000_000
+priv const BASE: u64 = 4 << 56
+
+pub linear struct Bench { ts: Terminals, poll: std.sys.Poller, news: Vec<News>, out: std.bytes.Bytes }
+
+pub fn Bench.new() -> Bench needs { World } fails { std.sys.IoError } {
+    Bench { ts: Terminals.new(BASE, Kept {}), poll: std.sys.Poll.open()?, news: [], out: std.bytes.Bytes.new() }
+}
+
+/// Puts up with nothing: a program that is there in the end is killed.
+pub fn Bench.close(move b: Bench) needs { World } {
+    let Bench { ts, poll, .. } = move b
+    for w in ts.all { if !(w.t.stage is .Carried) { signal_group(w.t.child.pid, std.sys.SIGKILL) ?? {} } }
+    (move ts).close(mut poll)
+    std.sys.Poll.close(mut poll) ?? {}
+}
+
+/// Starts a command of `sh`.
+pub fn Bench.sh(mut b: Bench, line: str) -> u64 needs { World } fails { NotStarted } {
+    let env = std.sys.EnvMap.empty()
+    env = (move env).set("PATH", "/usr/bin:/bin") ?? { std.sys.EnvMap.empty() }
+    b.ts.start(Command { argv: ["sh", "-c", line.clone()], env, folders: ["/"] }, Size { cols: 80, rows: 24 }, std.sys.Clock.now())?
+}
+
+/// One round of the loop. What the programs wrote is kept apart.
+pub fn Bench.round(mut b: Bench) needs { World } fails { std.sys.IoError } {
+    let now = std.sys.Clock.now()
+    b.ts.step(mut b.poll, now)?
+    for one in b.ts.take_news() {
+        if one.what is .Output(bytes) { b.out.push_bytes(bytes.view_of()) } else { b.news.push(one.clone()) }
+    }
+    let wait = match b.ts.until(now) { .Some(at) => std.num.min(if at > now { at - now } else { 0 }, S / 20), .None => S / 20 }
+    let ready: Vec<std.sys.PollEvent> = []
+    let _ = std.sys.Poll.wait(mut b.poll, mut ready, .Some(wait))?
+    now = std.sys.Clock.now()
+    for e in ready { b.ts.ready(e, now) }
+}
+
+/// What the poll says once its program has written.
+pub fn Bench.output_of(b: Bench, n: u64) -> std.sys.Token { std.sys.Token { raw: BASE | n << 2 } }
+
+/// Goes round until the programs have written this.
+pub fn Bench.sees(mut b: Bench, text: str) needs { World } fails { std.sys.IoError } {
+    let until = std.sys.Clock.now() + 20 * S
+    let (want, from): (Vec<u8>, u64) = (std.bytes.of_str(text), 0)
+    while std.bytes.find(b.out.view_of(), from, b.out.len(), want.view_of()) == b.out.len() {
+        from = b.out.len() - std.num.min(b.out.len(), want.len())
+        assert(std.sys.Clock.now() < until)
+        b.round()?
+    }
+}
+
+/// Goes round until this is told of a terminal, and says which news it was.
+pub fn Bench.hears(mut b: Bench, n: u64, fits: What -> bool) -> What needs { World } fails { std.sys.IoError } {
+    let until = std.sys.Clock.now() + 20 * S
+    loop {
+        for one in b.news { if one.n == n && fits(one.what) { return one.what.clone() } }
+        assert(std.sys.Clock.now() < until)
+        b.round()?
+    }
+}
+
+pub fn Bench.ends(mut b: Bench, n: u64) -> Outcome needs { World } fails { std.sys.IoError } {
+    let what = b.hears(n) { w => w is .Ended { .. } }?
+    if what is .Ended { how, .. } { how } else { .Unobserved }
+}
+
+pub fn Bench.type(mut b: Bench, n: u64, text: str, ticket: u64) needs { World } {
+    b.ts.input(n, Input { format: "terminal.bytes/1", body: owned(std.bytes.of_str(text).view_of()), ticket: .Some(ticket) }, std.sys.Clock.now())
+}
+
+pub fn Bench.verdict(mut b: Bench, n: u64, of: u64) -> Verdict needs { World } fails { std.sys.IoError } {
+    let what = b.hears(n) { w => match w { .Typed { ticket, .. } => ticket == of, _ => false } }?
+    if what is .Typed { verdict, .. } { verdict.clone() } else { .Unknown }
+}
+
+/// Waits until no process of this number is there.
+pub fn is_soon_gone(pid: i32) -> bool needs { World } {
+    let until = std.sys.Clock.now() + 5 * S
+    while exists(pid) { if std.sys.Clock.now() > until { return false }; std.time.sleep(std.time.millis(5)) }
+    true
+}
+
+/// The number that a program writes after this word, at the end of a line.
+pub fn Bench.number(mut b: Bench, word: str) -> i32 needs { World } fails { std.sys.IoError } {
+    b.sees(word)?
+    let until = std.sys.Clock.now() + 20 * S
+    loop {
+        let all = std.text.from_utf8_lossy(b.out.view_of())
+        let lines = all.split(word)[1].split("\r")
+        if lines.len() > 1 { return (std.num.parse_u64(lines[0]) ?? { 0 }).to_i32() }
+        assert(std.sys.Clock.now() < until)
+        b.round()?
+    }
+}

@@ -1,0 +1,327 @@
+/// What a client asks, and who may.
+namespace phuxd
+
+pub fn not_found(what: str) -> edge.No { edge.No.new(.NotFound, "not_found", "$what does not exist") }
+pub fn not_yet(what: str) -> edge.No { edge.No.new(.Unsupported, "not_yet", "this server does not do $what yet") }
+pub fn not_allowed(what: str) -> edge.No { edge.No.new(.PermissionDenied, "not_allowed", "you may not $what") }
+
+pub fn needs(verb: wire.Verb) -> wire.Need { wire.Need { verbs: [.Known(verb)], class: .None } }
+
+/// The request in a message, if it has one, its operation, and whether it is for somebody else than who sent it.
+@derive(Copy)
+priv struct Head { request: Option<u32>, operation: Option<wire.OperationId> = .None, for_other: bool = false }
+
+priv fn head(request: u32, caller: Option<u32>, by: Option<wire.Attribution>, operation: Option<wire.OperationId> = .None) -> Head {
+    Head { request: .Some(request), operation, for_other: caller is .Some(_) || by is .Some(_) }
+}
+
+priv fn head_of(ask: wire.FromClient) -> Head {
+    match ask {
+        .Apply(m) => head(m.request_id, m.caller, m.asked_by, .Some(m.operation)),
+        .ReceiptRead(m) => head(m.request_id, m.caller, m.asked_by),
+        .HostRead(m) => head(m.request_id, m.caller, m.asked_by),
+        .SessionRead(m) => head(m.request_id, m.caller, m.asked_by),
+        .Resolve(m) => head(m.request_id, m.caller, m.asked_by),
+        .FlavorsRead(m) => head(m.request_id, m.caller, m.asked_by),
+        .CreatorsRead(m) => head(m.request_id, m.caller, m.asked_by),
+        .Subscribe(m) => head(m.request_id, m.caller, m.asked_by),
+        .ViewOpen(m) => head(m.request_id, m.caller, m.asked_by),
+        .SendInput(m) => head(m.request_id, m.caller, m.asked_by, .Some(m.operation)),
+        .SizeClaim(m) => head(m.request_id, m.caller, m.asked_by),
+        .LeaseClaim(m) => head(m.request_id, m.caller, m.asked_by),
+        .Show(m) => head(m.request_id, m.caller, m.asked_by),
+        .BlockRead(m) => head(m.request_id, m.caller, m.asked_by),
+        .BlockCall(m) => head(m.request_id, m.caller, m.asked_by, .Some(m.operation)),
+        .AskAnswer(m) => head(m.request_id, m.caller, m.asked_by, .Some(m.operation)),
+        .DataRead(m) => head(m.request_id, m.caller, m.asked_by),
+        .DataWrite(m) => head(m.request_id, m.caller, m.asked_by),
+        .Seen(m) => head(m.request_id, m.caller, m.asked_by),
+        .DetachClients(m) => head(m.request_id, m.caller, m.asked_by),
+        .CallerAttach(m) => Head { request: .Some(m.request_id), for_other: true },
+        .CallerDetach(m) => Head { request: .Some(m.request_id), for_other: true },
+        .AgentRegister(m) => Head { request: .Some(m.request_id), for_other: true },
+        .To(m) => Head { request: .Some(m.request_id) },
+        // These are for nobody else, and nobody waits for an answer.
+        .Hello(_) | .Detach(_) | .Ping(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_) | .Showing(_) => Head { request: .None },
+    }
+}
+
+/// Whether this can be heard while a change is on its way to the disk. The rest counts on the records.
+pub fn is_light(ask: wire.FromClient) -> bool {
+    match ask { .Input(_) | .Ping(_) | .ViewShown(_) | .Resize(_) | .ViewClose(_) | .ViewUp(_) => true, _ => false }
+}
+
+/// Answers one message of a client, now or later.
+pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
+    let .Some(i) = h.at(client) else { return }
+    if h.clients[i].is_cut || h.withholds(client, ask) { return }
+    if h.depends_on_who(i, ask) { if h.asks_first(.Asks(client, ask.clone())) { return } }
+    h.counts(i, ask)
+    h.clients[i].out.is_asked()
+    let head = head_of(ask)
+    let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try h.do_or_wait(i, ask) }
+    if done is .Err(no) { h.says_no(client, ask, no) }
+}
+
+priv fn Host.do_or_wait(mut h: Host, i: u64, ask: wire.FromClient) fails { edge.No } { if !h.waits_for_return(i, ask)? { h.do_or_hold(i, ask)? } }
+
+pub fn Host.says_no(mut h: Host, client: u32, ask: wire.FromClient, no: edge.No) {
+    let head = head_of(ask)
+    h.logs_refusal(client, if ask is .BlockCall(m) { m.method.clone() } else { if ask is .BlockRead(m) { m.method.clone() } else { ask.name() } }, no)
+    if head.request is .Some(request) { h.fails(client, request, head.operation, no) }
+}
+
+/// Refuses a message to who lacks what sending it takes. What takes something else for each record, method or view is
+/// judged where that is known. Anything new does not compile until it is put here and in `head_of`.
+pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
+    let (verb, what, block): (wire.Verb, str, Option<wire.BlockRef>) = match ask {
+        .Hello(_) | .To(_) | .Ping(_) | .Detach(_) | .Apply(_) | .ReceiptRead(_) | .HostRead(_) | .SessionRead(_) | .Resolve(_) | .FlavorsRead(_)
+        | .CreatorsRead(_) | .Subscribe(_) | .ViewOpen(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_) | .Showing(_)
+        | .BlockRead(_) | .BlockCall(_) | .DataRead(_) | .DataWrite(_) => return,
+        .LeaseClaim(m) => (.Input, "take the keyboard", .Some(m.block)),
+        .AskAnswer(m) => (.Input, "answer it", .Some(m.block)),
+        .SendInput(m) => (.Input, "type into it", .Some(m.block)),
+        .SizeClaim(m) => (.Bind, "say how large it is", .Some(m.block)),
+        .DetachClients(_) => (.Signal, "make other clients leave", .None),
+        .Seen(_) => (.Bind, "say what was seen", .None),
+        .Show(_) | .CallerAttach(_) | .CallerDetach(_) | .AgentRegister(_) => (.Bind, "do that", .None),
+    }
+    let .Some(at) = block else { if h.lacks_on(i, needs(verb), .Host, what) is .Some(no) { fail no }; return }
+    let key = h.seen_block(i, at)?.key
+    let need = needs(verb)
+    if verb == .Input { if h.flavor_of(key) is .Some(f) { need = f.input_need.clone() } }
+    if ask is .AskAnswer(_) { return h.may_answer(i, key, need)? }
+    if h.lacks(i, need, key, what) is .Some(no) { fail no }
+}
+
+pub fn Host.carry_out_ask(mut h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
+    let (client, by) = (h.clients[i].id, h.clients[i].doer())
+    h.may_send(i, ask)?
+    h.carry_out_allowed(i, client, ask)?
+    h.logs_ask(by, ask)
+}
+
+priv fn Host.carry_out_allowed(mut h: Host, i: u64, client: u32, ask: wire.FromClient) fails { edge.No } {
+    match ask {
+        .Ping(m) => h.say(client, server.Pong { nonce: m.nonce }),
+        .Apply(m) => h.apply(i, m)?,
+        .ReceiptRead(m) => h.receipt_read(i, m)?,
+        .HostRead(m) => { let all = h.view_of_host(i); h.say(client, server.HostViewed { request_id: m.request_id, r#view: all }) },
+        .SessionRead(m) => h.session_read(i, m)?,
+        .Resolve(m) => h.resolve(i, m)?,
+        .Subscribe(m) => h.subscribe(i, m)?,
+        .FlavorsRead(m) => h.flavors_read(client, m)?,
+        .CreatorsRead(m) => h.creators_read(client, m),
+        .ViewOpen(m) => h.view_open(i, m)?,
+        .ViewClose(m) => h.end_view(At { client, stream: m.stream }, .Asked, .None),
+        .ViewShown(m) => h.was_shown(At { client, stream: m.stream }, m.cut),
+        .Input(m) => h.input(At { client, stream: m.stream }, m),
+        .Resize(m) => h.resize(At { client, stream: m.stream }, m),
+        .SendInput(m) => h.send_input(i, m)?,
+        .SizeClaim(m) => {
+            let block = h.seen_block(i, m.block)?.key
+            if !h.claim_size(block, client, m.claim) { fail edge.No.new(.InvalidCommand, "not_shown", "this client does not show that block at a size of its own") }
+            h.done(client, m.request_id)
+        },
+        .LeaseClaim(m) => h.lease_claim(i, m)?,
+        .Showing(m) => h.showing(i, m),
+        .Seen(m) => { let news = h.live.seen(h.m, h.clients[i].viewer.is_person, m.looked, h.at); h.announce(news); h.done(client, m.request_id) },
+        .DetachClients(m) => h.dismiss(client, m),
+        .BlockRead(m) => h.use_method(i, Use { request_id: m.request_id, to: m.to.clone(), method: m.method.clone(), args: m.args.clone() })?,
+        .BlockCall(m) => h.use_method(i, Use {
+            request_id: m.request_id, to: m.to.clone(), method: m.method.clone(), args: m.args.clone(), operation: .Some(m.operation),
+            is_confirmed: m.confirm == Option.Some(true), within_ms: m.within_ms,
+        })?,
+        .AskAnswer(m) => h.answer(i, m)?,
+        .DataRead(m) => h.data_read(i, m)?,
+        .DataWrite(m) => h.data_write(i, m)?,
+        .ViewUp(m) => h.view_up(At { client, stream: m.stream }, m.bytes),
+        _ => fail not_yet(ask.name()),
+    }
+}
+
+/// The block, if it is there for this client.
+pub fn Host.seen_block(h: Host, i: u64, asked: wire.BlockRef) -> wire.Block fails { edge.No } {
+    let found: Option<wire.Block> = if asked.host == h.m.host { h.m.blocks.get_cloned(asked.block) } else { .None }
+    let .Some(block) = found else { fail not_found("that block") }
+    if !h.clients[i].viewer.sees_row(block) { fail not_found("that block") }
+    block
+}
+
+/// Why a client may not do this to a block, if so.
+pub fn Host.lacks(h: Host, i: u64, need: wire.Need, block: wire.BlockKey, what: str = "do that") -> Option<edge.No> {
+    let .Some(row) = h.m.blocks.get_view(block) else { return .Some(not_found("that block")) }
+    h.lacks_on(i, need, state.On.block(row), what)
+}
+
+pub fn Host.lacks_on(h: Host, i: u64, need: wire.Need, on: state.On, what: str) -> Option<edge.No> { lacking(h.clients[i].viewer.rights, need, on, what) }
+
+pub fn lacking(rights: state.Rights, need: wire.Need, on: state.On, what: str) -> Option<edge.No> {
+    let class: Option<wire.ControlClass> = .None
+    if need.class is .Some(named) { let .Known(known) = named else { return .Some(not_allowed(what)) }; class = .Some(known) }
+    let is_held = false
+    for verb in need.verbs {
+        let .Known(verb) = verb else { return .Some(not_allowed(what)) }
+        match rights.may(verb, on, class) { .Yes => {}, .Held => is_held = true, .No => return .Some(not_allowed(what)) }
+    }
+    if is_held { .Some(needs_yes(what)) } else { .None }
+}
+
+pub fn Host.takes_in(h: Host, block: wire.BlockKey) -> wire.Need { if h.flavor_of(block) is .Some(f) { f.input_need.clone() } else { needs(.Input) } }
+
+/// Why a client may not type into it.
+pub fn Host.may_type(h: Host, i: u64, block: wire.BlockKey) -> Option<edge.No> {
+    h.lacks(i, h.takes_in(block), block, "type into it")
+}
+
+/// Why there is nothing to see or to call of a block.
+pub fn Host.nothing_of(h: Host, block: wire.BlockKey) -> edge.No {
+    let state: Option<wire.RunState> = if h.m.blocks.get_view(block) is .Some(row) { if row.run is .Some(run) { .Some(run.state) } else { .None } } else { .None }
+    let why = match state {
+        .None => "it was not started yet",
+        .Some(.Starting) => "it is still starting",
+        .Some(.Ended) => "it has ended, and nothing it showed was kept",
+        .Some(.Failed) => "it could not be started",
+        .Some(_) => "the program that shows it is away",
+    }
+    edge.No.new(.NotFound, "nothing_to_show", why)
+}
+
+// ---- Changes ----
+
+priv fn busy(until: wire.Stamp, now: wire.Stamp) -> edge.No {
+    let no = edge.No.new(.ResourceExhausted, "busy", "too many requests in the last two hours; nothing was done")
+    no.refusal.again_in_ms = .Some(std.num.min(until.n.saturating_sub(now.n), std.u32.MAX.to_u64()).to_u32())
+    no
+}
+
+/// `APPLY`.
+pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
+    if h.kept.claimed.contains(ask.operation) { fail edge.No.unknown() }
+    let (caller, viewer, client) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone(), h.clients[i].id)
+    let asked = edge.Asked { op: under_its_name(ask.op, h.starts.own), options: ask.options.clone() ?? [] }
+    let is_new = !h.m.receipts.contains(ask.operation)
+    if is_new {
+        if h.kept.young.waits_until(caller, ask.op, h.at) is .Some(until) { fail busy(until, h.at) }
+        // Who asks to run it again has not read what that is: its creator says it first.
+        if ask.op is .RunAgain(op) { if asked.options.is_empty() { return h.run_again(i, ask, op)? } }
+        h.may_bring(i, asked.op, asked.options)?
+    }
+    // The same each time, as one that was asked before has to be the same still.
+    h.choose(mut asked, ask.operation)
+    if is_new { edge.check(asked, h.m, caller, viewer)? }
+    let now: Then = .Client { client, request_id: ask.request_id }
+    h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => {
+        let ready = client.Apply { op: asked.op.clone(), ..ask.clone() }
+        // All else about it is right, so the programs that it needs are started for it, and the owner is asked once they
+        // are there, as only they know what it takes. That early it is right because
+        // - only a program is started that the owner installed, and never one that the request names by a path;
+        // - the change would go through with the owner's yes;
+        // - there is one of each name, and no more than MOST_CALLS requests of a client wait;
+        // - it gets nothing of what the request brought. To say what would run again it gets the options on record.
+        if why is .CreatorAway(_) { if h.waits_for_programs(i, ready.op, .Apply(ready.clone()))? { return } }
+        if why is .NeedsApproval { if h.waits_if_right(i, viewer.rights.approved(), ready)? { return } }
+        fail edge.No.refused(why, h.m, viewer, h.at)
+    } }
+}
+
+pub fn Host.receipt_read(mut h: Host, i: u64, ask: client.ReceiptRead) fails { edge.No } {
+    if h.kept.claimed.contains(ask.operation) { fail edge.No.unknown() }
+    let .Some(done) = h.m.answered(ask.operation, h.clients[i].caller) else { fail edge.No.new(.NotFound, "no_such_operation", "nothing is known of that request") }
+    let applied = edge.applied(done, h.m, h.clients[i].viewer)?
+    if h.m.receipts.get_view(ask.operation) is .Some(receipt) { applied.is_close = .Some(receipt.op is .Close(_)) }
+    h.clients[i].out.say(server.AppliedOk { request_id: ask.request_id, applied })
+}
+
+// ---- Reading ----
+
+pub fn Host.view_of_host(h: Host, i: u64) -> wire.HostView {
+    let all = h.live.host_view(h.m, h.server, h.name, h.clients[i].viewer)
+    all.opens = h.always_for(i)
+    for n in 0..all.sessions.len() { all.sessions[n].shown_at = h.places.shown.get_cloned(all.sessions[n].session.key) }
+    all
+}
+
+pub fn Host.session_read(mut h: Host, i: u64, ask: client.SessionRead) fails { edge.No } {
+    if ask.host is .Some(host) { if host != h.m.host { fail not_found("that host") } }
+    let (key, viewer) = (ask.session, h.clients[i].viewer.clone())
+    if ask.name is .Some(name) { if key.hi == 0 && key.lo == 0 { key = h.live.meant(h.m, if name.is_empty() { h.always_for(i) ?? "" } else { name.clone() }, viewer, h.places.shown) ?? { fail not_found("that session") } } }
+    let .Some(all) = h.live.session_view(h.m, h.server, key, viewer) else { fail not_found("that session") }
+    all.last_shown = h.last_shown(key, all)
+    let written = wire.Written.new(all) catch { why => fail edge.No.new(.InternalError, "internal", why.text()) }
+    h.clients[i].out.say(server.SessionViewed { request_id: ask.request_id, r#view: written })
+}
+
+pub fn Host.resolve(mut h: Host, i: u64, ask: client.Resolve) fails { edge.No } {
+    match edge.resolve(ask.words, ask.of, h.clients[i].caller.block, h.name, h.clients[i].viewer, h.m)? {
+        .Blocks(matches) => h.clients[i].out.say(server.Resolved { request_id: ask.request_id, matches }),
+        .Elsewhere { host, .. } => fail edge.No.new(.NotFound, "not_found", "no computer '$host' is reached from here"),
+    }
+}
+
+pub fn Host.subscribe(mut h: Host, i: u64, ask: client.Subscribe) fails { edge.No } {
+    if !ask.to.blocks.is_empty() { fail not_yet("subscriptions to one block") }
+    for on in ask.to.sessions { if on.host != h.m.host { fail not_found("that host") } }
+    h.clients[i].wants = ask.to.clone()
+    h.clients[i].out.say(server.Done { request_id: ask.request_id })
+}
+
+/// Asks clients that show a session to leave, and not the one who asks.
+pub fn Host.dismiss(mut h: Host, asker: u32, ask: client.DetachClients) {
+    for i in 0..h.clients.len() {
+        let of = h.clients[i].shown.session
+        if h.clients[i].id == asker || of is .None || (ask.session is .Some(_) && of != ask.session) { continue }
+        h.clients[i].go(.Requested, "another client asked this one to leave")
+    }
+    h.done(asker, ask.request_id)
+}
+
+// ---- Views ----
+
+priv struct Found { output: wire.OutputSpec, format: str }
+
+/// The first output that the client asks for, in the first of its formats that there is.
+priv fn to_show(flavor: wire.Flavor, ask: client.ViewOpen) -> Found fails { edge.No } {
+    let wanted = if ask.output.is_empty() { flavor.outputs.filter { o => o.delivery != .Known(.Log) } } else { flavor.outputs.filter { o => o.name == ask.output } }
+    if wanted.is_empty() { fail not_found("that output") }
+    for output in wanted { for format in ask.formats { if output.formats.contains(format) { return Found { output: output.clone(), format: format.clone() } } } }
+    let all: Vec<str> = []
+    for output in wanted { for format in output.formats { all.push(format.clone()) } }
+    fail edge.No { outcome: .NoFormat, ..edge.No.new(.Unsupported, "no_format", "it comes as ${std.text.join(all, " or ")}") }
+}
+
+pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No } {
+    let (row, client) = (h.seen_block(i, ask.block)?, h.clients[i].id)
+    let key = row.key
+    if h.views.of_client(client).len() >= MOST_VIEWS { fail edge.No.new(.ResourceExhausted, "busy", "this client has $MOST_VIEWS views already") }
+    let .Some(run) = row.run else { fail h.nothing_of(key) }
+    let .Some(flavor) = h.flavor_of(key) else { fail h.nothing_of(key) }
+    let Found { output, format } = to_show(flavor, ask)?
+    if h.may_watch(i, key, output) is .Some(no) { fail no }
+    let (goes, delivery): (Goes, wire.DeliveryKind) = match output.delivery {
+        .Known(.Stream) => (.Behind, .Stream),
+        .Known(.Snapshot) => (.Shows(0), .Snapshot),
+        _ => fail not_yet("logs"),
+    }
+    let only_looks = ask.only_looks == Option.Some(true) || h.lacks(i, flavor.input_need, key) is .Some(_)
+    let ending: Option<wire.EndWhy> = if state.may_run(run.state) { .None } else { .Some(.RunEnded) }
+    let pace: Option<Pace> = if delivery == .Snapshot && ask.answers == Option.Some(true) { .Some(Pace {}) } else { .None }
+    let up: Option<Vec<u8>> = if ask.up is .Some(up) { if up.len() <= UP_BYTES { .Some(up.clone()) } else { .None } } else { .None }
+    let v = View {
+        block: key, run: run.id, output: output.name.clone(), format: format.clone(), input: if only_looks { [] } else { flavor.input.clone() },
+        only_looks, gives_way: ask.gives_way == Option.Some(true), goes, ending, pace, up,
+    }
+    let size: Option<wire.Size> = .None
+    if ask.size is .Some(s) { if !only_looks && h.lacks(i, needs(.Bind), key) is .None && s.unit == flavor.size {
+        if !fits(s, ask.scale, flavor.size) { fail wrong_size() }
+        size = .Some(s.clone())
+    } }
+    h.clients[i].streams += 1
+    let stream = wire.StreamId { n: h.clients[i].streams.to_u64() }
+    let at = At { client, stream }
+    h.clients[i].out.say(server.ViewOpened { request_id: ask.request_id, stream, delivery, format, run: run.id, input: v.input.clone() }, .None, false, .Some(stream))
+    h.watches(v, true)
+    h.views.all.insert(at, v)
+    if size is .Some(s) { h.sized(key, at, s, ask.scale) }
+    h.begin_view(at)
+}

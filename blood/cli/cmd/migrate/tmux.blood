@@ -1,0 +1,159 @@
+/// tmux: every line is decided, the keys as `phux config import-tmux` does it.
+namespace phux.migrate
+
+/// What tmux has until a line sets another.
+priv const SHIPPED_BY_TMUX: str = "C-b"
+
+priv fn same_key(a: str, b: str) -> bool { (config.parse_chords(a) ?? []) == (config.parse_chords(b) ?? []) }
+
+/// The prefix of tmux as far as it was read.
+priv fn Reader.prefix(r: Reader) -> str { (r.source.prefix ?? SHIPPED_BY_TMUX).clone() }
+
+pub fn Reader.tmux_line(mut r: Reader, file: str, line: str) -> Option<Decided> needs { std.sys.Fs } {
+    // One that goes on in the next line.
+    let line = if line.ends_with("\\") && !line.ends_with("\\\\") { "${line}\\" } else { line.clone() }
+    let words = config.shell_words(line) ?? { return skip(.Other, "tmux could not parse this line either") }
+    if words.is_empty() { return .None }
+    let rest = words[1..].to_vec()
+    match words[0] {
+        "bind" | "bind-key" => r.tmux_bind(line),
+        "unbind" | "unbind-key" => r.of.tmux_unbind(rest),
+        "set" | "set-option" | "setw" | "set-window-option" => r.tmux_set(rest),
+        "source" | "source-file" => {
+            let name = rest.find({ w => !w.starts_with("-") }) ?? { return skip(.Other, "names no file") }
+            let more = r.of.at(name, file)
+            let what = if config.is_file(more) { "; its lines follow" } else { ", which does not exist" }
+            .Some(Decided { class: .Other, verdict: .Covered("loads ${r.of.tilde(more)}${what}"), include: .Some(more) })
+        },
+        first => {
+            if (first == "run" || first == "run-shell") && line.contains("tpm") { return skip(.Setting, "the tmux plugin manager; tmux plugins are not migrated") }
+            skip(.Setting, "a tmux command with no phux counterpart")
+        },
+    }
+}
+
+priv fn Reader.tmux_bind(r: Reader, line: str) -> Option<Decided> {
+    let b = phux.cfg.tmux.binding(line) catch { e => return skip(.Binding, e.text()) }
+    let table: Table = match b.table {
+        "prefix" => .Prefix,
+        "root" => .Global,
+        "copy-mode" | "copy-mode-vi" => return skip(.Binding, "a copy-mode binding; phux copy mode has its own keys"),
+        other => return skip(.Binding, "a binding in the tmux key table ${other}, which phux does not have"),
+    }
+    let key = phux.cfg.tmux.chord(b.key) ?? { return skip(.Binding, "phux cannot spell the tmux key ${b.key}") }
+    let prefix = r.prefix()
+    if table is .Global && same_key(key, prefix) { return skip(.Binding, "binds the prefix itself, which tmux never lets through") }
+    let (value, note) = phux.cfg.tmux.meaning(without_folder(b.command), key, prefix, r.options) ?? { return skip(.Binding, "no phux action does what this tmux command does") }
+    // phux sends its prefix through when it is pressed twice.
+    if is_none(value) { return .Some(Decided { class: .Binding, verdict: .Same(table, key) }) }
+    let notes: Vec<str> = []
+    if note is .Some(n) { notes.push(n) }
+    if b.repeats { notes.push("tmux repeats it without the prefix; phux needs the prefix each time") }
+    .Some(Decided { class: .Binding, verdict: r.of.against(table, key, value, if notes.is_empty() { .None } else { .Some(std.text.join(notes, "; ")) }) })
+}
+
+/// A new pane of phux opens in the folder of the one in front anyway.
+priv fn without_folder(command: Vec<str>) -> Vec<str> {
+    if command.is_empty() || command[0] != "split-window" && command[0] != "new-window" { return command.clone() }
+    for i in 1..command.len() {
+        if command[i - 1] != "-c" || command[i] != "#{pane_current_path}" { continue }
+        let out = command[..i - 1].to_vec()
+        out.append_cloned(command[i + 1..].to_vec())
+        return out
+    }
+    command.clone()
+}
+
+priv fn Setting.tmux_unbind(s: Setting, words: Vec<str>) -> Option<Decided> {
+    let table = Table.Prefix
+    let key: Option<str> = .None
+    let at: u64 = 0
+    while key is .None && at < words.len() {
+        match words[at] {
+            "-a" => return skip(.Unbinding, "removes every tmux binding; phux keeps its own defaults"),
+            "-n" => table = .Global,
+            "-T" => {
+                at += 1
+                match words.get(at) ?? "" {
+                    "root" => table = .Global,
+                    "prefix" => {},
+                    _ => return skip(.Unbinding, "removes a binding from a tmux key table phux does not have"),
+                }
+            },
+            word => if word.len() < 2 || !word.starts_with("-") { key = .Some(word.clone()) },
+        }
+        at += 1
+    }
+    let ours = phux.cfg.tmux.chord(key ?? { return skip(.Unbinding, UNSPELLED) }) ?? { return skip(.Unbinding, UNSPELLED) }
+    .Some(Decided { class: .Unbinding, verdict: s.against(table, ours, .Str("none")) })
+}
+
+priv const UNSPELLED: str = "phux cannot spell this key"
+
+priv fn Reader.tmux_set(mut r: Reader, words: Vec<str>) -> Option<Decided> {
+    let at: u64 = 0
+    while at < words.len() && words[at].starts_with("-") { at += if words[at] == "-t" { 2 } else { 1 } }
+    let name = words.get_cloned(at) ?? { return skip(.Setting, "names no option") }
+    let value = words.get_cloned(at + 1) ?? ""
+    r.options.retain { o => o.0 != name }
+    r.options.push((name.clone(), value.clone()))
+    if name == "prefix" { return r.tmux_prefix(value) }
+    if name.starts_with("@") { return skip(.Setting, "a tmux plugin option; tmux plugins are not migrated") }
+    let .Some((table, key, ours)) = phux.cfg.tmux.setting(name, value) else { return behavior(name, value) }
+    let .Some(ours) = ours else { return skip(.Setting, "phux has no equivalent for ${name} ${value}") }
+    .Some(Decided { class: .Setting, verdict: r.of.against(if table == "status" { .Status } else { .Defaults }, key, ours) })
+}
+
+priv fn Reader.tmux_prefix(mut r: Reader, said: str) -> Option<Decided> {
+    let key = phux.cfg.tmux.chord(said) ?? { return skip(.Setting, "phux cannot spell the key ${said}") }
+    r.source.prefix = .Some(key.clone())
+    let chosen = r.of.prefix()
+    if !same_key(key, chosen) { return covered(.Setting, "I chose ${chosen} as my phux prefix, not tmux's ${key}") }
+    .Some(Decided { class: .Setting, verdict: r.of.against(.Keys, "prefix", .Str(key)) })
+}
+
+priv fn already(what: str) -> Option<Decided> { covered(.Setting, "already phux's behavior: ${what}") }
+
+/// An option that phux has no setting for: whether it is so already, or lost.
+priv fn behavior(name: str, value: str) -> Option<Decided> {
+    if name == "renumber-windows" && value == "on" { return already("phux tabs are positions, never numbered with gaps") }
+    if name == "mode-keys" && value == "vi" { return already("phux copy mode uses vi keys") }
+    if name == "escape-time" {
+        if (std.num.parse_u32(value) ?? 0) == 10 { return already("phux uses the same fixed 10 ms wait after a bare Escape") }
+        return skip(.Setting, "phux uses a fixed 10 ms wait after a bare Escape; escape-time ${value} is not migrated")
+    }
+    if name == "base-index" || name == "pane-base-index" {
+        if value == "0" { return already("phux numbers from 0") }
+        return skip(.Setting, "phux numbers from 0 and cannot start at ${value}")
+    }
+    if name == "status-left" || name == "status-right" { return skip(.Setting, "phux's status bar is built from its own slots; tmux formats are not translated") }
+    skip(.Setting, "the tmux option ${name} is not migrated")
+}
+
+/// Which prefix the keys below come after, when that is not plain.
+pub fn Reader.notes_the_prefix(mut r: Reader) {
+    let (own, chosen) = (r.prefix(), r.of.prefix())
+    let is_set = phux.cfg.tmux.option(r.options, "prefix") is .Some(_)
+    let used = if is_set { "tmux's prefix was ${own}" } else { "These files never set a prefix, so tmux used ${SHIPPED_BY_TMUX}" }
+    let is_ours = same_key(chosen, r.of.shipped.config.keybindings.prefix)
+    r.source.prefix = .Some(own.clone())
+    if !(is_set && same_key(own, chosen)) && !is_ours {
+        r.source.note = .Some("${used}. I chose ${chosen} as my phux prefix: write `prefix = \"${chosen}\"` in `[keybindings]`. Every prefix-table line below fires after it.")
+    } else if !same_key(own, chosen) {
+        r.source.note = .Some("${used}. I chose to keep phux's own prefix, ${chosen}: every prefix-table line below fires after it. Do not change `prefix`.")
+    }
+}
+
+/// A key of phux that is taken away loses a key and gains nothing, when the person's own line puts the same on another
+/// one that phux ships for it.
+pub fn Source.keeps_shipped_keys(mut s: Source, of: Setting) {
+    let kept: Vec<(Table, str, str)> = []
+    for row in s.rows { if row.class is .Binding && row.verdict is .Same(table, key) { if of.shipped_on(table, key) is .Some(does) { kept.push((table, text_of(does), key.clone())) } } }
+    for i in 0..s.rows.len() {
+        if !(s.rows[i].class is .Unbinding) { continue }
+        let .Write(w) = s.rows[i].verdict.clone() else { continue }
+        let does = text_of(of.shipped_on(w.table, w.key) ?? { continue })
+        let .Some((_, _, by)) = kept.find({ k => k.0 == w.table && k.1 == does }) else { continue }
+        s.rows[i].verdict = .Covered("your own `${by}` does what phux's `${w.key}` does, and phux ships `${by}` already; removing `${w.key}` loses a key and gains nothing (advanced mode writes it)")
+    }
+}

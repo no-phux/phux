@@ -1,0 +1,48 @@
+/// Ports on macOS: the system says of each open socket of a program what it is.
+namespace machine
+
+/// A list of open files, 8 bytes each: its number and its kind.
+priv const LIST_FILES: i32 = 1
+priv const IS_SOCKET: u32 = 2
+priv const MOST_FILES: u64 = 65536
+
+/// `struct socket_fdinfo`, and where in it is what.
+priv const ABOUT_SOCKET: i32 = 3
+priv const SOCKET_BYTES: u64 = 792
+priv const FAMILY_AT: u64 = 184
+priv const KIND_AT: u64 = 256
+priv const TCP_AT: u64 = 264
+priv const PORT_AT: u64 = TCP_AT + 4
+priv const ADDRESS_AT: u64 = TCP_AT + 48
+priv const STATE_AT: u64 = TCP_AT + 80
+priv const IS_TCP: u32 = 2
+priv const DOES_LISTEN: u32 = 1
+
+priv fn mac_ports(tree: [i32]) -> Option<Vec<Port>> needs { Libproc } {
+    let all: Vec<Port> = []
+    for pid in tree { all.append_cloned(mac_ports_in(pid) ?? { if pid == tree[0] { return .None }; continue }) }
+    .Some(all)
+}
+
+priv fn mac_ports_in(pid: i32) -> Option<Vec<Port>> needs { Libproc } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let files = Vec.zeroed_u8(MOST_FILES * 8)
+    let size = Libproc.proc_pidinfo(pid, LIST_FILES, 0, mut files, (MOST_FILES * 8).to_i32())
+    if size <= 0 { return .None }
+    let (out, about): (Vec<Port>, Vec<u8>) = ([], Vec.zeroed_u8(SOCKET_BYTES))
+    for n in 0..size.to_u64() / 8 {
+        if std.bytes.load_u32_le(files, n * 8 + 4) != IS_SOCKET { continue }
+        let fd = std.bytes.load_u32_le(files, n * 8).to_i32()
+        if Libproc.proc_pidfdinfo(pid, fd, ABOUT_SOCKET, mut about, SOCKET_BYTES.to_i32()) < SOCKET_BYTES.to_i32() { continue }
+        if port_in(about, pid) is .Some(one) { out.push(one) }
+    }
+    .Some(out)
+}
+
+priv fn port_in(about: [u8], pid: i32) -> Option<Port> {
+    if std.bytes.load_u32_le(about, KIND_AT) != IS_TCP || std.bytes.load_u32_le(about, STATE_AT) != DOES_LISTEN { return .None }
+    // AF_INET has its four bytes at the end, and the port has its highest byte first.
+    let (from, family) = match std.bytes.load_u32_le(about, FAMILY_AT) { 2 => (12u64, "ipv4"), 30 => (0u64, "ipv6"), _ => return .None }
+    let port = about[PORT_AT].to_u16() * 256 + about[PORT_AT + 1].to_u16()
+    .Some(Port { port, address: address_of(about[ADDRESS_AT + from..ADDRESS_AT + 16])?, family: family.clone(), pid })
+}

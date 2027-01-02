@@ -66,6 +66,13 @@ priv fn with(handle: u64, body: |mut Held| -> ()) {
     body(mut h)
 }
 
+/// The same for a touch, a key or text. It comes between two turns, and the last one may be long ago. By the clock of that
+/// one, a key after a pause would still belong to the line that is left out.
+priv fn with_input(handle: u64, body: |mut Held| -> ()) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    with(handle) { mut h => h.app.now = now; body(mut h) }
+}
+
 /// The view as a whole, with what lies under the bars and the keyboard.
 @export("phux_native_resize")
 pub fn resize(handle: u64, wide: f32, high: f32, scale: f32, active: bool) {
@@ -121,14 +128,14 @@ priv fn look_of(handle: u64, dark: bool, still: bool, text: f32) {
 /// A touch, a wheel, a key or a tick, as `ui.engine.HostEvent` has it.
 @export("phux_native_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, t_ns: u64) {
-    with(handle) { mut h => h.route(ui.engine.HostEvent { kind, mods, a, b, t_ns }) }
+    provide { std.sys.Host } { with_input(handle) { mut h => h.route(ui.engine.HostEvent { kind, mods, a, b, t_ns }) } }
 }
 
 /// Letters that an input method is composing, with the selection in them, or that are done.
 @export("phux_native_text")
 pub fn write(handle: u64, bytes: [u8], done: bool, from: u32, to: u32) {
     let text = std.text.from_utf8_lossy(bytes)
-    with(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } }
+    provide { std.sys.Host } { with_input(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } } }
 }
 
 /// Runs a command by its name in the list of commands.

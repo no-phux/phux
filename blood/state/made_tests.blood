@@ -1,0 +1,67 @@
+/// A small host for the tests of this package, and what they ask it.
+namespace state
+
+/// The records, and a number for the next request.
+priv struct Bench { m: Model, n: u64 = 0, now: u64 = 1_000 }
+
+priv fn bench() -> Bench { Bench { m: Model.new(wire.HostKey { hi: 9, lo: 9 }, wire.SessionKey { hi: 1, lo: 1 }, wire.Stamp { n: 1 }) } }
+
+priv fn terminal() -> wire.FlavorRef fails { Refusal } {
+    let of = wire.CreatorName.new("phux.terminal") catch { why => fail .Invalid(why.text()) }
+    wire.FlavorRef { creator: of, flavor: wire.FlavorName.new("shell") catch { why => fail .Invalid(why.text()) } }
+}
+
+priv fn owner() -> Caller { Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued } }
+
+/// A caller that is a creator itself.
+priv fn creator() -> Caller fails { Refusal } {
+    Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued, creator: .Some(Registered { name: terminal()?.creator, generation: wire.CreatorGeneration { n: 1 } }) }
+}
+
+priv fn facts() -> wire.Facts {
+    wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: true, can_run_again: true, controllable: true, ends_with: .Server, holds_server: true }
+}
+
+pub fn Bench.given(b: Bench, blocks: u64, caller: Caller) -> Given fails { Refusal } {
+    let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
+    creators.insert(terminal()?.creator.clone(), [wire.CreatorGeneration { n: 1 }])
+    let filled: Vec<Filled> = []
+    for _ in 0..blocks { filled.push(Filled { facts: facts(), started_by: caller.attribution() }) }
+    Given { server: wire.InstanceId { hi: 5, lo: 5 }, now: wire.Stamp { n: b.now }, creators, filled, rights: Rights.owner(), seed: std.crypto.sha256(std.bytes.of_str("seed ${b.n}")) }
+}
+
+/// Asks with a new id.
+pub fn Bench.does(mut b: Bench, ask: Ask) -> Done fails { Refusal } { b.n += 1; b.asks(b.n, ask, owner())? }
+
+pub fn Bench.asks(mut b: Bench, id: u64, ask: Ask, caller: Caller) -> Done fails { Refusal } {
+    let given = b.given(ask.new_blocks().len(), caller)?
+    b.m.apply(wire.OperationId { hi: 7, lo: id }, ask, given, caller)?
+}
+
+/// Like `does`, for what has to be refused.
+pub fn Bench.refuses(mut b: Bench, ask: Ask) -> str {
+    match try b.does(ask) { .Ok(_) => "done", .Err(why) => why.text() }
+}
+
+priv fn shell() -> wire.NewBlock fails { Refusal } {
+    wire.NewBlock { made_by: terminal()?, options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Remove, reach: .Granted, start: .Yes, borrow: false }
+}
+
+priv fn tab_of_one() -> wire.NewTab fails { Refusal } { wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [shell()?], front: 0 }) } }
+
+priv fn create(name: str) -> Ask fails { Refusal } {
+    .Op(.SessionCreate(wire.OpSessionCreate { name: name.clone(), lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [tab_of_one()?] }))
+}
+
+priv fn by_side(block: wire.BlockKey) -> wire.PlaceAt { .Beside(wire.PlaceAtBeside { block, side: .Right }) }
+
+priv fn open(move at: wire.PlaceAt) -> Ask fails { Refusal } { .Op(.Open(wire.OpOpen { block: shell()?, at })) }
+
+priv fn close(target: wire.CloseTarget, undo_for_ms: u32) -> Ask { .Op(.Close(wire.OpClose { target, undo_for_ms, only_if_empty: false, force: false })) }
+
+priv fn same(a: Model, b: Model) -> bool {
+    a.sessions == b.sessions && a.tabs == b.tabs && a.blocks == b.blocks && a.closes == b.closes && a.owed == b.owed && a.stops == b.stops
+        && a.externals == b.externals && a.next_alias == b.next_alias && a.receipts == b.receipts
+}
+
+pub fn Model.twin(m: Model) -> Model { Model.of(m.rows()) }

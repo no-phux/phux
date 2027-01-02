@@ -14,6 +14,8 @@ import { sh } from "./shell.ts";
 const REPO = "no-phux/phux";
 export const PIN = ".config/old-phux.json";
 export const TYPING_PIN = ".config/typing-phux.json";
+/** The phux that people have, from and to which the one in Blood goes. */
+export const RELEASED_PIN = ".config/released-phux.json";
 
 /** What the release has: its tools are a program of their own. */
 const PROGRAMS = ["phux", "phux-mcp"] as const;

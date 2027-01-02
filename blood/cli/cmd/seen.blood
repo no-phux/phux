@@ -1,0 +1,43 @@
+/// `phux seen`.
+namespace phux.seen
+
+/// Mark a pane seen on every client
+///
+/// Clears the pane's unseen mark. The server marks a pane when it prints, rings its bell, or its agent finishes while no
+/// client shows it; `unseen` in `phux ls --json` counts those that finished or rang. A session, tab or tag target clears
+/// every pane it holds now.
+@derive(phux.Verb)
+@phux.Verb(name: "seen", heading: "Agents", order: 74, examples: "phux seen @4\nphux seen work")
+pub struct Seen {
+    /// The pane, or the session, tab or tag whose panes to clear.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Marked>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Marked { pub schema_version: u32 = 1, pub terminals: Vec<str> }
+
+pub fn run(c: Seen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let all = meant(mut l, target)?
+    if all.is_empty() { fail phux.refused("no_such_target", "it has just gone", "", 1) }
+    // As far as now: the server takes a later time for that.
+    l.looked([wire.LookedAt { block: f.block, up_to: wire.Stamp { n: std.u64.MAX } } for f in all])?
+    if out.json { out.answer(Marked { terminals: [f.at.there() for f in all] }) }
+    0
+}
+
+/// Every block of a session or a tab, or the one that is named.
+priv fn meant(mut l: phux.link.Link, target: str) -> Vec<phux.link.Found> needs { phux.Io } fails { phux.Refusal } {
+    let held = l.thing(target)?
+    let keys: Vec<wire.BlockKey> = match held.thing {
+        .Session(_) => [b.block.key for b in phux.link.by_key(held.view)],
+        .Tab(tab) => phux.link.blocks_of(held.view, tab),
+        .Block(key) => [key],
+    }
+    let all: Vec<phux.link.Found> = []
+    for key in keys { for b in held.view.blocks { if b.block.key == key { all.push(l.found(held.view, b)) } } }
+    all
+}

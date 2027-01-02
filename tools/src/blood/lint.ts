@@ -8,6 +8,7 @@ import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
+import { SOURCES, sources } from "./sources.ts";
 import { VOICE_WORK, voiceWorkspace } from "./voice.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
@@ -57,8 +58,34 @@ const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Pl
 });
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
 const SERVER = join(ROOT, "blood");
-for (const under of ["blood/engine", "blood/tui"])
-  ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
+const MEMBERS = [
+  "agents",
+  "chat",
+  "cli",
+  "config",
+  "document",
+  "edge",
+  "engine",
+  "inside",
+  "lua",
+  "machine",
+  "mail",
+  "page",
+  "plugin",
+  "server",
+  "share",
+  "shipped",
+  "state",
+  "terminal",
+  "tile",
+  "tui",
+  "window",
+  "wire",
+  "words",
+].map((name) => `blood/${name}`);
+for (const under of MEMBERS) ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
+const STORE = "blood/store";
+ALONE.push({ cwd: join(ROOT, STORE), root: SERVER, from: "blood", under: STORE });
 /** It is compiled with the speech engine of Hex, in a workspace of its own. */
 const VOICE: Place = {
   cwd: join(VOICE_WORK, "voice"),
@@ -73,7 +100,7 @@ const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|tui|voice|web)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:agents|chat|cli|client|config|desktop|dev|document|edge|engine|inside|lua|machine|mail|model|page|phone|plugin|server|share|shipped|state|store|terminal|tile|tui|voice|web|window|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )
@@ -94,6 +121,16 @@ export function bareItems(file: string, source: string): Finding[] {
     if (name === undefined) return [];
     const text = `\`${name}\` is neither \`pub\` nor \`priv\` | fix: write \`pub\` if another folder uses it, else \`priv\``;
     return [{ file, line: i + 1, rule: "bare_item", text }];
+  });
+}
+
+/** `Fs.stat`, which reads as if it told of the file and tells of a link to it. Its other name says so. */
+export function looksAtLinks(file: string, source: string): Finding[] {
+  return source.split("\n").flatMap((line, i) => {
+    if (!/\bFs\.stat\(/.test(line)) return [];
+    const text =
+      "`Fs.stat` tells of a link itself | fix: `place.at_end` or `Fs.stat_follow_os` for what it leads to, `Fs.lstat` for the link";
+    return [{ file, line: i + 1, rule: "stat_of_a_link", text }];
   });
 }
 
@@ -230,7 +267,8 @@ function lintAt(place: Place, files: readonly string[], limit?: number): Finding
   });
   if (ran.late) throw new Late("the compiler takes too long");
   const said = findingsOf(ran.stdout || ran.stderr, place.from, sources);
-  return [...said, ...[...sources].flatMap(([file, source]) => bareItems(file, source))];
+  const own = [...sources].flatMap((one) => [...bareItems(...one), ...looksAtLinks(...one)]);
+  return [...said, ...own];
 }
 
 /** `Quick` leaves out what only CI looks for. */
@@ -252,6 +290,7 @@ function findingsIn(files: readonly string[], depth: Depth, limit?: number): Fin
       voiceWorkspace();
       continue;
     }
+    sources(SOURCES.filter(({ to }) => to === place.under));
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: place.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }

@@ -138,6 +138,7 @@ impl HubLink {
             .await
             .map_err(|_| not_asked("no answer within 5s".to_owned()))?
             .map_err(not_asked)?;
+        let ended = phux_dial::quic::Ended::of(&connection);
         let exchange = async {
             let (mut send, mut recv) = connection.open_bi().await?;
             send.write_all(line.as_bytes()).await?;
@@ -149,7 +150,7 @@ impl HubLink {
             () = gone.closed() => None,
         };
         // A refusal closes the connection, and a stream only hears that it is lost.
-        let refused = connection.close_reason();
+        let refused = ended.why();
         connection.close(0_u32.into(), b"done");
         drop(tokio::time::timeout(Duration::from_secs(1), endpoint.wait_idle()).await);
         match outcome {
@@ -157,7 +158,7 @@ impl HubLink {
                 "the waiting caller exited; nothing was taken".to_owned(),
             )),
             Some(Err(_)) => Err(Error::Keeper("no reply before the deadline".to_owned())),
-            Some(Ok(Err(err))) => Err(match refused.as_ref().map(phux_dial::quic::close_error) {
+            Some(Ok(Err(err))) => Err(match refused {
                 Some(why @ DialError::AuthRefused(_)) => not_asked(why.to_string()),
                 Some(why) => Error::Keeper(unreached(why.to_string())),
                 None => Error::Keeper(unreached(err.to_string())),

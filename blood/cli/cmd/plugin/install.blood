@@ -1,0 +1,111 @@
+/// `phux plugin install`, `update`, `restore` and `remove`. Code of other people is fetched into a folder that goes
+/// away, and nothing of it runs before the person agreed.
+namespace phux.plugins
+
+priv fn store_dir(w: plugin.Writer) -> str needs { phux.Io } fails { config.Trouble } {
+    std.sys.Fs.make_dir_all(w.plugins) catch { e => fail plugin.failed(e) }
+    w.plugins.clone()
+}
+
+/// Puts the new config and the new lock file in their places, with the plugin of `s` at its new folder. Says whether
+/// it is on.
+priv fn point(w: plugin.Writer, s: plugin.Switch, before: plugin.LockFile, after: plugin.LockFile) -> bool needs { phux.Io } fails { config.Trouble } {
+    let d = config.Document.open(config.config_path(), .ProductionState, false)?
+    match try plugin.switched(d.text, d.path, s, phux.VERSION) {
+        .Ok((text, on)) => { w.publish(move d, text, before, after)?; on },
+        .Err(e) => { d.close(); fail e },
+    }
+}
+
+/// Asks before a build step that came from another computer runs, unless these same steps were agreed to before.
+priv fn agree(m: plugin.Manifest, agreed: Option<str>, yes: bool, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    if m.build.is_empty() || agreed is .Some(_) && agreed == plugin.steps_digest(m.build) { return }
+    let steps = plugin.steps_said(m.build)
+    let nothing = if agreed is .Some(_) { "Nothing was updated." } else { "Nothing was installed." }
+    if !yes && !out.asks { fail plugin.trouble("remote plugin build needs confirmation; pass --yes. Refused: ${steps}. ${nothing}") }
+    out.say(.Info, "remote plugin ${m.id} will run build steps: ${steps}")
+    if yes { return }
+    out.say(.Info, "Run these build steps? [y/N]")
+    let said = std.text.ascii_lower_str(phux.answer().trim())
+    if said != "y" && said != "yes" { fail plugin.trouble("refused remote plugin build steps (${steps}). ${nothing}") }
+}
+
+priv fn built(mut f: plugin.Fetched, s: plugin.Source, agreed: Option<str>, yes: bool, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    if s.kind is .Git { agree(f.manifest, agreed, yes, mut out)? }
+    f.build(s.reference(), place.state_dir(), phux.VERSION)?
+}
+
+priv fn install(c: Install, w: plugin.Writer, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let plugins = store_dir(w)?
+    let before = plugin.read_lock(plugins)?
+    let s = plugin.source_of(c.reference, std.sys.cwd() ?? "/", c.rev, c.subdir)?
+    let f = plugin.fetched(s, plugins, s.reference(), .None, phux.VERSION)?
+    errdefer plugin.clear(f.staged.dir)
+    let id = f.manifest.id.clone()
+    if before.find(id) is .Some(_) { fail plugin.trouble("plugin ${id} is already installed; run `phux plugin update ${id}` to refresh it") }
+    built(mut f, s, .None, c.yes, mut out)?
+    plugin.move_state(f.staged.root, id, place.state_dir())?
+    let (m, entry) = f.keep(s, plugins, phux.VERSION)?
+    let after = before.clone()
+    after.put(entry)
+    let on = point(w, plugin.Switch { id, manifest: m.path.clone(), enabled: .Some(!c.disabled), previous: .None, adds: true }, before, after)?
+    if out.json {
+        out.answer(Installed { installed: InstalledOne {
+            id: m.id.clone(), version: m.version.clone(), dir: m.root.clone(), source: s.kind.word(), reference: s.reference(), branch: s.rev.clone(), subdir: s.subdir.clone(),
+            rev: f.rev.clone(), note: s.note.clone(), enabled: on,
+        } })
+        return
+    }
+    out.line("installed ${m.id} ${m.version} -> ${m.root} (${word_of(on)})")
+}
+
+/// The one that is called `name`, or all.
+priv fn asked(l: plugin.LockFile, name: Option<str>) -> Vec<plugin.Locked> fails { config.Trouble } {
+    let .Some(id) = name else { return l.plugins.clone() }
+    [l.find(id) ?? { fail plugin.trouble("plugin ${id} is not recorded in plugins.lock") }]
+}
+
+priv fn update(c: Update, w: plugin.Writer, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let plugins = store_dir(w)?
+    let lock = plugin.read_lock(plugins)?
+    let done: Vec<RenewedOne> = []
+    for p in asked(lock, c.name)? {
+        let previous = old_manifest(p, plugins)?
+        plugin.move_state(std.path.parent(previous) ?? plugins, p.id, place.state_dir())?
+        let (s, pin) = newer(p, c.latest)?
+        let f = plugin.fetched(s, plugins, p.reference, pin, phux.VERSION)?
+        errdefer plugin.clear(f.staged.dir)
+        if f.manifest.id != p.id { fail plugin.trouble("source ${p.reference} now provides plugin id ${f.manifest.id} (expected ${p.id}); refusing to update") }
+        built(mut f, s, p.build_steps, c.yes, mut out)?
+        let (m, entry) = f.keep(s, plugins, phux.VERSION)?
+        let after = lock.clone()
+        after.put(entry)
+        let _ = point(w, plugin.Switch { id: p.id.clone(), manifest: m.path.clone(), enabled: .None, previous: .Some(previous), adds: false }, lock, after)?
+        lock = after
+        done.push(RenewedOne { id: p.id.clone(), version: m.version.clone(), rev: f.rev.clone(), dir: m.root.clone() })
+    }
+    renewed("updated", done, mut out)
+}
+
+/// Where an update comes from, and how far it may go. One that was installed at a commit stays there.
+pub fn newer(p: plugin.Locked, latest: bool) -> (plugin.Source, Option<plugin.Pin>) needs { std.sys.Fs } fails { config.Trouble } {
+    let s = p.source_again()?
+    let is_fixed = if p.branch is .Some(b) { plugin.is_commit(b) } else { false }
+    if is_fixed && s.kind is .Git { s.rev = if latest { .None } else if p.rev is .Some(_) { p.rev.clone() } else { p.branch.clone() } }
+    let .Some(commit) = p.rev else { return (s, .None) }
+    (s, .Some(plugin.Pin { commit: commit.clone(), branch: if is_fixed { .None } else { p.branch.clone() }, is_fixed, latest }))
+}
+
+priv fn old_manifest(p: plugin.Locked, plugins: str) -> str needs { phux.Io } fails { config.Trouble } {
+    let path = p.manifest_in(plugins)?
+    if (try plugin.load(path, phux.VERSION)) is .Ok(m) && m.id != p.id {
+        fail plugin.trouble("previous package identity conflict at ${path}: found ${m.id}, expected ${p.id}; source retained")
+    }
+    path
+}
+
+priv fn renewed(how: str, done: Vec<RenewedOne>, mut out: phux.Out) needs { phux.Io } {
+    if out.json { out.answer(if how == "updated" { Renewed { updated: .Some(done.clone()) } } else { Renewed { restored: .Some(done.clone()) } }); return }
+    if done.is_empty() { out.line("no managed plugins installed") }
+    for d in done { out.line("${how} ${d.id} ${d.version}") }
+}

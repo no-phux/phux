@@ -1,0 +1,132 @@
+# phux as people get it, before it takes the place of the one that is out: the program in the release archives of a
+# run, with its edge and its page inside, as command line and server of all of phux's end-to-end tests, and no other
+# phux to be found (`just switch-judge`). Nothing but missions may be red. By hand, through soak.yml, and never on a
+# push: each push judges the same program without an archive (blood-judge.yml).
+name: switch
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: The run that has the archives, as cli-TARGET. The tests are those of this commit.
+        required: true
+        type: string
+      mac:
+        description: On a Mac too.
+        type: boolean
+        default: false
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &bun
+        uses: ./.github/actions/setup-bun
+      # A red test may only be newer than the archive, so a run of another commit is named. An archive without its edge or
+      # its page fails here. Away from target/, where a phux takes itself for a developer's.
+      - &program
+        name: Take the program out of its archive
+        run: |
+          built="$(gh run view "$RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)"
+          if [ "$built" != "$GITHUB_SHA" ]; then echo "::warning::run $RUN is of $built, and the tests are of $GITHUB_SHA"; fi
+          mkdir "$RUNNER_TEMP/archive" "$RUNNER_TEMP/programs" "$RUNNER_TEMP/count"
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "cli-$TARGET" -D "$RUNNER_TEMP/archive"
+          cd "$RUNNER_TEMP/archive"
+          shasum -a 256 -c phux-*.tar.gz.sha256
+          tar -xzf phux-*.tar.gz --strip-components 1
+          cp phux "$RUNNER_TEMP/programs/phux"
+          cd "$GITHUB_WORKSPACE"
+          bun tools/main.ts blood-carried take edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
+          bun tools/main.ts blood-carried take page "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/web.page"
+          test "$(PHUX_PROBE_BUILD_KIND=1 "$RUNNER_TEMP/programs/phux" --version)" = release
+      - uses: ./.github/actions/test-build
+        with:
+          github-token: ${{ github.token }}
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          unit-mode: workspace
+          unit-targets: ""
+          e2e: "true"
+      # It compiles nothing when it finds the tests of the same Rust, and then there is no shell yet.
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - &engine
+        uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      # Some tests attach, whichever program they judge.
+      - &client
+        run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+      # As for the judges of a push.
+      - run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap sway dbus at-spi2-core
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      - env:
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: |
+          export BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_TEST_CLI="$RUNNER_TEMP/programs/phux" PHUX_TEST_EDGE="$RUNNER_TEMP/programs/phux-edge"
+          # shellcheck disable=SC2016
+          nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just switch-judge --count "$RUNNER_TEMP/count/1.json"'
+      - &count
+        if: ${{ !cancelled() }}
+        run: bun tools/main.ts switch-count "$RUNNER_TEMP/count"
+      - name: The single file, with no other phux to be found
+        if: ${{ !cancelled() }}
+        run: |
+          # shellcheck disable=SC2016
+          nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" sh blood/server/alone.sh "$RUNNER_TEMP/programs/phux"'
+
+  # It compiles the tests itself: no other job has them for a Mac.
+  mac:
+    name: aarch64-apple-darwin
+    if: inputs.mac
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('switch-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
+      queue: max
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+      TARGET: aarch64-apple-darwin
+    steps:
+      - *checkout
+      - *bun
+      - *program
+      - *engine
+      - *client
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - run: |
+          export BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_TEST_CLI="$RUNNER_TEMP/programs/phux" PHUX_TEST_EDGE="$RUNNER_TEMP/programs/phux-edge"
+          export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          nix develop -c just switch-judge --count "$RUNNER_TEMP/count/1.json"
+      - *count
+      - name: The single file, with no other phux to be found
+        if: ${{ !cancelled() }}
+        run: |
+          export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          sh blood/server/alone.sh "$RUNNER_TEMP/programs/phux"

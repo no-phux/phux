@@ -1,0 +1,51 @@
+/// The part of the system that keeps a server running: launchd on a Mac, systemd on Linux.
+namespace phux.service
+
+/// The same for who writes, loads or removes it: a phux that was just built stays away from the one in use.
+pub fn writable_unit(m: place.unit.Manager) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { phux.Why } {
+    let path = place.unit.path(m) catch { no => fail phux.Why { text: no.why } }
+    if place.guard.forbidden(path) is .Some(why) { fail phux.Why { text: why } }
+    path
+}
+
+/// Runs a tool of the system. A number alone would say nothing, so a failure names the command.
+pub fn tool(words: Vec<str>) needs { std.sys.Process } fails { phux.Why } {
+    let d = phux.files.said(words) catch { e => fail phux.Why { text: "could not run `${words[0]}`: ${phux.line.in_words(e)}" } }
+    judged(words, d.status, std.text.from_utf8_lossy(d.stderr))?
+}
+
+pub fn judged(words: Vec<str>, exit: std.sys.Exit, stderr: str) fails { phux.Why } {
+    if exit is .Code { code: 0 } { return }
+    let said = stderr.trim()
+    fail phux.Why { text: "`${std.text.join(words, " ")}` failed: ${if said.is_empty() { "exit ${phux.start.in_words(exit)}" } else { said.clone() }}" }
+}
+
+/// What the system says of the unit: whether it runs, and its words.
+pub struct Said { pub runs: bool, pub text: str }
+
+pub fn asked(m: place.unit.Manager) -> Said needs { std.sys.Env, std.sys.Process } fails { phux.Why } {
+    let words: Vec<str> = match m { .Launchd => ["launchctl", "print", place.unit.launchd_target()], .Systemd => ["systemctl", "--user", "status", place.unit.systemd_unit()] }
+    let done = phux.files.said(words) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
+    Said { runs: done.status is .Code { code: 0 }, text: std.text.from_utf8_lossy(done.stdout) }
+}
+
+pub fn unit_runs(m: place.unit.Manager) -> bool needs { std.sys.Env, std.sys.Process } { (try asked(m)) is .Ok(said) && said.runs }
+
+/// Has systemd read its units again, which stops nothing. launchd can not.
+pub fn reload(m: place.unit.Manager) needs { std.sys.Process } fails { phux.Why } {
+    if m is .Systemd { tool(["systemctl", "--user", "daemon-reload"])? }
+}
+
+/// Has systemd start it at login.
+pub fn enabled(m: place.unit.Manager) needs { std.sys.Env, std.sys.Process } fails { phux.Why } {
+    reload(m)?
+    tool(["systemctl", "--user", "enable", place.unit.systemd_unit()])?
+}
+
+/// Starts a unit that is not loaded.
+pub fn start_unit(m: place.unit.Manager) needs { std.sys.Env, std.sys.Process } fails { phux.Why } {
+    match m {
+        .Launchd => match try place.unit.path(m) { .Ok(path) => tool(["launchctl", "bootstrap", "gui/${place.unit.uid()}", path])?, .Err(no) => fail phux.Why { text: no.why } },
+        .Systemd => tool(["systemctl", "--user", "start", place.unit.systemd_unit()])?,
+    }
+}

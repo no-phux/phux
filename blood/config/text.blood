@@ -1,0 +1,119 @@
+/// How a problem is said, in the words of a person who writes settings.
+namespace config
+
+/// What is wrong in a file, or why it was not read or written.
+@derive(std.Eq)
+pub struct Trouble {
+    pub path: str,
+    /// Both counted from 1, and 0 where no one place is meant: two files joined have no lines.
+    pub line: u64 = 0,
+    pub col: u64 = 0,
+    pub message: str,
+}
+
+pub fn Trouble.text(t: Trouble) -> str {
+    if t.path.is_empty() { return t.message.clone() }
+    if t.line == 0 { return "${t.path}: ${t.message}" }
+    "${t.path}: ${t.line}:${t.col}: ${t.message}"
+}
+
+impl std.Show for Trouble {
+    fn show(x: Self, mut s: str) { s.push(x.text()) }
+}
+
+/// `key` below `prefix`, as TOML writes it: in quotes where it is no bare word.
+pub fn child_path(prefix: str, key: str) -> str {
+    let bare = !key.is_empty()
+    for i in 0..key.len() {
+        let c = key.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '_' && c != '-' { bare = false }
+    }
+    let part = if bare { key.clone() } else { "\"${key.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+    if prefix.is_empty() { part } else { "${prefix}.${part}" }
+}
+
+/// `value` in quotes, with what a terminal would act on written out.
+pub fn quoted(value: str) -> str {
+    let out = "'"
+    for c in value.chars() {
+        let n: u32 = c
+        match n {
+            9 => out.push("\\t"),
+            10 => out.push("\\n"),
+            13 => out.push("\\r"),
+            _ => if is_unseen(n) { out.push("\\u{"); out.push_hex_u64(n.to_u64(), 1); out.push("}") } else { out.push_char(c) },
+        }
+    }
+    out.push("'")
+    out
+}
+
+/// `value` between double quotes, with every sign that would not show written out.
+pub fn escaped(value: str) -> str {
+    let out = "\""
+    for c in value.chars() {
+        let n: u32 = c
+        match n {
+            0 => out.push("\\0"),
+            9 => out.push("\\t"),
+            10 => out.push("\\n"),
+            13 => out.push("\\r"),
+            34 => out.push("\\\""),
+            92 => out.push("\\\\"),
+            _ => if is_unseen(n) { out.push("\\u{"); out.push_hex_u64(n.to_u64(), 1); out.push("}") } else { out.push_char(c) },
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// A control sign, or one that turns the direction of writing.
+pub fn is_unseen(c: u32) -> bool {
+    c < 0x20 || c >= 0x7f && c < 0xa0 || c == 0x61c || c == 0x200e || c == 0x200f || c >= 0x202a && c <= 0x202e || c >= 0x2066 && c <= 0x2069
+}
+
+/// The one of `names` that was meant, when one is close. The first wins a tie.
+pub fn did_you_mean(name: str, names: [str]) -> Option<str> {
+    let best: Option<str> = .None
+    let least: u64 = 3
+    for other in names {
+        let far = distance(name, other)
+        if far < least { least = far; best = .Some(other.clone()) }
+    }
+    best
+}
+
+/// How many letters to put in, take out or change. Two that swapped are two changes, unlike in std.
+priv fn distance(a: str, b: str) -> u64 {
+    let to = [c for c in b.chars()]
+    let row: Vec<u64> = [i for i in 0..to.len() + 1]
+    let n: u64 = 0
+    for c in a.chars() {
+        let corner = n
+        n += 1
+        row[0] = n
+        for j in 0..to.len() {
+            let change = corner + if to[j] == c { 0 } else { 1 }
+            corner = row[j + 1]
+            row[j + 1] = std.num.min(change, std.num.min(corner, row[j]) + 1)
+        }
+    }
+    row[to.len()]
+}
+
+/// The same, as the end of a sentence.
+pub fn suggestion(name: str, names: [str]) -> str {
+    if did_you_mean(name, names) is .Some(hit) { " (did you mean `${hit}`?)" } else { "" }
+}
+
+/// What the system means by a number, as Rust says it.
+pub fn errno_reason(code: i32) -> str { "${std.os.Errno { code }.message()} (os error ${code})" }
+
+/// The reason of the system, with its number where a person may look it up.
+pub fn io_reason(error: std.sys.IoError) -> str {
+    let code: i32 = match error.kind {
+        .NotFound => 2, .Denied => 13, .Exists => 17, .NotDir => 20, .IsDir => 21, .Invalid => 22,
+        .NotEmpty => 39, .BrokenPipe => 32, .WouldBlock => 11, .NotPermitted => 1, .Other(code) => code, _ => 0,
+    }
+    if code == 0 { error.kind.message() } else { "${error.kind.message()} (os error ${code})" }
+}

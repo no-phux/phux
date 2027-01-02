@@ -2,6 +2,7 @@
 //! for it.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use phux_agent_session::asked::AskedPayload;
 use phux_core::Stamp;
@@ -10,16 +11,19 @@ use phux_core::process::AgentInFront;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
-use phux_protocol::v2::terminal::{AskRef, AskState, LINK_SECS, event_bytes};
+use phux_protocol::v2::terminal::{AskRef, AskState, LAPSE_SECS, LINK_SECS, event_bytes};
 use phux_resource::creator::{
     Activity, Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct,
     MAX_STATUS_TEXT_BYTES, Reply, WebLink,
 };
 use phux_resource::proc_query;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
+use tokio::time::{Duration, Instant};
 
 use super::{EVENT, named, typing};
 use crate::state::now_stamp;
+use lost::Name;
 
 /// Most bytes in an answer. No system lets a program read a shorter line.
 const MOST_TYPED: usize = 1000;
@@ -83,6 +87,19 @@ pub(super) struct Question {
     asked: u64,
     /// Those of `phux ask` that are over, the newest last.
     over: VecDeque<Over>,
+    /// Those of the runs before.
+    lost: Vec<Name>,
+    /// Told when [`Self::names`] are others.
+    #[serde(skip)]
+    pub(super) renamed: Arc<Notify>,
+    /// Whoever asked what is open said that it waits, and when it last did. The
+    /// next server process gives it the whole time again.
+    is_waited: bool,
+    #[serde(skip)]
+    heard: Instant,
+    /// Something looks whether it still says so.
+    #[serde(skip)]
+    pub(super) is_watched: bool,
 }
 
 impl Default for Question {
@@ -98,6 +115,11 @@ impl Default for Question {
             before: None,
             asked: u64::try_from(now.as_millis()).unwrap_or_default(),
             over: VecDeque::new(),
+            lost: Vec::new(),
+            renamed: Arc::default(),
+            is_waited: false,
+            heard: Instant::now(),
+            is_watched: false,
         }
     }
 }
@@ -204,6 +226,7 @@ impl Question {
         let withdraw = self.close().filter(|had| *had != id);
         self.by = by;
         self.open = Some(fresh.clone());
+        self.renamed.notify_one();
         Ok(Turn {
             revision: self.asked,
             withdraw,
@@ -227,7 +250,9 @@ impl Question {
 
     fn settle(&mut self, state: AskState) -> Option<AskId> {
         let ask = self.open.take()?;
+        self.is_waited = false;
         if matches!(self.by, By::Command) {
+            self.renamed.notify_one();
             if self.over.len() == MOST_OVER {
                 self.over.pop_front();
             }
@@ -261,6 +286,29 @@ impl Question {
         self.state_of(of)
             .filter(|state| *state == AskState::Open)
             .and_then(|_| self.close())
+    }
+
+    /// Whoever asked `of` says that it waits, or that it does not any more.
+    pub(super) fn hears(&mut self, of: &AskRef) {
+        if let Some(waits) = of.waits
+            && self.state_of(of) == Some(AskState::Open)
+        {
+            self.is_waited = waits;
+            self.heard = Instant::now();
+        }
+    }
+
+    /// When what is open is taken back, unless whoever asked says again that it
+    /// waits.
+    pub(super) fn lapses(&self) -> Option<Instant> {
+        let until = self.heard + Duration::from_secs(LAPSE_SECS);
+        self.is_waited.then_some(until)
+    }
+
+    /// Take it back if whoever asked is gone.
+    pub(super) fn lapse(&mut self) -> Option<AskId> {
+        let is_due = self.lapses().is_some_and(|until| until <= Instant::now());
+        is_due.then(|| self.close()).flatten()
     }
 
     /// The agent does this now. A dialog is over when it goes on, however it
@@ -495,5 +543,6 @@ fn refused(why: &str) -> AnswerVerdict {
     }
 }
 
+pub(super) mod lost;
 #[cfg(test)]
 mod tests;

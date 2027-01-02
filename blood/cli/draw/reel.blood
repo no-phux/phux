@@ -1,0 +1,119 @@
+/// A recording as pictures. It looks at the screen so many times in a second, and draws the lines that changed. What
+/// does not change costs nothing: the last picture stays for longer.
+namespace phux.draw
+
+/// No picture stays longer in milliseconds, but for the last one before it starts again.
+priv const LONGEST: u32 = 5000
+priv const AT_THE_END: u32 = 2000
+/// Every so often comes a whole picture.
+priv const WHOLE: u64 = 100
+
+pub struct Shot { pub image: image.Image, pub y: u32, pub is_whole: bool }
+
+pub struct Reel {
+    pub cols: u64,
+    pub rows: u64,
+    priv events: Vec<phux.cast.Event>,
+    priv i: u64 = 0,
+    /// How long the last picture is there already.
+    priv waited: u32 = 0,
+    /// The time that it looks at next.
+    priv now: u64 = 0,
+    priv period: u32,
+    priv term: vt.Terminal,
+    priv painter: Option<Painter> = .None,
+    priv cursor: Option<phux.screen.Cursor> = .None,
+    /// Of the screen in the last picture.
+    priv size: (u64, u64),
+    priv shots: u64 = 0,
+    priv names: bool,
+    priv is_marked: bool = false,
+    priv name: str = "",
+    priv had_name: bool = false,
+}
+
+pub fn reel(c: phux.cast.Cast, fps: u8, names: bool) -> Reel {
+    let (cols, rows) = (if c.header.cols == 0 { 80 } else { c.header.cols.to_u64() }, if c.header.rows == 0 { 24 } else { c.header.rows.to_u64() })
+    let r = Reel { cols, rows, events: c.events.clone(), period: period(fps), term: phux.film.terminal(cols, rows), names, size: (cols, rows) }
+    r.term.set_palette(usual())
+    // The pictures are as large as the screen ever was.
+    for e in c.events {
+        if !(e.kind is .Resize) { continue }
+        if sized(e.data) is .Some((w, h)) { r.cols = std.num.max(r.cols, w); r.rows = std.num.max(r.rows, h) }
+    }
+    r
+}
+
+/// One that is nothing like a size is left out.
+priv fn sized(data: str) -> Option<(u64, u64)> {
+    let (w, h) = phux.cast.size_of(data)?
+    if w > 0 && h > 0 { .Some((w.to_u64(), h.to_u64())) } else { .None }
+}
+
+/// In milliseconds, the nearest one that a GIF can say exactly.
+priv fn period(fps: u8) -> u32 { if fps < 8 { 200 } else if fps < 16 { 100 } else if fps < 23 { 50 } else if fps < 38 { 40 } else { 20 } }
+
+/// The next picture, and how long the one before it stays. `.None`: it was the last, and that is for how long.
+pub fn Reel.next(mut r: Reel) -> (Option<Shot>, u32) {
+    while r.i < r.events.len() || r.shots == 0 {
+        r.feed()
+        r.now += r.period.to_u64()
+        if r.look() is .Some(shot) {
+            let stayed = r.waited
+            r.waited = r.period
+            return (.Some(shot), std.num.min(stayed, LONGEST))
+        }
+        r.waited += r.period
+    }
+    (.None, std.num.min(r.waited, LONGEST) + AT_THE_END)
+}
+
+/// All that happened until now.
+priv fn Reel.feed(mut r: Reel) {
+    while r.i < r.events.len() && r.events[r.i].at <= r.now {
+        let e = r.events[r.i].clone()
+        r.i += 1
+        match e.kind {
+            .Output => r.term.feed(std.bytes.of_str(e.data)),
+            .Resize => if sized(e.data) is .Some((w, h)) { r.term.resize(h, w) },
+            .Mark => r.mark(e.data),
+            _ => {},
+        }
+    }
+}
+
+/// Every second marker ends what the one before it began.
+priv fn Reel.mark(mut r: Reel, name: str) {
+    r.is_marked = !r.is_marked
+    r.name = if r.is_marked && r.names { name.clone() } else { "" }
+}
+
+/// A picture, if the screen is another than before.
+priv fn Reel.look(mut r: Reel) -> Option<Shot> {
+    let is_first = r.shots == 0
+    let at = r.term.cursor()
+    let cursor: Option<phux.screen.Cursor> = .Some(phux.screen.Cursor { x: at.col.to_u16(), y: at.row.to_u16(), visible: at.visible })
+    if !is_first && cursor == r.cursor && !r.term.has_dirty() { return .None }
+    if r.painter is .None { r.painter = .Some(painter(r.term)) }
+    let band = r.changed(cursor)
+    let size = (r.term.cols(), r.term.rows())
+    let has_name = !r.name.is_empty()
+    let is_whole = r.shots % WHOLE == 0 || size != r.size || has_name || r.had_name || band is .None
+    let all: (u64, u64) = (0, r.rows - 1)
+    let (first, last) = if is_whole { all } else { band ?? all }
+    r.cursor = cursor
+    r.size = size
+    r.had_name = has_name
+    r.shots += 1
+    r.term.clear_dirty()
+    let .Some(p) = r.painter else { return .None }
+    .Some(Shot { image: p.lines(phux.frame.of(r.term), r.cols, first, last - first + 1, r.name), y: (first * HEIGHT).to_u32(), is_whole })
+}
+
+/// From the first line to the last that changed, those of the cursor included. `.None`: it does not say which.
+priv fn Reel.changed(r: Reel, cursor: Option<phux.screen.Cursor>) -> Option<(u64, u64)> {
+    let rows: Vec<u64> = [y for y in 0..r.term.rows() if r.term.is_dirty(y)]
+    if cursor != r.cursor { for c in [r.cursor, cursor] { if c is .Some(at) { if at.y.to_u64() < r.term.rows() { rows.push(at.y.to_u64()) } } } }
+    if rows.is_empty() { return .None }
+    .Some((rows.fold(r.term.rows(), { a, b => std.num.min(a, b) }), rows.fold(0, { a, b => std.num.max(a, b) })))
+}

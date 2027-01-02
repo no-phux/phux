@@ -3,7 +3,7 @@ namespace bphux.screen
 
 priv fn sheet_box(area: bphux.state.Rect, look: Look, lines: Vec<str>) -> bphux.state.Rect {
     let r = centered_panel(area, look, 9, 40, 16)
-    let h = std.num.min(r.h, sheet_rows(r, lines).len() + 2)
+    let h = std.num.min(r.h, sheet_rows(r, lines).len() + edges(area))
     r.y += (r.h - h) / 2
     r.h = h
     r
@@ -43,21 +43,24 @@ priv fn sheet_rows(r: bphux.state.Rect, lines: Vec<str>) -> Vec<str> {
 priv fn draw_sheet(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, scroll: u64, foot: str) {
     let r = sheet_box(area, look, lines)
     let rows = sheet_rows(r, lines)
-    let high = r.h - std.num.min(r.h, 2)
+    let high = r.h - std.num.min(r.h, edges(area))
+    let top = r.y + edges(area) - 1
+    let bare = bphux.state.is_bare(area)
     let from = std.num.min(scroll, rows.len() - std.num.min(rows.len(), high))
-    if rows.len() > high { draw_box(mut f, look.theme, r, title, "${from + 1}/${rows.len()}", foot) }
-    else { draw_box(mut f, look.theme, r, title, "", foot.strip_prefix("↑↓ scroll · ") ?? foot) }
+    if rows.len() > high { draw_box(mut f, look.theme, r, bare, title, if high == 0 { "" } else { "${from + 1}/${rows.len()}" }, foot) }
+    else { draw_box(mut f, look.theme, r, bare, title, "", foot.strip_prefix("↑↓ scroll · ") ?? foot) }
     if r.w < 5 { return }
     for i in 0..std.num.min(high, rows.len() - from) {
-        let _ = f.write(r.x + 2, r.y + 1 + i, r.x + r.w - 2, rows[from + i], sheet(look.theme, TEXT))
+        let _ = f.write(r.x + 2, top + i, r.x + r.w - 2, rows[from + i], sheet(look.theme, TEXT))
     }
-    draw_scrollbar(mut f, look.theme, r.x + r.w - 1, r.y + 1, high, rows.len(), from)
+    draw_scrollbar(mut f, look.theme, r.x + r.w - 1, top, high, rows.len(), from)
 }
 
 /// How many rows of a sheet are seen at once, and how far down it can be scrolled.
 pub fn Screen.sheet_reach(s: Screen, c: bphux.state.Client, lines: Vec<str>) -> (u64, u64) {
-    let r = sheet_box(s.areas(c).content, s.look, lines)
-    let high = r.h - std.num.min(r.h, 2)
+    let area = s.areas(c).content
+    let r = sheet_box(area, s.look, lines)
+    let high = r.h - std.num.min(r.h, edges(area))
     let rows = sheet_rows(r, lines).len()
     (high, rows - std.num.min(rows, high))
 }

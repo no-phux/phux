@@ -1,0 +1,166 @@
+/// What clients do that the signed log keeps. What came with it can be secret, so how much it was is there, and not what.
+namespace phuxd
+
+/// Most of what one change touched that is named.
+priv const MOST_NAMED: u64 = 32
+
+/// Somebody who did something. They can be gone when it is known what became of it.
+pub struct Doer { pub actor: LogActor, pub client: u32, pub name: str }
+
+/// One thing that a client did. `more` are further fields of its detail, as JSON.
+priv struct Deed { kind: str = "command", action: str, target: Option<str> = .None, more: str = "", only_reads: bool = false }
+
+priv fn read_deed(name: str, target: Option<str> = .None) -> Option<Deed> { .Some(Deed { action: name.clone(), target: target.clone(), only_reads: true }) }
+priv fn change_deed(name: str, target: Option<str>, more: str = "") -> Option<Deed> { .Some(Deed { action: name.clone(), target: target.clone(), more: more.clone() }) }
+
+priv fn resource(key: wire.BlockKey) -> str { "resource:${key.text()}" }
+
+priv fn answered_by(to: wire.Target) -> str { match to { .Block(at) => resource(at.block), .Creator(name) => name.text(), .Host => "host" } }
+
+priv fn place_of(at: wire.DataAt) -> str {
+    match at { .Host => "host", .Session(key) => "session:${key.text()}", .Tab(key) => "tab:${key.text()}", .Block(key) => resource(key) }
+}
+
+/// What a message does. Nothing for what a client says all the time, such as keys, sizes and what it shows, and for what
+/// is kept where more is known of it: a change and a call.
+priv fn deed_of(ask: wire.FromClient) -> Option<Deed> {
+    let name = ask.name()
+    match ask {
+        .HostRead(_) | .Resolve(_) | .FlavorsRead(_) | .CreatorsRead(_) | .ReceiptRead(_) | .Subscribe(_) => read_deed(name),
+        .SessionRead(m) => read_deed(name, .Some("session:${m.session.text()}")),
+        .ViewOpen(m) => read_deed(name, .Some(resource(m.block.block))),
+        .BlockRead(m) => read_deed("$name ${m.method}", .Some(answered_by(m.to))),
+        .DataRead(m) => read_deed(name, .Some(place_of(m.at))),
+        .DataWrite(m) => change_deed(name, .Some(place_of(m.at)), "\"key\":${std.json.encode(m.key)},"),
+        .AskAnswer(m) => change_deed(name, .Some(resource(m.block.block))),
+        .DetachClients(m) => change_deed(name, if m.session is .Some(key) { .Some("session:${key.text()}") } else { .None }),
+        .LeaseClaim(m) => .Some(Deed { kind: "input.lease", action: if m.claim is .Take { "take" } else { "give" }, target: .Some(resource(m.block.block)) }),
+        .Apply(_) | .BlockCall(_) | .Hello(_) | .Detach(_) | .Ping(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_)
+        | .Showing(_) | .SendInput(_) | .SizeClaim(_) | .Show(_) | .Seen(_) | .CallerAttach(_) | .CallerDetach(_) | .AgentRegister(_) | .To(_) => .None,
+    }
+}
+
+/// Every session, tab and block that a change is about. A session is written anew whenever something in it changes, so it
+/// counts only when it is all.
+priv fn touched(deltas: [store.Delta]) -> Vec<str> {
+    let (about, rows): (Vec<str>, Vec<str>) = ([], [])
+    for delta in deltas {
+        match delta {
+            .DropSession(key) => about.push("session:${key.text()}"),
+            .DropTab(key) => about.push("tab:${key.text()}"),
+            .PutBlock(row) => about.push(resource(row.key)),
+            .DropBlock(key) => about.push(resource(key)),
+            .PutClose(close) => about.push(match close.target { .Session(key) => "session:${key.text()}", .Tab(key) => "tab:${key.text()}", .Block(key) => resource(key) }),
+            .PutSession(row) => rows.push("session:${row.key.text()}"),
+            .PutTab(row) => rows.push("tab:${row.key.text()}"),
+            _ => {},
+        }
+    }
+    if about.is_empty() { rows } else { about }
+}
+
+/// The word for it that is sent, such as `session_create`.
+priv fn word_of(op: wire.Op) -> str {
+    let parts = text_of(op).split("\"")
+    if parts.len() > 1 { parts[1].clone() } else { "" }
+}
+
+// ---- Who ----
+
+priv fn Guest.as_logged(g: Guest) -> LogActor {
+    LogActor { credential: .Some(g.id.clone()), principal: .Some(g.kind.clone()), subject: g.label.clone(), on_behalf_of: g.behalf.clone(), transport: g.transport.clone() }
+}
+
+pub fn Client.doer(c: Client) -> Doer {
+    let own = LogActor { credential: if c.caller.actor.principal is .Credential(id) { .Some(id.clone()) } else { .None } }
+    Doer { actor: if c.guest is .Some(guest) { guest.as_logged() } else { own }, client: c.id, name: c.name.clone() }
+}
+
+pub fn Host.doer(h: Host, client: u32) -> Option<Doer> { .Some(h.clients[h.at(client)?].doer()) }
+
+// ---- Keeping it ----
+
+/// For the log, how the owner's reads are kept: each by itself, if the settings or an administrator say so.
+pub fn Host.log_reads(h: Host) -> str { if h.has_full_log || h.rules.now.audit.reads is .Full { "full" } else { "summary" } }
+
+/// What this client is told of what it just did waits until the log has it, as far as it was written down by now.
+priv fn Host.answers_behind_log(mut h: Host, client: u32) {
+    if !h.log.has_writer { return }
+    if h.at(client) is .Some(i) { h.clients[i].out.waits_for_line(h.log.wants_last()) }
+}
+
+/// This client did it, and hears of it after that.
+pub fn Host.logs_of(mut h: Host, client: u32, entry: LogEntry) { h.logs(entry); h.answers_behind_log(client) }
+
+/// Nobody in particular did it, or its detail says who.
+pub fn Host.logs(mut h: Host, entry: LogEntry) { h.log.add(h.at.n, .None, false, entry.text()) }
+
+priv fn Host.logs_deed(mut h: Host, by: Doer, deed: Deed) {
+    let detail = "{${deed.more}\"client\":${by.client},\"name\":${std.json.encode(by.name)}}"
+    let entry = LogEntry { kind: deed.kind.clone(), actor: by.actor.clone(), action: deed.action.clone(), target: deed.target.clone(), detail }
+    h.log.add(h.at.n, .Some(by.name.clone()), deed.only_reads, entry.text())
+    // What is only counted is no line of its own.
+    if !(deed.only_reads && by.actor == LogActor {} && h.log_reads() == "summary") { h.answers_behind_log(by.client) }
+}
+
+/// A client did what it asked for.
+pub fn Host.logs_ask(mut h: Host, by: Doer, ask: wire.FromClient) { if deed_of(ask) is .Some(deed) { h.logs_deed(by, deed) } }
+
+pub fn Host.logs_change(mut h: Host, by: Doer, op: wire.Op, done: state.Done) {
+    let all = touched(done.deltas)
+    let named = std.text.join(all[..std.num.min(all.len(), MOST_NAMED)].to_vec(), " ")
+    if change_deed("APPLY ${word_of(op)}", if all.is_empty() { .None } else { .Some(named) }, "\"touched\":${all.len()},") is .Some(deed) { h.logs_deed(by, deed) }
+}
+
+/// A method that does more than read, when it is given to who answers it.
+pub fn Host.logs_call(mut h: Host, by: Doer, ask: Use) {
+    if change_deed(ask.method, .Some(answered_by(ask.to)), "\"bytes\":${ask.args.bytes.len()},") is .Some(deed) { h.logs_deed(by, deed) }
+}
+
+/// A client had no right to what it asked for. It is the last that is said of it, so it may be gone.
+pub fn Host.logs_refusal(mut h: Host, client: u32, action: str, no: edge.No) {
+    if no.code != .PermissionDenied { return }
+    let by = h.doer(client)
+    let (actor, name): (LogActor, Option<str>) = if by is .Some(one) { (one.actor.clone(), .Some(one.name.clone())) } else { (LogActor {}, .None) }
+    h.logs_of(client, LogEntry { kind: "command.refused", actor, action: action.clone(), outcome: "denied", detail: "{\"client\":$client,\"name\":${std.json.encode(name)},\"reason\":${std.json.encode(no.message)}}" })
+}
+
+/// A client came, or is gone.
+pub fn Host.logs_connection(mut h: Host, client: u32, comes: bool) {
+    let Option.Some(by) = h.doer(client) else { return }
+    let guest = h.clients[h.at(client) ?? { return }].guest.clone()
+    let (kind, action) = if comes { ("connection.open", "open") } else { ("connection.close", "close") }
+    if guest is .Some(one) { if one.transport == "quic" || one.transport == "wss" {
+        return h.logs_of(client, LogEntry { kind, actor: by.actor, action, detail: "{\"client\":$client,\"source\":${std.json.encode(one.from)}}" })
+    } }
+    h.logs_deed(by, Deed { kind, action, only_reads: true })
+}
+
+/// A program in `block` read the clipboard of the person at a client. `asked` may be gone by now.
+pub fn Host.logs_clipboard(mut h: Host, client: u32, block: wire.BlockKey, bytes: u64, asked: Option<Doer>) {
+    let Option.Some(by) = h.doer(client) else { return }
+    let who = if asked is .Some(one) { "{\"client\":${one.client},\"name\":${std.json.encode(one.name)}}" } else { "null" }
+    h.logs_deed(by, Deed { kind: "clipboard.read", action: "read", target: .Some(resource(block)), more: "\"bytes\":$bytes,\"asked_by\":$who," })
+    if asked is .Some(one) { h.answers_behind_log(one.client) }
+}
+
+// ---- What the owner decides ----
+
+/// `shown` names what it reaches. What else the owner was shown stays out: it can be secret.
+priv fn Host.logs_approval(mut h: Host, kind: str, by: Option<Doer>, shown: Approval, outcome: str, detail: str) {
+    h.logs(LogEntry { kind: kind.clone(), actor: if by is .Some(one) { one.actor.clone() } else { LogActor {} }, action: shown.method.clone(), target: .Some(std.text.join(shown.subjects, " ")), outcome: outcome.clone(), detail: detail.clone() })
+}
+
+pub fn Host.logs_held(mut h: Host, by: Doer, shown: Approval) {
+    h.logs_approval("approval.held", .Some(by.clone()), shown, "held", "{\"id\":\"${shown.id}\",\"client\":${by.client},\"name\":${std.json.encode(by.name)}}")
+    h.answers_behind_log(by.client)
+}
+
+/// `ended` is approved, denied, expired or withdrawn.
+pub fn Host.logs_decided(mut h: Host, shown: Approval, requester: u32, by: Option<Doer>, ended: str, not_done: Option<str> = .None) {
+    let (client, name): (Option<u32>, Option<str>) = if by is .Some(one) { (.Some(one.client), .Some(one.name.clone())) } else { (.None, .None) }
+    let detail = "{\"id\":\"${shown.id}\",\"ended\":\"$ended\",\"not_done\":${std.json.encode(not_done)},\"requester\":$requester,\"client\":${std.json.encode(client)},\"name\":${std.json.encode(name)}}"
+    h.logs_approval("approval.decided", by, shown, if ended == "approved" { "approved" } else { "rejected" }, detail)
+    h.answers_behind_log(requester)
+    if client is .Some(one) { h.answers_behind_log(one) }
+}

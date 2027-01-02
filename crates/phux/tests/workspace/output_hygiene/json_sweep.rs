@@ -18,8 +18,9 @@ const SWEEP_SKIP: &[&str] = &[
 ];
 
 /// Verdict verbs: their failure is a full report on stdout (`ok: false`),
-/// not an error document, by design.
-const REPORTS_ON_FAILURE: &[&str] = &["phux doctor", "phux status"];
+/// not an error document, by design. `project status` fails for a recipe that
+/// nobody approved, or that `project init` in another lane has yet to write.
+const REPORTS_ON_FAILURE: &[&str] = &["phux doctor", "phux status", "phux project status"];
 
 /// Public API verbs: they fail with the server's versioned operation error
 /// document (`schema_version`, `error.code`, `error.outcome`), which carries
@@ -180,8 +181,9 @@ fn json_contract_violation(path: &str, out: &std::process::Output) -> Option<Str
                 .lines()
                 .all(|line| serde_json::from_str::<serde_json::Value>(line).is_ok())
     };
-    if status == 0 || REPORTS_ON_FAILURE.contains(&path) {
-        let text = stdout.trim();
+    let text = stdout.trim();
+    // Such a verb may also refuse what it was told, and then it is as any other.
+    if status == 0 || (REPORTS_ON_FAILURE.contains(&path) && !text.is_empty()) {
         return (text.is_empty() || !parses(text))
             .then(|| format!("exit {status} without JSON on stdout: {stdout:?}"));
     }

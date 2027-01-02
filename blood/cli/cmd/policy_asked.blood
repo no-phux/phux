@@ -1,0 +1,62 @@
+/// What another command may do by the rules of who manages this computer. The edge reads them, each time anew.
+namespace phux.policy
+
+/// What they say of one way out of this computer, or into it.
+pub struct Ruled {
+    /// Why not.
+    pub no: Option<str> = .None,
+    /// Another program than phux opens it, which the rules name.
+    pub by_plugin: bool = false,
+}
+
+/// Everything is allowed where nobody made rules.
+pub fn ruled(transport: str, listens: Option<std.sys.SocketAddr> = .None) -> Ruled needs { phux.Io } {
+    if place.machine_policy() is .None { return Ruled {} }
+    let words: Vec<str> = ["policy", "--explain", "--transport", transport.clone()]
+    if listens is .Some(at) { words.append_cloned(["--listen", "--peer", at.text()]) }
+    match try phux.there.edge_says(words) { .Ok(said) => read_ruled(said, transport), .Err(no) => Ruled { no: .Some(unread(no.message)) } }
+}
+
+/// Only of the way itself: a rule about who is at the other end, which nobody named, is asked once that is known.
+pub fn read_ruled(said: std.json.Value, transport: str) -> Ruled {
+    let explained = phux.values.at(phux.values.at(said, "document"), "explain")
+    let .Some(one) = phux.values.items_of(phux.values.at(explained, "decisions")).find({ d => (phux.values.text(d, "transport") ?? "") == transport }) else { return Ruled { no: .Some(unread("it says nothing of ${transport}")) } }
+    let by_plugin = transport == "ws" && phux.values.items_of(phux.values.at(explained, "sources")).any({ s => !(phux.values.at(s, "ws-listen-plugin") is .Null) })
+    if phux.pair.is_on(one, "allowed") && phux.pair.is_on(said, "is_trusted") { return Ruled { by_plugin } }
+    let why = phux.values.text(one, "reason") ?? unread("it gives no reason")
+    if !phux.pair.is_on(said, "is_trusted") { return Ruled { no: .Some(why), by_plugin } }
+    let of_others = ["hosts", "egress", "ingress"].any({ of => why.contains("network.allow-${of}") || why.contains("network.deny-${of}") })
+    Ruled { no: if of_others { .None } else { .Some(why) }, by_plugin }
+}
+
+priv fn unread(why: str) -> str { "what the policy of this machine allows could not be read: ${why}" }
+
+/// Whether any way in from elsewhere may be open at all. The server keeps them closed otherwise.
+pub fn has_remote() -> bool needs { phux.Io } {
+    if place.machine_policy() is .None { return true }
+    let said = phux.there.edge_says(["policy"]) ?? { return false }
+    phux.pair.is_on(phux.values.at(phux.values.at(phux.values.at(said, "document"), "features"), "remote"), "allowed")
+}
+
+/// Whether phux may look for a newer one by itself.
+pub fn may_look() -> bool needs { phux.Io } {
+    place.machine_policy() is .None || lets_look(phux.there.edge_says(["policy", "--explain"]) ?? { return false })
+}
+
+pub fn lets_look(said: std.json.Value) -> bool {
+    let all = phux.values.at(said, "document")
+    let here = version_in(phux.values.text(all, "version") ?? "")
+    if !phux.pair.is_on(said, "is_trusted") || here is .None { return false }
+    // A policy for a newer phux turns everything off.
+    phux.values.items_of(phux.values.at(phux.values.at(all, "explain"), "sources")).all({ s =>
+        let least = phux.values.text(s, "min-version")
+        phux.pair.is_on(s, "allow-update-check") && (least is .None || version_in(least ?? "") is .Some(v) && here is .Some(h) && v <= h)
+    })
+}
+
+/// A policy may leave out the last parts, which are zero then.
+priv fn version_in(text: str) -> Option<phux.update.Version> {
+    let all = text.clone()
+    while all.split(".").len() < 3 { all = "${all}.0" }
+    phux.update.version_of(all)
+}

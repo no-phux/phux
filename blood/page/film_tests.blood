@@ -1,0 +1,41 @@
+namespace page
+
+test "a picture alone is answered, and nothing begins again" {
+    let p = Pace {}
+    p.answers(0)
+    p.came("1")
+    assert p.answers(APART - 1).is_empty()
+    assert p.due(true) == APART && p.due(false) == tile.NEVER
+    assert p.answers(APART) == ["1"]
+    assert p.due(true) == tile.NEVER
+}
+
+test "what moved and stands still is begun again once" {
+    let p = Pace {}
+    p.came("1")
+    p.came("2")
+    assert p.answers(APART).len() == 2
+    // It still moves.
+    p.came("3")
+    assert !p.is_to_begin(APART + STILL)
+    assert p.answers(2 * APART).len() == 1
+    let still = 2 * APART + STILL
+    assert p.due(true) == still && p.is_to_begin(still)
+    p.begins()
+    p.came("4")
+    assert p.answers(still + APART).len() == 1 && p.due(true) == tile.NEVER
+}
+
+// The browser refuses to film a page that is between two addresses, and may still send a picture of the film before.
+test "a refused film begins again once, whatever comes late" {
+    let p = Pace {}
+    p.begins()
+    p.is_refused(0)
+    p.came("1")
+    assert p.answers(APART) == ["1"]
+    // Also while the server takes no more.
+    assert p.due(false) == FILMS_AGAIN && p.is_to_begin(FILMS_AGAIN)
+    p.begins()
+    p.came("2")
+    assert p.answers(APART * 3) == ["2"] && p.due(true) == tile.NEVER
+}

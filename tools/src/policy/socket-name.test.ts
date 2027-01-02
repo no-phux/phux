@@ -8,10 +8,15 @@ import { productionFiles } from "./rust-production.ts";
 
 const NAME = /\bphux2?\.sock\b/g;
 const HOME = "crates/phux-config-core/src/socket/line_two.rs";
+/** Where the command line and the server in Blood look. */
+const PLACE = "blood/config/place/place.blood";
 /** What a person reads: it has to name the default, and nothing else. */
-const TEXT = ["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
-  (path) => `crates/phux/src/${path}`,
-);
+const TEXT = [
+  ...["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
+    (path) => `crates/phux/src/${path}`,
+  ),
+  "blood/cli/pages.blood",
+];
 
 const TESTS = /testkit|_tests(\.rs$|\/)/;
 
@@ -40,15 +45,19 @@ function blood(): Map<string, string[]> {
 
 // All of it is read once, and no test waits for that.
 const RUST = rust();
+const BLOOD = blood();
 
 test("one place names the socket", () => {
-  const all = [...RUST.keys(), ...blood().keys()].filter((path) => !TEXT.includes(path));
-  expect(all.sort()).toEqual([HOME]);
+  const all = [...RUST.keys(), ...BLOOD.keys()].filter((path) => !TEXT.includes(path));
+  expect(all.sort()).toEqual([PLACE, HOME]);
+  const [, name] = /LINE_TWO: str = "([^"]+)"/.exec(read(PLACE)) ?? [];
+  expect(read(HOME)).toContain(`"${name}"`);
 });
 
 test("the help names the socket that is used", () => {
   const source = read(HOME);
   const [, constant] = /DEFAULT_SOCKET: &str = (\w+);/.exec(source) ?? [];
   const [, name = ""] = new RegExp(`${constant}: &str = "([^"]+)"`).exec(source) ?? [];
-  for (const path of TEXT) expect(new Set(RUST.get(path))).toEqual(new Set([name]));
+  for (const path of TEXT)
+    expect(new Set(RUST.get(path) ?? BLOOD.get(path))).toEqual(new Set([name]));
 });

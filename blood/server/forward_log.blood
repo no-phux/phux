@@ -1,0 +1,54 @@
+/// What the signed log keeps of forwarded ports and lent keys: who reached what, and never what was said there or signed.
+namespace phuxd
+
+/// This server does not go there for anybody.
+pub fn Host.logs_not_opened(mut h: Host, by: Doer, to: str) { h.logs_of(by.client, LogEntry { kind: "forward.open", actor: by.actor.clone(), action: "host.forward.open", target: .Some(to.clone()), outcome: "denied", detail: "{\"client\":${by.client}}" }) }
+
+pub fn Host.logs_opened(mut h: Host, by: Doer, id: u64, to: str) { h.logs_of(by.client, LogEntry { kind: "forward.open", actor: by.actor.clone(), action: "host.forward.open", target: .Some(to.clone()), detail: "{\"client\":${by.client},\"forward\":$id}" }) }
+
+/// Somebody connected to a listener. Without an `id` its client has too many open already.
+pub fn Host.logs_taken(mut h: Host, by: Doer, listener: u64, id: Option<u64>, at: str, peer_port: u16) {
+    let (outcome, reason) = if id is .Some(_) { ("allowed", "null") } else { ("denied", "\"full\"") }
+    h.logs_of(by.client, LogEntry { kind: "forward.open", actor: by.actor.clone(), action: "host.forward.listen", target: .Some(at.clone()), outcome, detail: "{\"client\":${by.client},\"listener\":$listener,\"forward\":${std.json.encode(id)},\"peer_port\":$peer_port,\"reason\":$reason}" })
+}
+
+/// `received` is from what it reaches. Why: closed, error, idle or disconnected.
+pub fn Host.logs_closed(mut h: Host, by: Doer, id: u64, to: str, sent: u64, received: u64, why: str) {
+    h.logs_of(by.client, LogEntry { kind: "forward.close", actor: by.actor.clone(), action: "host.forward.close", target: .Some(to.clone()), detail: "{\"client\":${by.client},\"forward\":$id,\"sent\":$sent,\"received\":$received,\"reason\":\"$why\"}" })
+}
+
+pub fn Host.logs_listens(mut h: Host, by: Doer, id: u64, at: str, direction: str) {
+    h.logs_of(by.client, LogEntry { kind: "forward.listen", actor: by.actor.clone(), action: if direction == "remote" { "host.forward.listen" } else { "host.forward.announce" }, target: .Some(at.clone()), detail: "{\"client\":${by.client},\"listener\":$id,\"direction\":\"$direction\"}" })
+}
+
+/// Why: stopped or disconnected.
+pub fn Host.logs_stopped(mut h: Host, by: Doer, owner: u32, id: u64, at: str, direction: str, why: str) {
+    h.logs_of(by.client, LogEntry { kind: "forward.stop", actor: by.actor.clone(), action: "host.forward.stop", target: .Some(at.clone()), detail: "{\"client\":${by.client},\"owner\":$owner,\"listener\":$id,\"direction\":\"$direction\",\"reason\":\"$why\"}" })
+}
+
+// ---- Keys ----
+
+pub fn Host.logs_lender(mut h: Host, client: u32) {
+    let Option.Some(by) = h.doer(client) else { return }
+    h.logs_of(client, LogEntry { kind: "forward.agent.offer", actor: by.actor, action: "AGENT_OFFER", detail: "{\"client\":$client,\"name\":${std.json.encode(by.name)},\"request\":null,\"reason\":null}" })
+}
+
+/// A signature that was asked for, with the fingerprint of the key. A list of keys says no more than `ssh-add -L` does.
+/// `asked` is who was asked and the number of the request, if anybody was there; `no` is why there is none.
+pub fn Host.logs_signature(mut h: Host, key: Option<str>, asked: Option<(u32, u64)>, no: Option<str>) {
+    let .Some(key) = key else { return }
+    let (client, request): (Option<u32>, Option<u64>) = if asked is .Some(one) { (.Some(one.0), .Some(one.1)) } else { (.None, .None) }
+    let by = if client is .Some(one) { h.doer(one) } else { Option<Doer>.None }
+    let (actor, name): (LogActor, Option<str>) = if by is .Some(one) { (one.actor.clone(), .Some(one.name.clone())) } else { (LogActor {}, .None) }
+    let detail = "{\"client\":${std.json.encode(client)},\"name\":${std.json.encode(name)},\"request\":${std.json.encode(request)},\"reason\":${std.json.encode(no)}}"
+    h.logs(LogEntry { kind: "forward.agent.sign", actor, action: "AGENT_SIGN", target: .Some(key.clone()), outcome: if no is .None { "allowed" } else { "denied" }, detail })
+}
+
+/// As `ssh-add -l` prints it, when the message asks for a signature.
+pub fn signing_key(message: [u8]) -> Option<str> {
+    if message.len() < 5 || message[0] != 13 { return .None }
+    let len = std.bytes.load_u32_be(message, 1).to_u64()
+    if len > message.len() - 5 { return .None }
+    let digest = std.enc.base64_str(std.crypto.sha256(message[5..5 + len]), .Standard)
+    .Some("SHA256:${digest.strip_suffix("=") ?? digest}")
+}

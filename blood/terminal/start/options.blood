@@ -1,0 +1,65 @@
+/// What a terminal is made with: the options that came with its block (`v1.launch/1`).
+namespace terminal
+
+pub const OPTIONS: str = "v1.launch/1"
+
+@derive(std.Json)
+pub struct Launch {
+    /// What to run. Nothing is the shell of the person.
+    pub argv: Vec<str> = [],
+    @std.Json(omit_empty)
+    pub cwd: Option<str> = .None,
+    /// Set for it alone, and last.
+    pub env: Vec<(str, str)> = [],
+    /// Where a terminal of an earlier phux was when it ended.
+    @std.Json(omit_empty)
+    pub last_cwd: Option<str> = .None,
+    /// The conversation that an integration gave an agent.
+    @std.Json(omit_empty)
+    pub restore: Option<Vec<u8>> = .None,
+    /// How a program of an earlier phux was to go on.
+    @std.Json(omit_empty)
+    pub resume: Option<Token> = .None,
+    /// The program that this starts again, as it said itself.
+    @std.Json(omit_empty)
+    pub program_resume: Option<ProgramRun> = .None,
+    /// What others keep here.
+    @std.Json(omit_empty)
+    pub notify: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub pane_id: Option<u32> = .None,
+    @std.Json(omit_empty)
+    pub parent: Option<u32> = .None,
+}
+
+pub fn options_of(launch: Launch) -> str { std.json.encode(Options { terminal: .Some(launch.clone()) }) }
+
+/// The options have what they are for around them. Whatever else is in there is for others.
+@derive(std.Json)
+priv struct Options { terminal: Option<Launch> = .None }
+
+/// Why something is not done. Nothing is changed.
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+pub fn read_options(options: [u8]) -> Launch fails { Refused } {
+    if options.is_empty() { return Launch {} }
+    match try std.json.decode_bytes<Options>(options) {
+        .Ok(Options { terminal: .Some(launch) }) => launch,
+        .Ok(_) => fail Refused { why: "the options are for something else" },
+        .Err(why) => fail Refused { why: "the options can't be read: ${why.format()}" },
+    }
+}
+
+/// The options that a block with this program is made with.
+pub fn options_for(launch: Launch) -> str { std.json.encode(Options { terminal: .Some(launch.clone()) }) }
+
+/// The same options for a program in the place of the shell. None if they name one already.
+pub fn runs_instead(options: [u8], argv: Vec<str>) -> Option<str> {
+    let launch = read_options(options) ?? { return .None }
+    if !launch.argv.is_empty() { return .None }
+    .Some(options_for(Launch { argv: argv.clone(), ..launch }))
+}
+
+/// The same as it is sent, the other way round.
+pub fn write_options(launch: Launch) -> Vec<u8> { std.bytes.of_str(options_for(launch)) }

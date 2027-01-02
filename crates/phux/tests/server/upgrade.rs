@@ -15,12 +15,14 @@ use crate::client::Client;
 use crate::crossing::{Crossing, asks, counts, listens, nothing_is_lost};
 use crate::life::{command, made, session, state};
 use crate::person::configure;
-use crate::server::{Server, built, runs, until};
+use crate::server::{Server, runs, serving, until};
 
 #[cfg(target_os = "linux")]
 mod script;
 
 type Tested = Result<(), Box<dyn Error>>;
+
+mod awake;
 
 fn upgrade(server: &Server) {
     let said = phux(server, &["upgrade", "--json"]);
@@ -304,8 +306,10 @@ fn an_open_question_stays_open() -> Tested {
     Ok(())
 }
 
-/// Put a program where the server's own is, as an update does.
+/// Put a program where the server's own is, as an update does. Below `target` it
+/// is a development build, which touches nothing of who uses phux.
 fn install(at: &Path, program: impl FnOnce(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    std::fs::create_dir_all(at.parent().expect("a folder"))?;
     let new = at.with_extension("new");
     program(&new)?;
     std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))?;
@@ -316,16 +320,14 @@ fn install(at: &Path, program: impl FnOnce(&Path) -> std::io::Result<()>) -> std
 #[test]
 fn a_program_that_can_not_run_replaces_nothing() -> Tested {
     let home = tempfile::tempdir()?;
-    let installed = home.path().join("phux");
-    install(&installed, |at| {
-        std::fs::copy(built("phux"), at).map(|_| ())
-    })?;
+    let installed = home.path().join("target/phux");
+    install(&installed, |at| std::fs::copy(serving(), at).map(|_| ()))?;
     let server = Server::run_by(home, &installed);
     let at = with(&server, "work", &["cat"]);
     let bad = [
         "exit 3",
         // It says of itself what it should, and can't go on from anything.
-        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ]",
+        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo local; [ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ]",
     ];
     for (bad, word) in bad.into_iter().zip(["first", "second"]) {
         install(&installed, |at| {
@@ -344,16 +346,14 @@ fn a_program_that_can_not_run_replaces_nothing() -> Tested {
 #[test]
 fn a_program_with_another_engine_gets_pictures() -> Tested {
     let home = tempfile::tempdir()?;
-    let installed = home.path().join("phux");
-    install(&installed, |at| {
-        std::fs::copy(built("phux"), at).map(|_| ())
-    })?;
+    let installed = home.path().join("target/phux");
+    install(&installed, |at| std::fs::copy(serving(), at).map(|_| ()))?;
     let server = Server::run_by(home, &installed);
     let at = with(&server, "work", &["/bin/sh", "-c", "echo drawn; exec cat"]);
     shows(&server, &at, "drawn");
     let got = server.home.path().join("got");
     let reads_none = format!(
-        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exit 0; \
+        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo local; [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exit 0; \
          cat >> '{}'; exit 1",
         got.display(),
     );
@@ -379,10 +379,8 @@ fn a_program_with_another_engine_gets_pictures() -> Tested {
 #[test]
 fn a_server_that_went_on_with_the_old_program_says_so() -> Tested {
     let home = tempfile::tempdir()?;
-    let kept = home.path().join(".phux-update-backup");
-    std::fs::create_dir(&kept)?;
-    let kept = kept.join("phux");
-    install(&kept, |at| std::fs::copy(built("phux"), at).map(|_| ()))?;
+    let kept = home.path().join("target/.phux-update-backup/phux");
+    install(&kept, |at| std::fs::copy(serving(), at).map(|_| ()))?;
     let server = Server::run_by(home, &kept);
     let at = with(&server, "work", &["cat"]);
     let said = phux(&server, &["upgrade"]);

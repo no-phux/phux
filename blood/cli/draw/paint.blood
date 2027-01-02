@@ -1,0 +1,106 @@
+/// Draws lines of a screen in pixels.
+namespace phux.draw
+
+pub const WIDTH: u64 = 8
+pub const HEIGHT: u64 = 16
+/// Of the bar with the name of a marker.
+priv const NAME: u32 = 0xff50dcff
+priv const BAR: u32 = 0xff001820
+
+pub struct Painter {
+    priv face: Face,
+    /// What the terminal says its colours are. A colour here is a number whose lowest byte is red, and the highest 255.
+    priv fg: u32,
+    priv bg: u32,
+    priv palette: Vec<u32>,
+}
+
+pub fn painter(t: vt.Terminal) -> Painter {
+    Painter { face: face(), fg: solid(t.palette_color(.Foreground)), bg: solid(t.palette_color(.Background)), palette: [solid(t.palette_color(.Palette(i.to_u8()))) for i in 0..256] }
+}
+
+priv fn solid(c: vt.Rgb) -> u32 { rgb(c.r, c.g, c.b) }
+
+pub fn rgb(r: u8, g: u8, b: u8) -> u32 { r.to_u32() | g.to_u32() << 8 | b.to_u32() << 16 | 0xff000000 }
+
+/// An area of one picture, in pixels from its upper left corner.
+priv struct Paper { width: u64, pixels: Vec<u8> }
+
+@derive(Copy)
+priv struct Spot { x: u64, y: u64, width: u64 }
+
+priv fn Paper.fill(mut p: Paper, at: Spot, rows: u64, colour: u32) {
+    for y in at.y..at.y + rows { for x in at.x..at.x + at.width { p.dot(x, y, colour) } }
+}
+
+priv fn Paper.dot(mut p: Paper, x: u64, y: u64, colour: u32) {
+    let dst = p.pixels.view_of_mut()
+    std.bytes.store_u32_le_slice(mut dst, (y * p.width + x) * 4, colour)
+}
+
+priv fn Paper.ink(mut p: Paper, at: Spot, ink: [u32; 16], colour: u32) {
+    for y in 0..HEIGHT {
+        let row = ink[y]
+        if row == 0 { continue }
+        for x in 0..at.width { if row & 0x8000 >> x.to_u32() != 0 { p.dot(at.x + x, at.y + y, colour) } }
+    }
+}
+
+/// So many lines of a screen from `first` on, on a picture of `cols` cells. What the screen has not is empty.
+pub fn Painter.lines(p: Painter, f: phux.frame.Frame, cols: u64, first: u64, lines: u64, name: str) -> image.Image {
+    let paper = Paper { width: cols * WIDTH, pixels: Vec.filled(cols * WIDTH * lines * HEIGHT * 4, 0) }
+    paper.fill(Spot { x: 0, y: 0, width: paper.width }, lines * HEIGHT, p.bg)
+    for y in first..std.num.min(first + lines, f.rows.to_u64()) { p.line(mut paper, f, y, (y - first) * HEIGHT) }
+    if !name.is_empty() { p.named(mut paper, name, (lines - 1) * HEIGHT, cols) }
+    image.Image { w: paper.width.to_u32(), h: (lines * HEIGHT).to_u32(), pixels: paper.pixels }
+}
+
+/// First all that is behind the letters: one of double width goes on in the next cell.
+priv fn Painter.line(p: Painter, mut paper: Paper, f: phux.frame.Frame, y: u64, top: u64) {
+    let cols = f.cols.to_u64()
+    for x in 0..cols { paper.fill(Spot { x: x * WIDTH, y: top, width: WIDTH }, HEIGHT, p.colours(f, x, y).1) }
+    for x in 0..cols {
+        let cell = f.cell(x, y) ?? { continue }
+        let code = if cell.grapheme.is_empty() { 32 } else { std.text.scalar_at(cell.grapheme, 0) }
+        let is_wide = code != 32 && f.is_wide(x, y)
+        let at = Spot { x: x * WIDTH, y: top, width: if is_wide { 2 * WIDTH } else { WIDTH } }
+        let (fg, _) = p.colours(f, x, y)
+        if code != 32 { paper.ink(at, p.face.ink(code, at.width, cell.style.bold), fg) }
+        if cell.style.underline { paper.fill(Spot { y: top + HEIGHT - 1, ..at }, 1, fg) }
+        if cell.style.strikethrough { paper.fill(Spot { y: top + HEIGHT / 2, ..at }, 1, fg) }
+        if cell.style.overline { paper.fill(at, 1, fg) }
+    }
+}
+
+/// Of the letter and of what is behind it. The cursor turns them round once more.
+priv fn Painter.colours(p: Painter, f: phux.frame.Frame, x: u64, y: u64) -> (u32, u32) {
+    let s = f.style(x, y)
+    let (fg, bg) = (p.colour(s.fg, p.fg), p.colour(s.bg, p.bg))
+    let is_cursor = if f.cursor is .Some(c) { c.visible && c.x.to_u64() == x && c.y.to_u64() == y } else { false }
+    if s.inverse != is_cursor { std.mem.swap(mut fg, mut bg) }
+    if s.invisible { return (bg, bg) }
+    (if s.faint { faint(fg, bg) } else { fg }, bg)
+}
+
+priv fn Painter.colour(p: Painter, c: phux.frame.Colour, or: u32) -> u32 {
+    match c { .Default => or, .Palette { index } => p.palette[index.to_u64()], .Rgb { r, g, b } => rgb(r, g, b) }
+}
+
+/// Two fifths of the way to what is behind it.
+priv fn faint(fg: u32, bg: u32) -> u32 {
+    let out: u32 = 0xff000000
+    for shift in [0u32, 8, 16] { out |= ((fg >> shift & 255) * 3 + (bg >> shift & 255) * 2) / 5 << shift }
+    out
+}
+
+/// The name of a marker on the last line.
+priv fn Painter.named(p: Painter, mut paper: Paper, name: str, top: u64, cols: u64) {
+    paper.fill(Spot { x: 0, y: top, width: paper.width }, HEIGHT, BAR)
+    let x: u64 = 1
+    for c in name.chars() {
+        if c < 32 || c >= 127 && c < 160 { continue }
+        if x + 1 >= cols { break }
+        paper.ink(Spot { x: x * WIDTH, y: top, width: WIDTH }, p.face.ink(c, WIDTH, false), NAME)
+        x += 1
+    }
+}

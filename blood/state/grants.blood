@@ -1,0 +1,94 @@
+/// The words of a record: `observe,input@global`, `?signal@session:KEY`. What can't be read fails, so that nobody gets
+/// something else than was written.
+namespace state
+
+/// More than anybody's record has.
+pub const MOST_GRANTS: u64 = 64
+priv const LONGEST_HOST: u64 = 255
+
+@derive(Eq, Show)
+pub struct Unreadable { pub why: str }
+
+priv fn no(why: str) -> Unreadable { Unreadable { why: why.clone() } }
+
+priv const VERBS: [(str, wire.Verb); 8] = [
+    ("inventory", .Inventory), ("observe", .Observe), ("create", .Create), ("bind", .Bind),
+    ("input", .Input), ("signal", .Signal), ("organize", .Organize), ("terminate", .Terminate),
+]
+
+pub fn all_verbs() -> Vec<wire.Verb> { [one.1 for one in VERBS] }
+
+pub fn verb_name(verb: wire.Verb) -> str { for one in VERBS { if one.1 == verb { return one.0.clone() } }; "" }
+
+priv fn verb_named(name: str) -> wire.Verb fails { Unreadable } {
+    for one in VERBS { if one.0 == name { return one.1 } }
+    fail no("no verb '$name'")
+}
+
+priv fn class_named(name: str) -> Option<wire.ControlClass> {
+    match name { "page" => .Some(.Page), "window" => .Some(.Window), "display" => .Some(.Display), _ => .None }
+}
+
+priv fn is_number(text: str) -> bool {
+    let n: Option<u32> = try std.num.parse_u32(text)
+    n is .Some(_)
+}
+
+/// What is on another computer or has a number of a 1.x server is nothing here, but it can be read.
+priv fn elsewhere(name: str) -> Scope fails { Unreadable } {
+    if name.is_empty() || name.len() > LONGEST_HOST || name.contains("/") { fail no("no computer is called '$name'") }
+    .Elsewhere
+}
+
+priv fn scope_of(text: str) -> Scope fails { Unreadable } {
+    if text == "global" { return .Everything }
+    if text == "host" { return .HostLocal }
+    if class_named(text) is .Some(class) { return .Class(class) }
+    let at = text.find(":") ?? { fail no("'$text' names nothing") }
+    let (kind, name) = (text[..at].clone(), text[at + 1..].clone())
+    match kind {
+        "session" => .Session(wire.SessionKey.from_text(name) catch { _ => fail no("'$name' is no key") }),
+        "resource" => .Block(wire.BlockKey.from_text(name) catch { _ => fail no("'$name' is no key") }),
+        "group" => if is_number(name) { .Elsewhere } else { fail no("'$name' is no number") },
+        "terminal" => {
+            let slash: Option<u64> = try name.rfind("/")
+            if is_number(if slash is .Some(at) { name[at + 1..].clone() } else { name.clone() }) { .Elsewhere } else { fail no("'$name' is no terminal") }
+        },
+        "host" | "page" | "window" | "display" => elsewhere(name)?,
+        _ => fail no("'$text' names nothing"),
+    }
+}
+
+pub fn Clause.of(text: str) -> Clause fails { Unreadable } {
+    let at = text.find("@") ?? { fail no("'$text' has no @") }
+    let on = scope_of(text[at + 1..])?
+    if text[..at] == "*" { return Clause { on, verbs: all_verbs() } }
+    let (verbs, held): (Vec<wire.Verb>, Vec<wire.Verb>) = ([], [])
+    for word in text[..at].clone().split(",") {
+        let is_held = word.starts_with("?")
+        let verb = verb_named(if is_held { word[1..] } else { word })?
+        if verbs.contains(verb) { fail no("'$word' is there twice") }
+        verbs.push(verb)
+        if !is_held { continue }
+        let can_be = verb == .Signal || verb == .Terminate || (verb == .Input && on is .Class(_))
+        if !can_be { fail no("nobody is asked about '$word'") }
+        held.push(verb)
+    }
+    Clause { on, verbs, held }
+}
+
+/// All of them, or why not.
+pub fn clauses_of(words: Vec<str>) -> Vec<Clause> fails { Unreadable } {
+    if words.len() > MOST_GRANTS { fail no("more than $MOST_GRANTS grants") }
+    let out: Vec<Clause> = []
+    for one in words { out.push(Clause.of(one)?) }
+    out
+}
+
+/// What a server that passes somebody on lets through. Such words only take away, so one that can't be read gives
+/// nothing.
+pub fn clauses_within(words: Vec<str>) -> Vec<Clause> {
+    let out: Vec<Clause> = []
+    for one in words { if (try Clause.of(one)) is .Ok(clause) { out.push(clause) } }
+    out
+}

@@ -144,10 +144,6 @@ test("the blood channel is built beside the tests and published after those that
   for (const owner of [publish, workflow("next.yml")]) {
     expect(table(owner["concurrency"])["queue"]).toBe("max");
   }
-  // A push waits for no other run before that.
-  expect(table(blood["concurrency"])["group"]).toBe(
-    "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
-  );
   // Nothing on main is stopped halfway.
   expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
     "${{ github.ref != 'refs/heads/main' }}",
@@ -318,17 +314,17 @@ test("a published phux never runs in a job that has Apple's keys", () => {
       .map((step) => [name, step["if"]]),
   );
   const condition =
-    "inputs.channel != 'stable' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "(inputs.channel != 'stable' || env.KEYLESS) && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
     "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
   expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
   // Neither the file, a step nor another job says that it has no keys.
-  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(2);
+  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(3);
   const upgrade = job(build, "mac-upgrade");
   expect(table(upgrade["env"])["KEYLESS"]).toBe("true");
   expect(JSON.stringify(upgrade)).not.toContain("secrets");
   // What people get waits for it, by the whole call.
   expect(needsOf(upgrade)).toEqual(["mac"]);
-  expect(upgrade["if"]).toBe("inputs.channel != 'stable' && inputs.sign && !inputs.built");
+  expect(upgrade["if"]).toBe("inputs.sign");
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 

@@ -1,0 +1,83 @@
+/// `phux on`.
+namespace phux.on
+
+/// Run a local command on each matching live pane event
+///
+/// Pass the command as argv after `--`; phux does not invoke a shell. Each invocation gets one `phux watch --json` line on
+/// stdin and has 30 seconds to finish. Commands run one at a time with only PATH inherited. A gap, disconnect, or command
+/// failure stops the subscription.
+@derive(phux.Verb)
+@phux.Verb(name: "on", heading: "Tabs and panes", order: 42,
+    examples: "phux on bell --target @7 -- ./notify 'build pane'\nphux on command_finished --target build -- say done")
+pub struct On {
+    /// Exact journal event name from `phux watch`; metadata, gap notices and server-wide events (`phux watch --all`) are
+    /// not dispatched.
+    pub event: str,
+    /// Target selector. Omit for the most-recently-focused session.
+    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets")
+    pub target: Option<str>,
+    /// The executable and its literal arguments.
+    @phux.Verb(dashed: true, required: true, greedy: true)
+    pub command: Vec<str>,
+}
+
+pub fn run(c: On, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = if c.target is .Some(typed) { phux.link.of_read(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let found = l.block_to_read(if c.target is .Some(_) { .Some(target) } else { .None }, mut out)?
+    phux.watch.check(mut l, [c.event.clone()], .Some(found.clone()))?
+    let signals = phux.stop.held()?
+    l.stops_on(signals)
+    let done = try follow(c, mut l, found)
+    signals.close() ?? {}
+    done?
+}
+
+/// Until the block is over, or somebody presses Ctrl-C.
+priv fn follow(c: On, mut l: phux.link.Link, of: phux.link.Found) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let news = phux.link.Follow.one(of)
+    let known = phux.watch.Known.of(l.home, .Some(of.clone()))
+    loop {
+        let some = match try news.next(mut l, .None) { .Ok(some) => some ?? { return 0 }, .Err(why) => fail phux.link.refusal(why) }
+        let is_over = false
+        for line in known.hear(some) {
+            is_over = is_over || line.word == "exited" || line.word == "pane_closed"
+            if line.word == c.event { handled(c.command, line.json())? }
+        }
+        if is_over { return 0 }
+    }
+}
+
+priv const WITHIN: u64 = 30 * phux.SECOND
+
+/// Runs the command with `line` on its stdin. In a group of its own it does not hear a Ctrl-C that is for phux, and with
+/// it ends what it started, when its time is over.
+priv fn handled(words: Vec<str>, line: str) needs { phux.Io } fails { phux.Refusal } {
+    let path = std.sys.Env.var("PATH")
+    if !words[0].contains("/") && !(path ?? "").split(":").any({ dir => phux.place.is_program("${dir}/${words[0]}") }) {
+        fail failed("could not run handler: executable ${words[0]} was not found on PATH")
+    }
+    let cmd = std.sys.argv_command(words)
+    cmd.env = .Some(if path is .Some(p) { ["PATH=${p}"] } else { [] })
+    cmd.timeout_ns = WITHIN
+    let until = std.sys.Clock.now() + WITHIN
+    let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Inherit, stderr: .Inherit, own_group: true, reset_sigpipe: true }
+    let child = try { std.sys.spawn_io(cmd, how)? } catch { e => fail failed("could not run handler: ${phux.line.in_words(e)}") }
+    // One that does not read its input is as good.
+    child.write_all(std.bytes.of_str("${line}\n")) ?? {}
+    child.close_stdin()
+    let now = std.sys.Clock.now()
+    let ended: Option<std.sys.Exit> = child.wait_within(if now < until { until - now } else { 0 }) ?? .None
+    if ended is .None { child.abort(); fail failed("handler timed out after 30s") }
+    match child.close_exit() ?? .Unknown {
+        .Code { code: 0 } => {},
+        .Code { code } => fail failed("handler failed: exit status: ${code}"),
+        .Signal { number } => fail failed("handler failed: signal: ${number}${named(number)}"),
+        .Unknown => fail failed("handler failed"),
+    }
+}
+
+priv fn failed(why: str) -> phux.Refusal { phux.refused("cli_error", why, "", 1) }
+
+priv fn named(signal: u8) -> str {
+    match signal { 1 => " (SIGHUP)", 2 => " (SIGINT)", 3 => " (SIGQUIT)", 6 => " (SIGABRT)", 9 => " (SIGKILL)", 11 => " (SIGSEGV)", 13 => " (SIGPIPE)", 15 => " (SIGTERM)", _ => "" }
+}

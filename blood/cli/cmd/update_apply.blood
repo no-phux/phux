@@ -1,0 +1,193 @@
+/// Checks, unpacks and puts in place.
+///
+/// Nothing is unpacked before its digest fits what is published, and nothing that was downloaded is run. What is unpacked
+/// is looked at twice: by its list before, and as files after. Putting it in place can stop at any moment and be taken up
+/// again: one at a time does it, the old programs are on the disk in a journal first, and giving the journal the name of the
+/// backup is what makes it done.
+namespace phux.update
+
+/// In the order in which they are replaced. `phux` is last, since two files can't change their place in one step.
+pub const PROGRAMS: [str; 2] = ["phux-mcp", "phux"]
+/// What else may be in the archive of a release, now and before 0.35.
+priv const PAPERS: [str; 6] = ["README.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"]
+
+/// The programs before the last update, in the folder of the programs.
+pub const BACKUP: str = ".phux-update-backup"
+pub const JOURNAL: str = ".phux-update-transaction"
+priv const PREPARING: str = ".phux-update-transaction.preparing"
+priv const OLDER_BACKUP: str = ".phux-update-backup.previous"
+priv const ROLLED_BACK: str = ".phux-update-rollback-committed"
+priv const LOCK: str = ".phux-update.lock"
+
+pub fn sha256_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let sum = std.crypto.Sha256.new()
+    let some = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some(fd, mut some)? > 0 {
+        sum.update(some.view_of())
+        some.clear()
+    }
+    std.enc.hex_32(sum.finish())
+}
+
+/// All that follows runs only when this says yes.
+pub fn verify_digest(archive: str, expected: str, name: str) -> str needs { std.sys.Fs } fails { phux.Refusal } {
+    let actual = try { sha256_file(archive)? } catch { e => fail refusal(.Checksum, "could not hash the download: ${said(e)}") }
+    if actual == std.text.ascii_lower_str(expected) { return actual }
+    fail refusal(.Mismatch, "checksum mismatch for ${name}: the release publishes ${std.text.ascii_lower_str(expected)}, the download hashed to ${actual}")
+}
+
+priv fn may_hold(stem: str, member: str) -> bool {
+    if member == stem || member == "${stem}/" { return true }
+    for name in PROGRAMS { if member == "${stem}/${name}" { return true } }
+    for name in PAPERS { if member == "${stem}/${name}" { return true } }
+    false
+}
+
+/// The folder in `into` with what was in `path`.
+pub fn unpack_verified(path: str, stem: str, into: str) -> str needs { std.sys.Fs, std.sys.Process } fails { phux.Refusal } {
+    let whole = false
+    for line in std.text.lines(tar(["-tzf", path.clone()])?) {
+        let member = line.trim()
+        if member.is_empty() { continue }
+        if !may_hold(stem, member) { fail refusal(.Archive, "unexpected member `${member}` in ${path}") }
+        if member == "${stem}/phux" { whole = true }
+    }
+    if !whole { fail refusal(.Archive, "${path} does not contain ${stem}/phux") }
+    let _ = tar(["-xzf", path.clone(), "-C", into.clone()])?
+    let staged = "${into}/${stem}"
+    unpacked_well(staged, stem)?
+    staged
+}
+
+priv fn unreadable(path: str, e: std.sys.IoError) -> phux.Refusal { refusal(.Archive, "${path} is unreadable: ${said(e)}") }
+
+priv fn unpacked_well(staged: str, stem: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let met = try { std.sys.Fs.lstat(staged)? } catch { e => fail unreadable(staged, e) }
+    if met.kind is .Dir {} else { fail refusal(.Archive, "${staged} is not a directory") }
+    let all = try { std.sys.Fs.list_lossless(staged)? } catch { e => fail unreadable(staged, e) }
+    if all.invalid.len() > 0 { fail refusal(.Archive, "unexpected extracted member") }
+    for entry in all.entries {
+        if !may_hold(stem, "${stem}/${entry.name}") { fail refusal(.Archive, "unexpected extracted member `${entry.name}`") }
+        let one = try { std.sys.Fs.lstat("${staged}/${entry.name}")? } catch { e => fail unreadable("${staged}/${entry.name}", e) }
+        match one.kind {
+            .File => (),
+            .Symlink => fail refusal(.Archive, "extracted member `${entry.name}` is a symlink"),
+            _ => fail refusal(.Archive, "extracted member `${entry.name}` is not a regular file"),
+        }
+    }
+}
+
+pub fn tar(args: Vec<str>) -> str needs { std.sys.Process } fails { phux.Refusal } {
+    let cmd = std.sys.command("tar")
+    cmd.args = args.clone()
+    let out = try { std.sys.Process.run_status(cmd)? } catch { e => fail refusal(.Archive, "could not run `tar`: ${said(e)}") }
+    if out.status is .Code { code: 0 } { return out.stdout.clone() }
+    fail refusal(.Archive, "`tar` exited with ${ended(out.status)}: ${out.stderr.trim()}")
+}
+
+@derive(Eq, Show)
+pub struct Replaced { pub programs: Vec<str>, pub backup: str }
+
+/// Where a try may stop: after what is named is visible, and after it is on the disk.
+@derive(Copy, Eq, Show)
+pub enum Step { Journal, FirstVisible, First, AllVisible, All, OlderVisible, Older, DoneVisible, Done }
+
+/// The one who may change the programs in `bin`. Only `release` gives it back.
+pub fn locked(bin: str) -> std.os.Fd needs { std.sys.Fs } fails { phux.Refusal } {
+    let path = "${bin}/${LOCK}"
+    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600)? } catch {
+        e => fail refusal(.Install, "could not open update lock ${path}: ${said(e)}"),
+    }
+    errdefer std.sys.Fs.close_quiet(move fd)
+    let met = try { std.sys.Fs.stat_fd(fd)? } catch { e => fail refusal(.Install, "could not inspect update lock ${path}: ${said(e)}") }
+    if met.kind is .File {} else { fail refusal(.Install, "update lock ${path} is not a regular file") }
+    try { std.sys.Fs.lock(fd, .Exclusive)? } catch { e => fail refusal(.Install, "could not lock ${path}: ${said(e)}") }
+    let interrupted = there("${bin}/${JOURNAL}")
+    recover(bin)?
+    // This program may be one that is no longer there, and what it has planned is not for the one that came back.
+    if interrupted { fail refusal(.Install, "recovered an interrupted update; retry with the restored phux binary") }
+    fd
+}
+
+pub fn release(move lock: std.os.Fd) needs { std.sys.Fs } {
+    std.sys.Fs.lock(lock, .Unlock) ?? {}
+    std.sys.Fs.close_quiet(move lock)
+}
+
+/// Before anything else: the program that was stopped in the middle might say that it is up to date.
+pub fn recover_before(bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    if there("${bin}/${JOURNAL}") { release(locked(bin)?) }
+}
+
+/// Stable and lts can name the same build, and the choice has to stay all the same.
+pub fn remember(bin: str, channel: Channel) needs { std.sys.Fs } fails { phux.Refusal } {
+    let lock = locked(bin)?
+    defer release(move lock)
+    persist(bin, channel)?
+}
+
+/// Puts the programs of `staged` into `bin`. `phux-mcp` comes only where one is: a release is one thing.
+pub fn replace_programs(bin: str, staged: str, version: str, channel: Channel) -> Replaced needs { std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
+    replace_in_steps(bin, staged, version, channel, { _ => () })?
+}
+
+pub fn replace_in_steps(bin: str, staged: str, version: str, channel: Channel, step: |Step| -> ()) -> Replaced needs { std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
+    let lock = locked(bin)?
+    defer release(move lock)
+    let names = [n.clone() for n in PROGRAMS if n == "phux" || there("${bin}/${n}")]
+    prepare(bin, names, version)?
+    step(.Journal)
+    try { put(bin, staged, names, channel, step)? } catch { no => { undone(bin, "update", no)?; fail no } }
+    Replaced { programs: names, backup: "${bin}/${BACKUP}" }
+}
+
+/// After a failure. What could not be put back either is worse than `first`, and is what is told.
+pub fn undone(bin: str, what: str, first: phux.Refusal) needs { std.sys.Fs } fails { phux.Refusal } {
+    try { recover(bin)? } catch { no => fail refusal(.Install, "${what} failed and recovery also failed: ${no.message} (after: ${first.message})") }
+}
+
+priv fn put(bin: str, staged: str, names: Vec<str>, channel: Channel, step: |Step| -> ()) needs { std.sys.Fs } fails { phux.Refusal } {
+    for i in 0..names.len() {
+        let (from, to) = ("${staged}/${names[i]}", "${bin}/${names[i]}")
+        adopt_mode(from, to)?
+        sync_file(from, "staged binary")?
+        moved(from, to, "could not install ${to}")?
+        if visible(i, names.len()) is .Some(at) { step(at) }
+        sync_directory(bin)?
+        if visible(i, names.len()) == .Some(.FirstVisible) { step(.First) }
+    }
+    persist(bin, channel)?
+    step(.All)
+    commit(bin, step)?
+}
+
+/// Which step it is when the program `i` of `n` is at its place.
+pub fn visible(i: u64, n: u64) -> Option<Step> { if i == 0 && n > 1 { .Some(.FirstVisible) } else if i + 1 == n { .Some(.AllVisible) } else { .None } }
+
+/// The mode comes from the program that is replaced and not from the archive.
+priv fn adopt_mode(staged: str, target: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let old: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(target))
+    let mode: u16 = if old is .Some(s) { s.mode & 0o7777 } else { 0o755 }
+    try { set_mode(staged, mode)? } catch { e => fail refusal(.Install, "could not set mode ${mode / 64 % 8}${mode / 8 % 8}${mode % 8} on ${staged}: ${said(e)}") }
+}
+
+/// The journal becomes the backup. An older backup waits aside until that is on the disk.
+priv fn commit(bin: str, step: |Step| -> ()) needs { std.sys.Fs } fails { phux.Refusal } {
+    let (backup, older) = ("${bin}/${BACKUP}", "${bin}/${OLDER_BACKUP}")
+    if there(backup) {
+        moved(backup, older, "could not preserve previous backup ${backup}")?
+        step(.OlderVisible)
+        sync_directory(bin)?
+        step(.Older)
+    }
+    moved("${bin}/${JOURNAL}", backup, "could not publish rollback backup ${backup}")?
+    step(.DoneVisible)
+    sync_directory(bin)?
+    step(.Done)
+    if there(older) {
+        swept(older)
+        sync_directory(bin) ?? {}
+    }
+}

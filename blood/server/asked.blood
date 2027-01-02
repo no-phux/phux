@@ -1,0 +1,216 @@
+/// What the host itself can be asked: the methods that `BLOCK_READ` and `BLOCK_CALL` have for no block.
+namespace phuxd
+
+/// How most of them are asked and answer: JSON.
+priv const JSON: str = "host.json/1"
+priv const WITHIN_MS: u32 = 100_000
+
+/// Every verb: only for who may do everything.
+priv fn all_verbs() -> wire.Need {
+    wire.Need { verbs: [wire.Open<wire.Verb>.Known(v) for v in [wire.Verb.Inventory, .Observe, .Create, .Bind, .Input, .Signal, .Organize, .Terminate]], class: .None }
+}
+
+priv fn nothing() -> wire.Need { wire.Need { verbs: [], class: .None } }
+
+priv fn spec_of(name: str, effect: wire.Effect, need: wire.Need) -> wire.MethodSpec {
+    wire.MethodSpec { name: name.clone(), effect: .Known(effect), need: need.clone(), drives: false, on_session: false, repeat: .Known(.Safe), timeout_ms: WITHIN_MS }
+}
+
+priv fn host_methods() -> Vec<wire.MethodSpec> {
+    [
+        spec_of("host.awake", .Read, needs(.Observe)),
+        spec_of("host.keep_awake", .Write, needs(.Input)),
+        spec_of("host.listeners", .Read, needs(.Input)),
+        spec_of("host.computers", .Read, all_verbs()),
+        wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.open_listener", .Write, all_verbs()) },
+        wire.MethodSpec { repeat: .Known(.Safe), ..spec_of("host.reload", .Write, all_verbs()) },
+        spec_of("host.review", .Read, all_verbs()),
+        wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.upgrade", .Write, all_verbs()) },
+        // The reason of an upgrade that failed after everybody was parted, as text, or `null`.
+        spec_of("host.upgrade_failed", .Read, all_verbs()),
+        spec_of("host.returns", .Write, all_verbs()),
+        spec_of("host.audit", .Read, all_verbs()),
+        // For the owner alone, whatever somebody else was given.
+        spec_of("host.approvals", .Read, nothing()),
+        spec_of("host.approve", .Write, nothing()),
+        spec_of("host.away", .Write, nothing()),
+        spec_of("host.file", .Read, needs(.Input)),
+        spec_of("host.agents", .Read, needs(.Input)),
+        spec_of("host.folder", .Read, needs(.Input)),
+        spec_of("host.paths", .Read, needs(.Input)),
+        spec_of("host.checkout", .Read, needs(.Input)),
+        spec_of("host.checklist", .Read, needs(.Input)),
+        spec_of("host.put", .Write, needs(.Input)),
+        // Each block says by itself who may read it.
+        spec_of("host.search", .Read, nothing()),
+        spec_of("host.permissions", .Read, all_verbs()),
+        spec_of("host.ssh_next", .Read, needs(.Input)),
+        spec_of("host.ssh_reply", .Write, needs(.Input)),
+        spec_of("host.forward.list", .Read, needs(.Inventory)),
+        spec_of("host.forward.next", .Read, needs(.Input)),
+        spec_of("host.forward.announce", .Write, needs(.Input)),
+        spec_of("host.forward.close", .Write, needs(.Input)),
+        spec_of("host.forward.listen", .Write, needs(.Input)),
+        spec_of("host.forward.open", .Write, needs(.Input)),
+        spec_of("host.forward.stop", .Write, needs(.Input)),
+        // Whoever is at the other end may take as long as it likes.
+        wire.MethodSpec { timeout_ms: 0xffff_ffff, ..spec_of(FORWARD_READ, .Read, needs(.Input)) },
+        wire.MethodSpec { timeout_ms: 0xffff_ffff, ..spec_of("host.forward.write", .Write, needs(.Input)) },
+        // Who asks for the clipboard has to have the right to type into the block that it is about, and who answers was asked.
+        spec_of("host.clipboard_copy", .Write, nothing()),
+        spec_of("host.clipboard_paste", .Write, nothing()),
+        spec_of("host.clipboard_next", .Read, nothing()),
+        spec_of("host.clipboard_reply", .Write, nothing()),
+    ]
+}
+
+/// So many wait at once for the first word of whoever writes the log, and so long.
+priv const MOST_UNLOGGED: u64 = 64
+priv const WRITER_TRIES_NS: u64 = 3_000_000_000
+
+/// Whether it waits for what may never come. A server that ends owes no answer to it, nor to what is about a
+/// connection that ends with it.
+pub fn waits_for_news(method: str) -> bool { ["host.clipboard_next", "host.ssh_next"].any({ one => one == method }) || method.starts_with(FORWARDS) }
+
+@derive(std.Json)
+priv struct ReviewAsked { block: str }
+
+pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    match ask.method {
+        // It never keeps the computer awake.
+        "host.awake" => h.how_awake(i, ask),
+        "host.keep_awake" => h.keep_awake(i, ask)?,
+        "host.audit" => h.says_unlogged(i, ask),
+        "host.listeners" => h.asks_edge(i, ask, .Listeners)?,
+        "host.computers" => h.asks_edge(i, ask, .Computers)?,
+        "host.reload" => h.reload(i, ask)?,
+        "host.open_listener" => h.opens_door(i, ask)?,
+        "host.upgrade" => h.upgrade(i, ask)?,
+        "host.upgrade_failed" => h.why_no_upgrade(i, ask),
+        "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
+        "host.review" => {
+            let asked = asked_in<ReviewAsked>(ask)?
+            h.read_start(i, ask, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
+        },
+        "host.approvals" => h.list_approvals(i, ask)?,
+        "host.approve" => h.decides(i, ask)?,
+        "host.away" => h.leaves_word(i, ask)?,
+        "host.agents" => h.says_installed(i, ask)?,
+        "host.file" => {
+            let asked = asked_in<FileAsked>(ask)?
+            let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+            h.reads.push((number, Piece { path: asked.path, offset: asked.offset, max: asked.max_bytes }))
+        },
+        "host.folder" => h.looks_for(i, ask, .Folder(asked_in<FolderAsked>(ask)?.path))?,
+        "host.paths" => {
+            let asked = asked_in<PathsAsked>(ask)?
+            h.looks_for(i, ask, .Paths(asked.root, asked.query, asked.recursive))?
+        },
+        "host.checkout" => h.checkout(i, ask)?,
+        "host.checklist" => h.looks_for(i, ask, .Checklist(h.own_phux()))?,
+        "host.put" => h.looks_for(i, ask, .Put(whose(h.clients[i].caller), put_in(ask)?))?,
+        "host.search" => h.search(i, ask)?,
+        "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
+        "host.clipboard_copy" | "host.clipboard_paste" | "host.clipboard_next" | "host.clipboard_reply" => h.clipboard(i, ask)?,
+        "host.ssh_next" | "host.ssh_reply" => h.lend(i, ask)?,
+        _ => if ask.method.starts_with(FORWARDS) { h.forward(i, ask)? } else { fail not_yet(ask.method) },
+    }
+}
+
+@derive(std.Json)
+priv struct FileAsked { path: str, offset: u64, max_bytes: u32 }
+@derive(std.Json)
+priv struct FolderAsked { path: str }
+@derive(std.Json)
+priv struct PathsAsked { root: str, query: str, recursive: bool }
+
+pub fn Host.listeners_text(h: Host) -> str {
+    let why = if h.no_edge.is_empty() { "" } else { ",\"unavailable\":${std.json.encode(h.no_edge)}" }
+    "{\"schema_version\":1,\"listeners\":${h.edge.listeners}$why}"
+}
+
+priv fn Host.asks_edge(mut h: Host, i: u64, ask: Use, what: EdgeAsk) fails { edge.No } {
+    let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    if h.edge.can_be_asked() { h.edge.asks.push((number, what.clone())) } else { h.edge_is_silent(number, what) }
+}
+
+@derive(std.Json, Copy)
+priv struct DoorAsked { port_range: Option<(u16, u16)> = .None, linger_secs: u32 = 0 }
+
+/// Only the owner opens a way in, here or through a computer that is linked. Who came from outside opens no more of them,
+/// whatever they may do.
+priv fn Host.opens_door(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    if h.clients[i].guest is .Some(_) || !h.clients[i].viewer.rights.is_owners { fail misasked("only its owner opens a way in, on that computer or through one it is linked to") }
+    let asked = std.json.decode_bytes<DoorAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    h.asks_edge(i, ask, .Door { ports: asked.port_range, linger_secs: asked.linger_secs })?
+}
+
+/// The edge answers who asked. It fails where that is no answer to what was asked.
+pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Misread } {
+    h.hears_who()
+    if said is .Listeners(all) { h.edge.listeners = all.clone() }
+    let n = h.edge.asked.find_index({ one => one.0.to_u64() == number }) ?? { return }
+    let (call, ask) = h.edge.asked.remove(n) ?? { return }
+    if !ask.is_met_by(said) { h.edge.asked.push((call, ask)); fail Misread { why: "it answered something else than it was asked" } }
+    if said is .Everybody { all, tailnet_owner } {
+        if all is .Err(why) { if why != h.who.why { h.notes.push("it can't be read who is paired, so only the owner does what depends on that: $why") } }
+        h.who.why = if all is .Err(why) { why.clone() } else { "" }
+        if all is .Ok(_) { h.tries_what_is_left() }
+        return h.everybody_is(call, WhoIsPaired { all: if all is .Ok(is) { .Some(is.clone()) } else { .None }, tailnet_owner: .Some(tailnet_owner) })
+    }
+    let text: Result<str, str> = match said {
+        .Everybody { .. } => return,
+        .Grant { why } => return h.grant_is(call, why),
+        .Listeners(_) => .Ok(h.listeners_text()),
+        .Computers { all, why } => if why is .Some(no) { .Err(no.clone()) } else { .Ok(all.clone()) },
+        .Config { why } => { let own = h.was_reread(call); if why is .Some(no) { .Err(no.clone()) } else { .Ok(own) } },
+        .Door(door) => door.clone(),
+    }
+    h.answered(call, match text { .Ok(json) => .Ok(json_of(json)), .Err(why) => .Err(misasked(why)) })
+}
+
+/// There is no edge, or it went before it answered.
+pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
+    if ask is .Everybody { if h.asks_again(number) { return }; return h.everybody_is(number, WhoIsPaired {}) }
+    h.answered(number, match ask {
+        .Listeners => .Ok(json_of(h.listeners_text())),
+        .Everybody => return,
+        .Grant(_) => return h.grant_is(number, .Some("nothing can be posted from this computer now; the log of its server says why")),
+        .Computers => .Ok(json_of("[]")),
+        // The next one reads it when it starts.
+        .Config => .Ok(json_of(h.was_reread(number))),
+        .Door { .. } => .Err(misasked("nobody else can connect to that computer now; the log of its server says why")),
+    })
+}
+
+pub fn misasked(why: str) -> edge.No { edge.No.new(.InvalidCommand, "refused", why) }
+
+/// Another writer than the first has to say nothing: the last one ended, which is an answer.
+priv fn Host.says_unlogged(mut h: Host, i: u64, ask: Use) {
+    if !h.log.is_unsure() || h.log_asks.len() >= MOST_UNLOGGED { return h.say_json(i, ask, h.unlogged()) }
+    h.log_asks.push((h.clients[i].id, ask.clone()))
+    h.timer(WRITER_TRIES_NS, .Logged)
+}
+
+priv fn Host.unlogged(h: Host) -> str { "{\"failures\":${h.log.failures()}}" }
+
+/// The writer has said something, or takes too long.
+pub fn Host.knows_unlogged(mut h: Host) {
+    for (client, ask) in std.mem.take(mut h.log_asks) { if h.at(client) is .Some(i) { h.say_json(i, ask, h.unlogged()) } }
+}
+
+pub fn Host.say_json(mut h: Host, i: u64, ask: Use, json: str) {
+    h.say(h.clients[i].id, server.BlockResult { request_id: ask.request_id, result: json_of(json), operation: ask.operation })
+}
+
+pub fn json_of(json: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std.bytes.of_str(json) } }
+
+priv fn put_in(ask: Use) -> machine.Put fails { edge.No } {
+    if ask.args.format != machine.PUT_PIECE { fail misasked("host.put is asked in ${machine.PUT_PIECE}") }
+    machine.Put.read(ask.args.bytes) catch { why => fail misasked(why.message) }
+}
+
+/// Two with this same name send the same file.
+priv fn whose(c: state.Caller) -> str {
+    match c.actor.principal { .Owner => "owner", .System => "system", .Credential(name) => "credential:$name" }
+}

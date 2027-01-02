@@ -1,0 +1,47 @@
+/// What phux ships, for a person to read: policy.
+namespace config
+
+pub const SHIPPED_POLICY: str = r##"# Authorization posture. Read once
+# at server start; a change needs a restart.
+#
+# Unset is `local`, except that a configured remote listener, relay
+# connector, or workload authority location (`PHUX_WORKLOAD_CA`, ...)
+# refuses to start the server and names `paired` as the remedy: nothing
+# ever grants a remote connection the owner's authority.
+# The overlay listener is auto-bound only under `paired`.
+#
+# `local`: the owner's Unix socket only. A configured remote listener
+# (`--listen`, `--quic`, their environment variables,
+# or a `[[connector]]`) refuses to start the server.
+#
+# `paired`: the owner's Unix socket keeps full authority; every TLS
+# connection must present a workload certificate enrolled with
+# `phux workload add-key` and holds only its registry ceiling.
+#
+# [policy]
+# mode = "paired"
+
+# A certificate that browsers trust, beside the one that paired devices know
+# (`docs/remote-reference.md#a-certificate-that-browsers-trust`). Read at server
+# start; the certificate itself is read again when it is renewed.
+#
+# "tailscale" has Tailscale get one for this machine's name in the tailnet,
+# which puts that name into public logs for good. Or name two PEM files.
+#
+# [browser]
+# certificate = "tailscale"
+# certificate = "/home/ana/certs/box.pem"
+# key = "/home/ana/certs/box.key"
+
+# Signed audit log (`docs/security.md#audit-log`). Read at server start.
+#
+# `summary` (default) folds local owner reads (`GET_*`, `ARRANGEMENT_GET`,
+# `MIRROR_PROVIDE`, local `connection.open`/`close`) into one `command.summary`
+# record per minute per (client, action, target). Remote reads and all
+# `change` and `security` records always write one record each.
+# `full` writes every local read and connection individually. A machine policy
+# with `audit-reads = "full"` overrides `summary`.
+#
+# [audit]
+# reads = "summary"
+"##

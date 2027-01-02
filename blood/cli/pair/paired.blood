@@ -1,0 +1,97 @@
+/// The one thing that `phux pair` may change so that a device gets in: `[policy] mode`, when nobody set it.
+namespace phux.pair
+
+/// `phux host add`, the desktop app and the phone app know these words.
+priv const UNBOUND: str = "has no remote listener bound"
+
+/// What is open. When nothing is because no mode is set, the person is asked, and the server starts again with one.
+pub fn opened(socket: str, enable: bool, mut out: phux.Out) -> Live needs { phux.Io } fails { phux.Refusal } {
+    let live = try_opened(socket, enable, mut out)?
+    if !out.json { out.say(.Warn, "this computer runs phux 2.0; an app that speaks 1.x can pair, and is then told to update") }
+    live
+}
+
+priv fn try_opened(socket: str, enable: bool, mut out: phux.Out) -> Live needs { phux.Io } fails { phux.Refusal } {
+    let closed = match live(heard(socket)?.all) { .Ok(l) => return l, .Err(closed) => closed }
+    let mode = match try phux.cfg.loaded() {
+        .Ok(l) => l.config.policy.mode,
+        .Err(e) => fail refuse("the server at ${socket} ${UNBOUND}, and [policy] mode could not be read (${config.config_path()}: ${e.text()})"),
+    }
+    if mode is .Some(_) { fail unbound(socket, closed) }
+    // Without an address, and without one that the unset mode refused, the change would open nothing.
+    if !closed.any({ row => row.contains("policy_mode_refused") }) && overlay()?.is_empty() {
+        fail refuse("the server at ${socket} ${UNBOUND}, and this computer has no private network address (no tailnet) for paired mode to bind, so [policy] mode was left unset and none was minted; sign in to Tailscale and rerun `phux pair`")
+    }
+    if !enable && !agreed(out) {
+        fail refuse("the server at ${socket} ${UNBOUND} because [policy] mode is unset, so none was minted; run `phux pair --enable` or set `[policy] mode = \"paired\"` (`phux doctor`)")
+    }
+    write_mode()?
+    out.say(.Info, "pair: set [policy] mode = \"paired\" in ${config.config_path()}; restarting the server (panes are kept)")
+    if (try starts_again(socket, out.json)) is .Err(why) {
+        fail refuse("${why.text}; [policy] mode = \"paired\" is already in config.toml, so `phux upgrade` binds a listener with panes intact")
+    }
+    match live(heard(socket)?.all) { .Ok(l) => l, .Err(closed) => fail unbound(socket, closed) }
+}
+
+priv fn unbound(socket: str, closed: Vec<str>) -> phux.Refusal {
+    let why = if closed.is_empty() { "" } else { " (${std.text.join(closed, "; ")})" }
+    refuse("the server at ${socket} ${UNBOUND}${why}, so none was minted; open one, panes kept: `phux service install --adopt --quic 0.0.0.0:8788`")
+}
+
+priv fn overlay() -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
+    let e = edge("")?
+    defer e.close()
+    texts(e.ask("addresses", phux.values.record([("names", phux.values.flag(false))]))?, "overlay")
+}
+
+priv fn agreed(o: phux.Out) -> bool needs { phux.Io } {
+    if o.json || !o.asks { return false }
+    std.sys.Stdio.write_err_bytes("phux: phones need paired mode: the server will listen on your tailnet for enrolled devices only. turn it on and restart the server? (panes are kept) [y/N] ") ?? {}
+    let said = phux.answer().trim().lower()
+    said == "y" || said == "yes"
+}
+
+/// A paired server does not start on a state folder that others can write in.
+pub fn write_mode() needs { phux.Io } fails { phux.Refusal } {
+    set("policy.mode", "[policy] mode", .Str("paired"))?
+    phux.service.tightened(place.state_dir()) catch { why => fail refuse(why.text) }
+}
+
+pub fn set(key: str, called: str, value: toml.Value) needs { phux.Io } fails { phux.Refusal } {
+    let path = config.config_path()
+    let _ = config.write_edit(path, key, .Set(value.clone())) catch { e => fail refuse("could not set ${called} in ${path}: ${e.text()}") }
+}
+
+/// How long a server has to answer again and then to open its listeners, and how long one that answers without any has.
+priv const BACK_WITHIN: u64 = 15 * phux.SECOND
+priv const SETTLES_IN: u64 = 3 * phux.SECOND
+/// One question meanwhile.
+priv const ONE_ASK: u64 = 500 * phux.MS
+
+/// Has the server go on as a new one that reads the settings again, and waits until it is open.
+pub fn starts_again(socket: str, quiet: bool) needs { phux.Io } fails { phux.Why } {
+    let before: Option<wire.InstanceId> = match try heard_within(socket, ONE_ASK) { .Ok(h) => .Some(h.server), .Err(_) => .None }
+    phux.upgrade.in_place(socket, quiet) catch { why => fail phux.Why { text: "could not restart the server to bind a listener: ${why.text}" } }
+    let until = std.sys.Clock.now() + BACK_WITHIN
+    let was_gone = false
+    let up_since: Option<u64> = .None
+    loop {
+        let now = std.sys.Clock.now()
+        let silent: Option<Deaf> = match try heard_within(socket, ONE_ASK) {
+            .Ok(h) => {
+                if live(h.all) is .Ok(_) { return }
+                if up_since is .None && (was_gone || before is .Some(b) && b != h.server) { up_since = .Some(now) }
+                .None
+            },
+            .Err(why) => { was_gone = true; up_since = .None; .Some(why) },
+        }
+        if up_since is .Some(at) && now - at >= SETTLES_IN { return }
+        if now >= until {
+            if silent is .Some(why) { fail phux.Why { text: "the server at ${socket} did not come back after the restart: ${no_server(socket, why).message.strip_prefix("pair: ") ?? ""}" } }
+            return
+        }
+        pause(100)
+    }
+}
+
+pub fn pause(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.Duration { ns: (ms * phux.MS).to_i64() }) }

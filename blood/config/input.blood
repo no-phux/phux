@@ -1,0 +1,146 @@
+/// What a person writes for a setting, and a value as they would write it.
+namespace config
+
+/// What to do with a key of the user's file.
+pub enum Edit {
+    Set(toml.Value),
+    /// Take it away, so that the files below count.
+    Unset,
+}
+
+/// `text` as the value of `row`.
+pub fn SettingRow.read(row: SettingRow, text: str) -> Edit fails { Trouble } {
+    let may_go = row.is_optional || row.kind is .Command
+    if may_go && (text.is_empty() || std.text.eq_ignore_ascii_case(text, "unset")) { return .Unset }
+    match row.kind {
+        .Switch => .Set(.Bool(switch_of(text) ?? { fail refused(if row.is_optional { "expected true, false, or unset" } else { "expected true or false" }) })),
+        .Whole { low, high } => .Set(.Int(whole_of(text, low, high)?)),
+        .Choice { of } => .Set(.Str(choice_of(text, of)?)),
+        .Command => .Set(.Array([toml.Value.Str(w.clone()) for w in shell_words(text)?])),
+        .Color => {
+            need_some(text)?
+            if !is_color(text) { fail refused("not a color: use a name, #rrggbb, or an index 0-255") }
+            .Set(.Str(text.clone()))
+        },
+        .Text | .Chord => {
+            if !row.is_optional { need_some(text)? }
+            .Set(.Str(text.clone()))
+        },
+    }
+}
+
+/// A value as `phux config set` takes it back.
+pub fn shown(value: Option<toml.Value>) -> str {
+    match value {
+        .None => "unset",
+        .Some(.Str(text)) => text.clone(),
+        .Some(.Array(items)) => std.text.join([if i is .Str(word) { shell_quoted(word) } else { toml_text(i) } for i in items], " "),
+        .Some(other) => toml_text(other),
+    }
+}
+
+pub fn refused(message: str) -> Trouble { Trouble { path: "", message: message.clone() } }
+
+priv fn need_some(text: str) fails { Trouble } {
+    if text.is_empty() { fail refused("cannot be empty; use Del to fall back to the shipped default") }
+}
+
+priv fn switch_of(text: str) -> Option<bool> {
+    match std.text.lower(text) {
+        "true" | "on" | "yes" | "1" => .Some(true),
+        "false" | "off" | "no" | "0" => .Some(false),
+        _ => .None,
+    }
+}
+
+priv fn whole_of(text: str, low: i64, high: i64) -> i64 fails { Trouble } {
+    let digits = text.replace("_", "")
+    let n = std.num.parse_i64(if digits.starts_with("+") { digits[1..].clone() } else { digits }) catch {
+        _ => fail refused("expected an integer between ${low} and ${high}"),
+    }
+    if n < low || n > high { fail refused("must be between ${low} and ${high}") }
+    n
+}
+
+priv fn choice_of(text: str, of: Vec<str>) -> str fails { Trouble } {
+    for word in of { if std.text.eq_ignore_ascii_case(word, text) { return word.clone() } }
+    fail refused("expected one of ${std.text.join(of, ", ")}")
+}
+
+/// Words as a shell parts them: quotes keep spaces, a backslash keeps what follows, and a word that begins with `#` is a
+/// comment to the end of its line.
+pub fn shell_words(text: str) -> Vec<str> fails { Trouble } {
+    let words: Vec<str> = []
+    let word: Option<str> = .None
+    let chars: Vec<std.text.Char> = [c for c in text.chars()]
+    let at: u64 = 0
+    while at < chars.len() {
+        let c = chars[at]
+        at += 1
+        if std.text.is_whitespace(c) {
+            if word is .Some(done) { words.push(done.clone()) }
+            word = .None
+            continue
+        }
+        if c == '#' && word is .None {
+            while at < chars.len() && chars[at] != '\n' { at += 1 }
+            continue
+        }
+        let held = word ?? ""
+        match c {
+            '\'' => at = until_quote(chars, at, mut held)?,
+            '"' => at = until_double_quote(chars, at, mut held)?,
+            '\\' => {
+                if at == chars.len() { fail refused("trailing backslash") }
+                held.push_char(chars[at])
+                at += 1
+            },
+            _ => held.push_char(c),
+        }
+        word = .Some(held)
+    }
+    if word is .Some(done) { words.push(done.clone()) }
+    words
+}
+
+priv fn until_quote(chars: Vec<std.text.Char>, from: u64, mut out: str) -> u64 fails { Trouble } {
+    for at in from..chars.len() {
+        if chars[at] == '\'' { return at + 1 }
+        out.push_char(chars[at])
+    }
+    fail refused("unterminated single quote")
+}
+
+/// In here a backslash keeps only what would mean something.
+priv fn until_double_quote(chars: Vec<std.text.Char>, from: u64, mut out: str) -> u64 fails { Trouble } {
+    let at = from
+    while at < chars.len() {
+        let c = chars[at]
+        at += 1
+        if c == '"' { return at }
+        if c != '\\' {
+            out.push_char(c)
+            continue
+        }
+        if at == chars.len() { break }
+        let next = chars[at]
+        at += 1
+        if next != '"' && next != '\\' && next != '$' && next != '`' { out.push_char('\\') }
+        out.push_char(next)
+    }
+    fail refused("unterminated double quote")
+}
+
+priv fn shell_quoted(word: str) -> str {
+    if !word.is_empty() && is_plain(word, "_-./:=@%+,{}") { return word.clone() }
+    std.os.shell_quote(word)
+}
+
+/// Whether `text` has nothing but letters, digits and `also`.
+priv fn is_plain(text: str, also: str) -> bool {
+    for c in text.chars() {
+        let n: u32 = c
+        if n > 127 || !std.text.is_ascii_alnum(n.to_u8()) && std.text.find_byte_in(also, 0, also.len(), n.to_u8()) == also.len() { return false }
+    }
+    true
+}

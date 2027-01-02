@@ -1,0 +1,120 @@
+/// What `phux server` does itself: it becomes the server, makes sure of one, or ends it.
+namespace phux.server
+
+priv fn not_of_1x(socket: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    if place.is_line_one(socket) { fail phux.refused("cli_error", "server: a socket called `${place.LINE_ONE}` is one of phux 1.x, and so ${socket} is", "", 1) }
+}
+
+/// This very process goes on as the server, for a service looks after it. Tests put another server beside this program, and
+/// that one goes on in its place.
+priv fn serve(s: Serve, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    not_of_1x(socket)?
+    if out.json { fail phux.refused("usage_error", "`phux server --json` requires `--ensure`", "run `phux server --ensure --json`", 2) }
+    if phux.place.too_long(socket) is .Some(why) { fail phux.refused("cli_error", why, "", 1) }
+    let args: Vec<str> = ["server", "--socket", socket, "--session", s.session.clone()]
+    for (flag, said) in [("--no-seed", s.no_seed), ("--hub", s.hub), ("--daemonize", s.daemonize)] { if said { args.push(flag.clone()) } }
+    let texts: Vec<(str, Option<str>)> = [
+        ("--log-level", if s.log_level is .Some(l) { .Some(l.word()) } else { .None }),
+        ("--listen", if s.listen is .Some(a) { .Some(a.text.clone()) } else { .None }),
+        ("--quic", if s.quic is .Some(a) { .Some(a.text.clone()) } else { .None }),
+        ("--webtransport", if s.webtransport is .Some(a) { .Some(a.text.clone()) } else { .None }),
+        ("--connect", s.connect.clone()),
+        ("--exit-after-idle", if s.exit_after_idle is .Some(i) { .Some("${i.ms}ms") } else { .None }),
+        ("--autosave", s.autosave.clone()),
+        ("--seed-command", s.seed_command.clone()),
+        ("--seed-cwd", s.seed_cwd.clone()),
+        ("--resume", if s.resume is .Some(fd) { .Some("${fd}") } else { .None }),
+        ("--anyhow", s.anyhow.clone()),
+    ]
+    for (flag, said) in texts { if said is .Some(v) { args.append_cloned([flag.clone(), v.clone()]) } }
+    let own = phux.place.program() ?? { fail phux.refused("cli_error", "phux does not know where its own program is", "", 1) }
+    let .Some(daemon) = phux.place.daemon(own) else { out.serves = .Some(args); return 0 }
+    let words: Vec<str> = [daemon.clone()]
+    words.append_move(args)
+    let env = std.sys.Env.snapshot()
+    let gone = provide { std.sys.ProcSys } { try std.sys.exec_replace(daemon, words, env) }
+    match gone { .Ok(_) => 0, .Err(e) => fail phux.refused("cli_error", "server: could not run ${daemon}: ${e}", "", 1) }
+}
+
+priv fn ensure(seeds: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    let done: Result<str, phux.ensure.Not> = if phux.place.too_long(socket) is .Some(why) { .Err(phux.ensure.Not { why: .Failed, text: why }) } else { try phux.ensure.ensured(socket, seeds) }
+    match done {
+        .Ok(how) => {
+            if out.json { out.line(std.json.encode(Ensured { socket: socket.clone(), disposition: how, near: near(socket), cli_version: phux.update.own_label(), server_log: place.log() })) }
+            0
+        },
+        .Err(no) => {
+            if !out.json { fail phux.refused("cli_error", "server --ensure: ${socket}: ${no.text}", "", 1) }
+            let code = match no.why { .Late => "server_start_timeout", .Cancelled => "server_start_cancelled", .Failed => "server_start_failed" }
+            let said = phux.refused(code, "could not make the local server available at ${socket}: ${no.text}", "", 1)
+            said.remedy = "retry; inspect ${place.log()}; run `phux config check` and `phux doctor`"
+            fail said
+        },
+    }
+}
+
+/// Who answers there is a program of phux on this computer, and no way to another one.
+priv fn near(socket: str) -> bool needs { phux.Io } {
+    let .Ok(l) = try phux.link.quick(socket, 500 * phux.MS) else { return false }
+    let .Some(pid) = l.pid() else { return false }
+    if !(std.os.target() is .Linux) { return pid > 0 }
+    place.leaf(std.sys.Fs.read_link("/proc/${pid}/exe") ?? "").starts_with("phux")
+}
+
+priv const NAMED: u64 = 5
+
+priv fn stop(yes: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    if !yes && phux.probe.look(socket) is .Live { out.confirm(yes, ending(socket))? }
+    out.collect()
+    out.told("server stop", try phux.stop.stopped(mut out))?
+}
+
+/// What ends with it. One that does not say is asked about all the same.
+pub fn ending(socket: str) -> str needs { phux.Io } {
+    let whatever = "stop the server and every program in it"
+    let .Ok(l) = try phux.link.quick(socket, phux.link.patience() ?? 10 * phux.SECOND) else { return whatever }
+    let .Ok(host) = try l.host() else { return whatever }
+    let names: Vec<str> = []
+    let all: u64 = 0
+    for row in host.sessions { if row.host == host.host { names.push(row.session.name.clone()); all += row.blocks.to_u64() } }
+    if all == 0 { return "stop the server, which runs no program" }
+    let more = if names.len() > NAMED { " and ${names.len() - NAMED} more" } else { "" }
+    let programs = if all == 1 { "program" } else { "programs" }
+    let sessions = if names.len() == 1 { "session" } else { "sessions" }
+    "stop the server and end ${all} ${programs} in ${names.len()} ${sessions} (${std.text.join(names.slice(0, std.num.min(NAMED, names.len())), ", ")}${more})"
+}
+
+/// The first word of this program when it is the server that puts a store back.
+pub const RESTORES: str = "server-restore"
+
+/// The server knows its store: it says what it would do, and after the person's yes it does that.
+priv fn restore(r: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    if place.is_line_one(socket) { fail not_restored("the server at ${socket} is not a 2.0 one, and keeps no backups") }
+    let own = phux.place.program() ?? { fail phux.refused("cli_error", "phux does not know where its own program is", "", 1) }
+    let words: Vec<str> = [own, RESTORES, "--socket", socket]
+    if r.from is .Some(copy) { words.append_cloned(["--from", copy.clone()]) }
+    for (flag, said) in [("--empty", r.empty), ("--from-1x", r.from_1x)] { if said { words.push(flag.clone()) } }
+    let asks = words.clone()
+    asks.push("--asks")
+    out.confirm(r.yes, std.text.join(restoring(asks)?, " "))?
+    out.collect()
+    let done = try restoring(words)
+    if done is .Ok(lines) { for line in lines { out.line(line) } }
+    out.told("server restore", match done { .Ok(_) => .Ok(0), .Err(no) => .Err(no.clone()) })?
+}
+
+priv fn not_restored(why: str) -> phux.Refusal { phux.refused("cli_error", "server restore: ${why}", "", 1) }
+
+/// What that program says. Its first line is why, if it did not do it, and the others are hints.
+priv fn restoring(words: Vec<str>) -> Vec<str> needs { std.sys.Process } fails { phux.Refusal } {
+    let said = phux.files.said(words) catch { why => fail not_restored("could not run ${words[0]}: ${why}") }
+    let lines: Vec<str> = [line.clone() for line in std.text.from_utf8_lossy(said.stdout).split("\n") if !line.is_empty()]
+    if said.status is .Code { code: 0 } { return lines }
+    let no = not_restored(if lines.is_empty() { "${words[0]} ended without a word" } else { lines[0].clone() })
+    no.remedy = std.text.join(lines.slice(std.num.min(1, lines.len()), lines.len()), "\n")
+    fail no
+}

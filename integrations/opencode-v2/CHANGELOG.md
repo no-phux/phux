@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.17.0...opencode-plugin-v0.17.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **opencode:** what OpenCode asks waits in the list though no chat is open ([77c4367](https://github.com/no-phux/phux/commit/77c436767ec997a25759342d724f05bc9a075e63)), closes [#4153](https://github.com/no-phux/phux/issues/4153)
+
 ## [0.17.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.5...opencode-plugin-v0.17.0) (2027-01-01)
 
 

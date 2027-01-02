@@ -1,0 +1,36 @@
+/// What this server becomes is the very program that was looked at.
+namespace phuxd
+
+priv fn looked_at(program: str) -> Upgrade needs { std.os.Libc, std.sys.Fs } {
+    Upgrade { call: 1, may_end: [], seen: built(program), image: image_of(program), program: program.clone() }
+}
+
+priv fn changes(program: str, first: str, how: str) needs { std.os.Libc, std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
+    match how {
+        "written into" => std.sys.write_text(program, "$first, and more")?,
+        "replaced" => { std.sys.write_text("$program.new", first)?; std.sys.Fs.rename("$program.new", program)? },
+        "gone" => std.sys.Fs.remove(program)?,
+        "linked" => { std.sys.write_text("$program.other", first)?; std.sys.Fs.remove(program)?; std.os.symlink("$program.other", program)? },
+        _ => {},
+    }
+}
+
+test "a program that was written into, or replaced, or is gone since it was looked at does not run" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let program = "${dir.path()}/phux"
+        // A program, and a script, which is never started from the open file.
+        for first in ["\u{7f}ELF one", "#!/bin/sh one"] {
+            for how in ["nothing", "written into", "replaced", "gone", "linked"] {
+                let _ = std.sys.Fs.remove(program) ?? {}
+                std.sys.write_text(program, first)?
+                let up = looked_at(program)
+                let changed: Option<()> = try changes(program, first, how)
+                let is_so = up.is_as_seen()
+                (move up).close()
+                std.test.assert_eq("$first, $how", (changed is .Some(_), is_so), (true, how == "nothing"))
+            }
+        }
+    }
+}

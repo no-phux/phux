@@ -20,8 +20,13 @@ It has one socket, as descriptor 0, with a JSON object in each line, 128 KiB at 
 | `{"wrote": 60, "counted": [58, 60], "settled": true}` | Nothing up to 60 is needed again: it is written, or it was no good and that is written. But `counted` are only counted so far, so `phuxd` keeps those. `settled` says that all which were `counted` in the words before this one are written now. |
 | `{"failed": "…"}` | It can't write, and ends. It has said `wrote` for what it did write. `phuxd` starts the next one after a pause that grows, and says again what was not written. |
 
-- Nothing that happens waits for the log, and a server without one goes on. `phuxd` keeps lines until they are written, as
-  many as it has room for, and `phux doctor` says when there are gaps.
+- Whoever did something hears of it once `wrote` has its line, so it is in the file before the answer. Nothing else waits:
+  not other clients, not what a terminal shows, not what is only counted. After 1.5 seconds without a further `wrote`, or
+  once it `failed`, the answers go out all the same, as does everything until the next `wrote`. What was asked for is done
+  in any case.
+- It is told of a call before the program that carries the call out, so the line is written also if `phuxd` dies then.
+- A server without a log goes on. `phuxd` keeps lines until they are written, as many as it has room for, and
+  `phux doctor` says when there are gaps.
 - A line that can't be read is left out, and so is one whose number is not above the last one. How many that were is in
   a summary with the action `unread` or `old`, before the log says `wrote` for any of them.
 - The number of a line that can't be read counts only when it is the next one.

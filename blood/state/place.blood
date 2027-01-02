@@ -1,0 +1,122 @@
+/// Where blocks are: into a tab, out of it, to another session.
+namespace state
+
+/// The session that a place is in, and its tab if it has one already.
+pub fn Work.target(w: Work, at: wire.PlaceAt) -> (wire.SessionKey, Option<wire.TabKey>) fails { Refusal } {
+    let (session, tab): (wire.SessionKey, Option<wire.TabKey>) = match at {
+        .NewTab(p) => { w.understood(.Session(p.session))?; (p.session, .None) },
+        .Detached(p) => (p.session, .None),
+        .Beside(p) => { let tab = w.tab_with(p.block)?; (w.tab(tab)?.session, .Some(tab)) },
+        .Stack(p) => { let tab = w.tab_with(p.with)?; (w.tab(tab)?.session, .Some(tab)) },
+        .Edge(p) => (w.tab(p.tab)?.session, .Some(p.tab)),
+        .InsteadOf(p) => {
+            let old = w.block(p.block)?
+            if !(old.home is .Unmatched(_)) { fail .Invalid("only an unmatched block gives up its spot") }
+            (old.session, w.m.tab_of(p.block))
+        },
+    }
+    let _ = w.session(session)?
+    w.not_closing(if tab is .Some(key) { .Tab(key) } else { .Session(session) })?
+    if tab is .Some(key) { w.understood(.Tab(key))? }
+    (session, tab)
+}
+
+pub fn Work.put_at(mut w: Work, key: wire.BlockKey, at: wire.PlaceAt) fails { Refusal } {
+    w.put_block(wire.Block { detached: .None, ..w.block(key)? })
+    match at {
+        .NewTab(p) => w.make_tab(p.session, p.index, p.name, false, leaf(key))?,
+        .Beside(p) => { let tab = w.tab_with(p.block)?; let layout = insert_beside(w.tab(tab)?.layout, key, p.block, p.side, p.share)?; w.set_layout(tab, layout)? },
+        .Stack(p) => { let tab = w.tab_with(p.with)?; let layout = stack_with(w.tab(tab)?.layout, key, p.with)?; w.set_layout(tab, layout)? },
+        .Edge(p) => { let layout = insert_edge(w.tab(p.tab)?.layout, key, p.side, p.share)?; w.set_layout(p.tab, layout)? },
+        .InsteadOf(p) => w.take_over(key, p.block)?,
+        .Detached(p) => w.detach(key, p.why)?,
+    }
+}
+
+pub fn Work.take_over(mut w: Work, key: wire.BlockKey, old: wire.BlockKey) fails { Refusal } {
+    w.may(.Organize, .Block(old))?
+    if w.m.tab_of(old) is .Some(tab) {
+        let layout = replace_in(w.tab(tab)?.layout, old, key)?
+        w.set_layout(tab, layout)?
+    } else {
+        let was = w.block(old)?
+        if shown_with(was) == Option.Some(key) { w.detach(key, .NotPlaced)? } else { w.put_block(wire.Block { detached: was.detached.clone(), ..w.block(key)? }) }
+    }
+    w.drop_block(old, .Replaced)?
+}
+
+priv fn anchor(at: wire.PlaceAt) -> Option<wire.BlockKey> {
+    match at { .Beside(p) => .Some(p.block), .Stack(p) => .Some(p.with), .InsteadOf(p) => .Some(p.block), _ => .None }
+}
+
+pub fn Work.place(mut w: Work, key: wire.BlockKey, at: wire.PlaceAt) fails { Refusal } {
+    let from = w.block(key)?.session
+    w.may_edit(.Block(key))?
+    // Who puts it somewhere wants to keep it.
+    for block in w.m.chain(key) { for close in w.m.closes_of(.Block(block.key)) { let _ = w.drop_close(close) } }
+    let (to, tab) = w.target(at)?
+    if anchor(at) == Option.Some(key) { fail .Invalid("a block can't be placed by itself") }
+    if tab is .Some(t) { w.may_edit(.Tab(t))? }
+    let source = w.m.tab_of(key)
+    if source is .Some(s) {
+        w.may_edit(.Tab(s))?
+        // It has the whole tab already.
+        if tab == source && blocks_of(w.tab(s)?.layout).len() == 1 { return w.not_closing(.Block(key))? }
+    }
+    if from != to {
+        w.may(.Organize, .Session(to))?
+        let moving = w.followers([key], false)?
+        w.go_to(to, moving)?
+    }
+    w.take_out([key])?
+    w.put_at(key, at)?
+    w.not_closing(.Block(key))?
+}
+
+pub fn Work.swap(mut w: Work, a: wire.BlockKey, b: wire.BlockKey) fails { Refusal } {
+    let (in_a, in_b) = (w.tab_with(a)?, w.tab_with(b)?)
+    for (block, tab) in [(a, in_a), (b, in_b)] {
+        w.may_edit(.Block(block))?
+        w.may_edit(.Tab(tab))?
+        w.not_closing(.Block(block))?
+    }
+    if in_a == in_b { let layout = swap_in(w.tab(in_a)?.layout, a, b)?; return w.set_layout(in_a, layout)? }
+    let (of_a, of_b) = (w.block(a)?.session, w.block(b)?.session)
+    let (layout_a, layout_b) = (replace_in(w.tab(in_a)?.layout, a, b)?, replace_in(w.tab(in_b)?.layout, b, a)?)
+    w.set_layout(in_a, layout_a)?
+    w.set_layout(in_b, layout_b)?
+    if of_a == of_b { return }
+    w.may(.Organize, .Session(of_a))?
+    w.may(.Organize, .Session(of_b))?
+    let (with_a, with_b) = (w.followers([a], false)?, w.followers([b], false)?)
+    w.go_to(of_b, with_a)?
+    w.go_to(of_a, with_b)?
+}
+
+/// These blocks and all that has to come along to another session. What is bound can't be parted, so one in the way that
+/// has a spot of its own refuses it.
+pub fn Work.followers(w: Work, blocks: Vec<wire.BlockKey>, parents: bool) -> Vec<wire.BlockKey> fails { Refusal } {
+    let all = blocks.clone()
+    let at: u64 = 0
+    while at < all.len() {
+        let key = all[at]
+        at += 1
+        let tied = w.m.children_of(key)
+        if parents { if w.block(key)?.bound_to is .Some(parent) { tied.push(parent) } }
+        for guest in w.m.guests_of(key) { if w.block(guest)?.bound_to is .None { tied.push(guest) } }
+        for other in tied {
+            if all.contains(other) { continue }
+            if w.block(other)?.detached is .None { fail .Bound { block: other, to: key } }
+            all.push(other)
+        }
+    }
+    for key in all { if w.block(key)?.bound_to is .Some(parent) { if !all.contains(parent) { fail .Bound { block: key, to: parent } } } }
+    all
+}
+
+pub fn Work.go_to(mut w: Work, session: wire.SessionKey, blocks: Vec<wire.BlockKey>) fails { Refusal } {
+    for key in blocks {
+        w.may(.Organize, .Block(key))?
+        w.put_block(wire.Block { session, ..w.block(key)? })
+    }
+}

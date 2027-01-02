@@ -3,28 +3,38 @@
 
 use std::error::Error;
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
 use crate::box_there::Any;
 use crate::cli::{phux, with};
 use crate::person::configure;
-use crate::server::{Server, until};
+use crate::server::{SOON, Server, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
-/// The state and the program of each process that `parent` started.
+/// The state and the program of each process that `parent` started, and of what
+/// those started: another program may hold the way to a linked computer.
 fn children(parent: u32) -> Vec<(String, String)> {
     let said = Command::new("ps")
-        .args(["-axo", "ppid=,stat=,args="])
+        .args(["-axo", "pid=,ppid=,stat=,args="])
         .output();
     let said = said.map_or_default(|said| said.stdout);
     let said = String::from_utf8_lossy(&said);
     let rows = said.lines().filter_map(|row| {
         let mut words = row.split_whitespace();
-        let is_its = words.next()?.parse() == Ok(parent);
+        let (pid, up): (u32, u32) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
         let state = words.next()?.to_owned();
-        is_its.then(|| (state, words.collect::<Vec<_>>().join(" ")))
+        Some((pid, up, state, words.collect::<Vec<_>>().join(" ")))
     });
-    rows.collect()
+    let rows: Vec<_> = rows.collect();
+    let (mut above, mut below) = (vec![parent], Vec::new());
+    while let Some(parent) = above.pop() {
+        for (pid, _, state, args) in rows.iter().filter(|row| row.1 == parent) {
+            above.push(*pid);
+            below.push((state.clone(), args.clone()));
+        }
+    }
+    below
 }
 
 fn has(server: &Server, program: &str) -> bool {
@@ -34,9 +44,12 @@ fn has(server: &Server, program: &str) -> bool {
 
 /// Nothing that ended is left, looked at after all that ends with an upgrade did.
 fn none_is_left(server: &Server) {
+    let end = Instant::now() + SOON / 2;
     until("all that ended is gone", || {
-        let mut all = children(server.pid()).into_iter();
-        (!all.any(|(state, _)| state.starts_with('Z'))).then_some(())
+        let all = children(server.pid());
+        let is_gone = !all.iter().any(|(state, _)| state.starts_with('Z'));
+        assert!(is_gone || Instant::now() < end, "left: {all:#?}");
+        is_gone.then_some(())
     });
 }
 

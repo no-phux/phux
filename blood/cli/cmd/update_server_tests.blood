@@ -1,0 +1,102 @@
+namespace phux.update
+
+/// The signed server beside `cli`. Its program holds the name of the file.
+priv fn publish_server(root: str, cli: Asset) -> Asset needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let a = beside(cli, "phux-server-")
+    let inside = "${root}/server/${a.stem}/${SERVER_APP}/Contents/MacOS"
+    std.sys.Fs.make_dir_all(inside)?
+    put_file("${inside}/phux", a.stem, 0o755)?
+    let _ = pack(root, a, "${root}/server", RELEASE_SEED)?
+    a
+}
+
+test "the server app is there before the server goes on" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        seed("${root}/bin", 0o755)?
+        let a = publish_server(root, publish_commit(root, .Next, NEXT_SHA)?)?
+        let here = here_at(root)
+        here.server_root = .Some("${root}/Server")
+        assert went(root, Wish { channel: .Some(.Next) }, here)?.action == .Installed
+        assert noted(root, "handed") == ["true"]
+        assert std.sys.Fs.read_link("${root}/Server/Versions/Current")? == "next.${NEXT_SHA}"
+        assert text_of("${root}/Server/Versions/Current/${SERVER_APP}/Contents/MacOS/phux") == a.stem
+    }
+}
+
+test "a release without a server app is installed all the same, and a foreign one never" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        for foreign in [false, true] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path()
+            seed("${root}/bin", 0o755)?
+            let cli = publish_commit(root, .Next, NEXT_SHA)?
+            if foreign {
+                let a = publish_server(root, cli)?
+                sign_release(root, a, served_at(root, a.sidecar()) ?? "", 99)?
+            }
+            let here = here_at(root)
+            here.server_root = .Some("${root}/Server")
+            let o = went(root, Wish { channel: .Some(.Next), no_restart: true, quiet: true }, here)?
+            assert o.action == .Installed && text_of("${root}/bin/phux") == "phux ${NEXT_SHA}" && !there("${root}/Server/Versions")
+        }
+    }
+}
+
+test "a server app with a link or a file beside it is refused" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        for (line, part) in [("ln -s /etc/passwd '${SERVER_APP}/x'", "is not a regular file"), ("touch y", "unexpected member"), ("rm '${SERVER_APP}/Contents/MacOS/phux'", "has no Contents/MacOS/phux")] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path()
+            std.sys.Fs.make_dir_all("${root}/files")?
+            let build = Build.Commit { of: .Next, sha: NEXT_SHA }
+            let cli = asset(build, host_target()?)
+            let a = publish_server(root, cli)?
+            let _ = sh("cd '${root}/server/${a.stem}' && ${line}")?
+            let _ = pack(root, a, "${root}/server", RELEASE_SEED)?
+            let keys: Vec<str> = [TestKey.of(RELEASE_SEED).public()]
+            let done = provide { Fake(root) } { try install_server(cli, build, "${root}/Server", keys) }
+            assert done is .Err(no) && no.message.contains(part)
+            assert !there("${root}/Server/Versions")
+        }
+    }
+}
+
+test "the way back points at the server that was kept, and throws nothing away" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let bin = "${root}/bin"
+        seed(bin, 0o755)?
+        for release in ["next.${NEXT_SHA}", "v9.9.9"] { std.sys.Fs.make_dir_all("${root}/Server/Versions/${release}/${SERVER_APP}")? }
+        std.sys.Fs.symlink("v9.9.9", "${root}/Server/Versions/Current")?
+        std.sys.Fs.create_dir("${bin}/${BACKUP}")?
+        put_file("${bin}/${BACKUP}/phux", "next", 0o755)?
+        put_file("${bin}/${BACKUP}/manifest.json", "{\"schema_version\":1,\"binaries\":[\"phux\"],\"channel\":\"next\",\"version\":\"0.9.0\",\"sha\":\"${NEXT_SHA}\"}", 0o644)?
+        let here = here_at(root)
+        here.server_root = .Some("${root}/Server")
+        assert went(root, Wish { rollback: true, no_restart: true }, here)?.action == .RolledBack
+        assert std.sys.Fs.read_link("${root}/Server/Versions/Current")? == "next.${NEXT_SHA}" && is_dir("${root}/Server/Versions/v9.9.9")
+    }
+}
+
+test "what still runs stays, and everything when nobody can tell" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = real(dir.path())
+        let names = ["v1.0.0", "v2.0.0", "v3.0.0"]
+        for name in names { std.sys.Fs.make_dir_all("${root}/Versions/${name}/${SERVER_APP}")? }
+        std.sys.Fs.symlink("v3.0.0", "${root}/Versions/Current")?
+        std.sys.Fs.make_dir_all("${root}/new/${SERVER_APP}")?
+        publish(root, "${root}/new/${SERVER_APP}", "v4.0.0", .None)?
+        for name in names { assert is_dir("${root}/Versions/${name}") }
+        publish(root, "${root}/gone", "v4.0.0", .Some(["/usr/bin/phux", "${root}/Versions/v1.0.0/${SERVER_APP}/Contents/MacOS/phux"]))?
+        assert is_dir("${root}/Versions/v1.0.0") && is_dir("${root}/Versions/v4.0.0") && !there("${root}/Versions/v2.0.0") && !there("${root}/Versions/v3.0.0")
+    }
+}

@@ -1,0 +1,157 @@
+namespace phuxd
+
+/// A program in a group of its own, and the one that waits for it, so that nothing of it is left when it ends.
+priv linear struct Alone { proc: wire.ProcIdentity, parent: terminal.Helper }
+
+priv fn alone(before: str) -> Alone needs { terminal.Tty, std.sys.Fs, std.sys.Clock, Bsd } fails { terminal.NotStarted, Misread } {
+    let parent = terminal.Helper.start(["/bin/sh", "-c", STARTS, "${before}echo $$$$ >&3; exec sleep 1000"])?
+    let said = std.bytes.Bytes.new()
+    for _ in 0..5000 { if std.bytes.find_byte(said.view_of(), 0, said.len(), '\n') < said.len() { break }; let _ = said.read_from_fd_upto(parent.words, 32) ?? 0; std.time.sleep(std.time.millis(1)) }
+    let pid = std.num.parse_i32(std.text.from_utf8_lossy(said.view_of()).trim()) ?? 0
+    // Never this test's own group.
+    if identity_of(pid) is .Some(proc) { if proc.pgid == pid { return Alone { proc, parent } } }
+    terminal.kill_helper((move parent).close())
+    fail Misread { why: "it has no group of its own" }
+}
+
+priv fn Alone.close(move a: Alone) needs { terminal.Tty } {
+    let Alone { proc, parent } = move a
+    if proc.pgid > 1 { terminal.signal_group(proc.pgid, std.sys.SIGKILL) ?? {} }
+    let pid = (move parent).close()
+    terminal.kill_helper(pid)
+    let _ = terminal.is_over(pid)
+}
+
+/// macOS has no setsid, and its shell gives groups without a terminal.
+priv const STARTS: str = "exec 3>&0; if command -v setsid >/dev/null; then setsid sh -c \"$0\" & else set -m; sh -c \"$0\" & fi; wait"
+
+/// A host whose block runs this, as an earlier server with a registration that is over left it.
+priv fn left_with(proc: wire.ProcIdentity) -> (Host, wire.BlockKey) needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
+    let (h, at) = host_with_block()?
+    h.m.next_alias = wire.Alias { n: 2 }
+    let row = h.m.blocks.get_cloned(at.block) ?? { fail Misread { why: "no block" } }
+    let run = row.run ?? { fail Misread { why: "no run" } }
+    h.m.blocks.insert(at.block, wire.Block {
+        detached: .Some(wire.Detached { why: .Known(.Hidden), since: wire.Stamp { n: 1 } }),
+        run: .Some(wire.Run { server: wire.InstanceId { hi: 8, lo: 8 }, generation: wire.CreatorGeneration { n: 0 }, proc: .Some(proc.clone()), ..run }), ..row
+    })
+    (h, at.block)
+}
+
+/// What a server does about it in so many milliseconds. The store has everything at once.
+priv fn Host.passes(mut h: Host, ms: u64) needs { std.sys.Fs, std.sys.Clock, Bsd, terminal.Tty } {
+    for _ in 0..ms / 5 {
+        h.now += 5_000_000
+        h.looks_after_unheld()
+        while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
+        std.time.sleep(std.time.millis(1))
+    }
+}
+
+priv fn Host.closes_it(mut h: Host, block: wire.BlockKey) {
+    h.change_or_note(state.Caller.server(), .Op(.Close(wire.OpClose { target: .Block(block), undo_for_ms: 0, only_if_empty: false, force: false })), Beside {})
+    while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
+}
+
+test "a program that no creator holds ends when its block is closed, also one that does not listen" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        for script in ["", "trap '' HUP; "] {
+            let a = alone(script)?
+            defer { a.close() }
+            let (h, block) = left_with(a.proc)?
+            h.closes_it(block)
+            assert h.unheld.len() == 1 && h.m.stops.len() == 1 && is_there(a.proc)
+            h.passes(1500)
+            assert !is_there(a.proc) && h.m.stops.is_empty() && h.unheld.is_empty()
+        }
+    }
+}
+
+test "what was closed already is ended when a server comes back" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let a = alone("trap '' HUP; ")?
+        defer { a.close() }
+        let (h, block) = left_with(a.proc)?
+        h.closes_it(block)
+        // That server ended before it did something about it.
+        h.unheld = []
+        h.settle_runs([])
+        h.passes(200)
+        assert !is_there(a.proc) && h.m.stops.is_empty()
+    }
+}
+
+test "a program that takes its time to end is lost until it has" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let a = alone("")?
+        defer { a.close() }
+        let (h, block) = left_with(a.proc)?
+        h.settle_runs([])
+        h.passes(300)
+        let state_of = h.m.blocks.get_cloned(block).get()?.run.get()?.state
+        assert state_of == .Lost && is_there(a.proc)
+        terminal.signal_group(a.proc.pgid, std.sys.SIGKILL)?
+        h.passes(300)
+        assert h.m.blocks.get_cloned(block).get()?.run.get()?.state == .Ended && h.unheld.is_empty()
+    }
+}
+
+test "of what goes on after an upgrade nobody hears that it is down" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (h, at) = host_with_block()?
+        let first = h.m.blocks.get_cloned(at.block).get()?
+        let had = first.run.clone().get()?
+        let all: Vec<(wire.BlockKey, wire.RunId)> = []
+        for n in 1..4 {
+            let key = wire.BlockKey { hi: 1, lo: n }
+            let run = wire.Run { server: wire.InstanceId { hi: 8, lo: 8 }, generation: wire.CreatorGeneration { n: 0 }, ..had.clone() }
+            h.m.blocks.insert(key, wire.Block { key, alias: wire.Alias { n: n.to_u32() }, detached: .Some(wire.Detached { why: .Known(.Hidden), since: wire.Stamp { n: 1 } }), run: .Some(run.clone()), ..first.clone() })
+            all.push((key, run.id))
+        }
+        h.m.next_alias = wire.Alias { n: 4 }
+        h.after_restart(all)
+        while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
+        for one in all {
+            std.test.assert_eq("generation", h.m.blocks.get_cloned(one.0).get()?.run.get()?.generation.n, 1)
+            if h.live.blocks.get_cloned(one.0) is .Some(now) { assert now.down is .None }
+        }
+    }
+}
+
+test "after an upgrade a terminal whose program is not on record stands between nobody and the owner" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (h, at) = host_with_block()?
+        let row = h.m.blocks.get_cloned(at.block).get()?
+        let run = wire.Run { server: wire.InstanceId { hi: 8, lo: 8 }, generation: wire.CreatorGeneration { n: 0 }, proc: .None, ..row.run.clone().get()? }
+        h.m.blocks.insert(at.block, wire.Block { detached: .Some(wire.Detached { why: .Known(.Hidden), since: wire.Stamp { n: 1 } }), run: .Some(run.clone()), ..row })
+        h.m.next_alias = wire.Alias { n: 2 }
+        assert h.may_be_led_by([72]) == ["@1"]
+        h.after_restart([(at.block, run.id)])
+        // From the first moment, and once the store has that it goes on.
+        assert h.may_be_led_by([72]).is_empty()
+        while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
+        h.came_along = []
+        assert h.may_be_led_by([72]).is_empty() && h.m.blocks.get_cloned(at.block).get()?.run.get()?.server == h.server
+    }
+}
+
+test "what somebody had asked to stop does not begin again with the next server" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        for (is_stopped, is_there_yet) in [(false, false), (true, false), (false, true), (true, true)] {
+            let a = alone("")?
+            defer { a.close() }
+            let (h, block) = left_with(a.proc)?
+            let row = h.m.blocks.get_cloned(block).get()?
+            let run = row.run.clone().get()?
+            if is_stopped { run.stop = .Some(.Known(.Asking)) }
+            if !is_there_yet { run.proc = .None }
+            h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+            h.settle_runs([])
+            if is_there_yet { h.passes(50); terminal.signal_group(a.proc.pgid, std.sys.SIGKILL) ?? {} }
+            let is_read = false
+            h.passes(1_000)
+            for job in h.take_jobs() { if job.job is .Payload(_) { is_read = true } }
+            assert is_read == !is_stopped
+        }
+    }
+}

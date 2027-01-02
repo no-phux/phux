@@ -1,0 +1,305 @@
+/// The conversation with the agent of a session, through the program of a plugin that reaches it.
+///
+/// It goes on while somebody looks at it or wants something of the agent, and a little longer. Whoever looks gets at once
+/// what is known, and hears the rest as it comes. The agent is looked for anew each time something is wanted of it: a
+/// terminal may have another program by then, and a conversation another agent. As in Rust, `server/agents/talk.rs`.
+namespace phuxd
+
+/// So long it goes on behind the last one who looked or wanted something.
+priv const OUTLASTS_NS: u64 = 30_000_000_000
+/// An agent that is not reached is looked for again so often, while somebody looks.
+priv const SEEKS_NS: u64 = 2_000_000_000
+/// A little longer than a client waits.
+priv const WISHES_NS: u64 = 15_000_000_000
+
+@derive(std.Json)
+priv struct TellArgs { text: str }
+
+priv fn no_wish(why: str) -> agents.WishNo { agents.WishNo { failure: .Refused, why: why.clone() } }
+
+/// What the agent calls this session, or will call it. Empty when nobody knows.
+priv fn subject_of(about: agents.SessionAbout) -> str { about.native_id.clone() ?? (if about.fresh is .Some(new) { new.id.clone() } else { "" }) }
+
+/// Refuses what is meant for another agent: this one is over, a newer one is there, or who asks looks at another block.
+pub fn Sessions.is_the_one(s: Sessions, i: u64, pane: Option<wire.BlockKey>) fails { agents.WishNo } {
+    if s.all[i].log.ended is .Some(_) { fail no_wish("the agent has ended this conversation") }
+    let host = s.all[i].talking.host ?? { fail no_wish("the agent has gone on to another conversation") }
+    if pane is .Some(named) { if named != host { fail no_wish("the agent does not run in that pane") } }
+}
+
+// ---- What the server tells ----
+
+/// The newest session in this block is that one now.
+pub fn Sessions.newest_in(mut s: Sessions, host: wire.BlockKey, newest: Option<wire.BlockKey>) {
+    for i in 0..s.all.len() {
+        let is_here = s.all[i].talking.host == Option.Some(host)
+        if newest == Option.Some(s.all[i].block) {
+            s.all[i].talking.host = .Some(host)
+            if !is_here || s.all[i].talking.is_unsure { s.all[i].talking.is_due = true }
+        } else if is_here {
+            s.all[i].talking.host = .None
+            s.ends_talk(i)
+            s.offers(i, .None)
+        }
+    }
+}
+
+/// Other programs read conversations than before.
+pub fn Sessions.has_talkers(mut s: Sessions, all: Vec<Talker>) {
+    if s.talkers == all { return }
+    s.talkers = all.clone()
+    for i in 0..s.all.len() { if s.all[i].talking.host is .Some(_) { s.all[i].talking.is_due = true } }
+}
+
+pub fn Sessions.offers(mut s: Sessions, i: u64, offer: Option<agents.TalkOffer>) {
+    if s.all[i].log.offer == offer { return }
+    s.all[i].log.offer = offer.clone()
+    s.status(i)
+}
+
+pub fn Sessions.watched(mut s: Sessions, i: u64, is_watched: bool) {
+    s.all[i].talking.is_watched = is_watched
+    s.all[i].talking.used = s.clock
+    if is_watched { s.all[i].talking.is_due = true } else if s.all[i].talking.line is .None { s.starts_over(i, agents.TalkCut {}) }
+}
+
+/// The conversation, for one who looks from now on.
+pub fn Sessions.shows_talk(mut s: Sessions, m: creator.View) {
+    let i = s.at(m.block, m.run) ?? { return s.fails(m.request_id, m.generation, .Failed, "it is gone") }
+    if m.output != agents.TALK_OUTPUT || !m.formats.contains(agents.TALK) { return s.fails(m.request_id, m.generation, .Failed, "it has nothing to show") }
+    s.all[i].talking.is_due = true
+    let is_known = if s.all[i].log.offer is .Some(offer) { offer.why is .None && s.all[i].log.ended is .None } else { false }
+    // Whether that is still so comes later.
+    if is_known { s.says.push(.Cut(s.cut_of(i, .Some(m.request_id), .None))) } else { s.all[i].talking.views.push(m.request_id) }
+}
+
+/// `tell` and `stop`.
+pub fn Sessions.wants_of_agent(mut s: Sessions, m: creator.MethodCall) {
+    if (try s.takes_wish(m)) is .Err(no) { s.fails(m.request_id, m.generation, .Refused, no.why) }
+}
+
+pub fn Sessions.takes_wish(mut s: Sessions, m: creator.MethodCall) fails { terminal.Refused } {
+    let is_stop = m.method == "stop"
+    let i = s.asked(m.block, m.run, m.args, if is_stop { "agent.stop/1" } else { "agent.tell/1" })?
+    let all = std.json.Value.parse_bytes(m.args.bytes) ?? { fail no_because("its arguments can't be read") }
+    let pane = wire.BlockKey.from_text(word(all, "pane") ?? "") ?? { fail no_because("it names no pane") }
+    let text = if is_stop { "" } else { (std.json.decode_bytes<TellArgs>(m.args.bytes) ?? { fail no_because("its arguments can't be read") }).text }
+    if !is_stop && text.trim().is_empty() { fail no_because("there is nothing to say") }
+    if text.len() > agents.MOST_TELL { fail no_because("at most ${agents.MOST_TELL / 1024} KiB are sent at once") }
+    let wish = Wish { request_id: m.request_id, operation: m.operation, what: if is_stop { .Stop } else { .Tell(text) }, pane: .Some(pane), until: s.clock + WISHES_NS }
+    if is_stop && !s.all[i].talking.wishes.any({ one => one.operation == m.operation }) {
+        if s.all[i].log.stopped(m.operation) is .Some(had) { return s.says_wish(i, wish, match had { .Ok(did) => .Ok("{\"stopped\":$did}"), .Err(no) => .Err(no.clone()) }) }
+    }
+    s.all[i].talking.wishes.push(wish)
+    s.all[i].talking.is_due = true
+}
+
+/// Somebody who may has answered a question.
+pub fn Sessions.answer_for_agent(mut s: Sessions, m: creator.AnswerGiven, _now: wire.Stamp) {
+    let given = Wish { operation: m.operation, what: .Answer { ask: m.ask.clone(), revision: m.revision, reply: wire.as_json(m.reply) }, until: s.clock + WISHES_NS }
+    let i = s.at(m.block, m.run) ?? { return s.judged(m.generation, m.block, m.run, m.ask, m.operation, .TooLate, .None) }
+    let is_open = s.all[i].talking.asks.any { one => one.ask.id == m.ask && one.ask.revision == m.revision && one.ask.answerable && !one.is_answered }
+    if !is_open || s.all[i].talking.line is .None { return s.judged(m.generation, m.block, m.run, m.ask, m.operation, .TooLate, .None) }
+    if !(m.reply is .Known(_)) { return s.judged(m.generation, m.block, m.run, m.ask, m.operation, .Refused, .Some("this phux does not know such an answer")) }
+    s.sends_wish(i, given)
+}
+
+pub fn Sessions.judged(mut s: Sessions, generation: wire.CreatorGeneration, block: wire.BlockKey, run: wire.RunId, ask: wire.AskId, operation: wire.OperationId, verdict: wire.Verdict, why: Option<str>) {
+    s.says.push(.AnswerTaken(creator.AnswerTaken { generation, block, run, ask: ask.clone(), operation, verdict, why: why.clone() }))
+}
+
+// ---- The agent is looked for ----
+
+/// Which agent to look for now: the session, the block and whose it is.
+pub fn Sessions.looks_for(mut s: Sessions) -> Vec<(u64, wire.BlockKey, agents.SessionAbout)> {
+    let all: Vec<(u64, wire.BlockKey, agents.SessionAbout)> = []
+    for i in 0..s.all.len() {
+        if s.all[i].talking.seeks_at is .Some(at) { if s.clock >= at {
+            s.all[i].talking.seeks_at = .None
+            if s.still_seeks(i) { s.all[i].talking.is_due = true }
+        } }
+        if !std.mem.replace(mut s.all[i].talking.is_due, false) { continue }
+        if (try s.is_the_one(i, .None)) is .Err(no) { s.refuses_waiting(i, no.why); continue }
+        if s.all[i].talking.host is .Some(host) { all.push((i, host, s.all[i].log.about.clone())) }
+    }
+    all
+}
+
+pub fn Sessions.still_seeks(s: Sessions, i: u64) -> bool {
+    let t = s.all[i].talking.clone()
+    t.is_watched && t.host is .Some(_) && t.line is .None && t.picture.state.phase == .Away
+}
+
+/// Who reads the conversation of this one. None where nobody could say which of its conversations is meant.
+pub fn Sessions.talker_of(s: Sessions, about: agents.SessionAbout) -> Option<Talker> {
+    if subject_of(about).is_empty() { return .None }
+    s.talkers.find { t => t.provider == about.provider }
+}
+
+pub fn Sessions.refuses_waiting(mut s: Sessions, i: u64, why: str) {
+    let generation = s.all[i].generation
+    for request in std.mem.take(mut s.all[i].talking.views) { s.fails(request, generation, .Refused, why) }
+    s.refuses_wishes(i, why)
+}
+
+pub fn Sessions.refuses_wishes(mut s: Sessions, i: u64, why: str) {
+    for one in s.takes_waiting(i) { s.says_wish(i, one, .Err(no_wish(why))) }
+}
+
+/// What is wanted and was not passed on yet.
+pub fn Sessions.takes_waiting(mut s: Sessions, i: u64) -> Vec<Wish> {
+    let (waits, sent): (Vec<Wish>, Vec<Wish>) = ([], [])
+    for one in std.mem.take(mut s.all[i].talking.wishes) { if one.number is .None { waits.push(one.clone()) } else { sent.push(one.clone()) } }
+    s.all[i].talking.wishes = sent
+    waits
+}
+
+/// It was looked for this one.
+pub fn Sessions.found_agent(mut s: Sessions, i: u64, found: TalkFound) {
+    // The next server process has a line of its own.
+    if s.is_leaving { return s.refuses_waiting(i, "phux is being replaced: send it again") }
+    s.all[i].talking.is_unsure = found is .Away
+    let was_other = false
+    match found {
+        .There(place) => {
+            was_other = if s.all[i].talking.line is .Some(line) { line.place != place } else { false }
+            if was_other { s.ends_talk(i) }
+            if s.all[i].talking.is_watched && s.all[i].talking.line is .None { s.begins_talk(i, place) }
+            s.offers(i, .Some(agents.TalkOffer { can: .Some([one.clone() for one in place.by.can if one == "tell" || one == "stop"]) }))
+        },
+        .Away => s.is_away(i, .Away, NOT_IN_FRONT),
+        // The program's own end says so too, and either can be first.
+        .NoWay => { s.is_away(i, .Refused, if s.all[i].talking.was_read { agents.TALK_TURNED_OFF } else { NO_WAY }); s.offers(i, .None) },
+    }
+    let generation = s.all[i].generation
+    for request in std.mem.take(mut s.all[i].talking.views) { if found is .NoWay { s.fails(request, generation, .Refused, NO_WAY) } else { s.says.push(.Cut(s.cut_of(i, .Some(request), .None))) } }
+    for one in s.takes_waiting(i) {
+        if (try s.passes_on(i, one, found, was_other)) is .Err(no) { s.says_wish(i, one, .Err(no)) }
+    }
+}
+
+pub fn Sessions.passes_on(mut s: Sessions, i: u64, wish: Wish, found: TalkFound, was_other: bool) fails { agents.WishNo } {
+    s.is_the_one(i, wish.pane)?
+    let .There(place) = found else { fail no_wish(if found is .Away { NOT_IN_FRONT } else { NO_WAY }) }
+    let method = if wish.what is .Stop { "stop" } else { "tell" }
+    if !place.by.can.contains(method) { fail no_wish("phux only reads this conversation: use the agent's terminal") }
+    if was_other { fail no_wish("the agent was started again: look at what it says now, then send it again") }
+    if s.all[i].talking.line is .None { s.begins_talk(i, place) }
+    s.sends_wish(i, wish)
+}
+
+pub fn Sessions.begins_talk(mut s: Sessions, i: u64, place: TalkPlace) {
+    s.numbered += 1
+    s.tells.push(.TalkBegins(Reads { number: s.numbered, about: s.all[i].log.about.clone(), cwd: place.cwd.clone(), env: place.env.clone() }))
+    s.all[i].talking.was_read = place.by.can.is_empty()
+    s.all[i].talking.used = s.clock
+    s.all[i].talking.line = .Some(TalkLine { number: s.numbered, place: place.clone() })
+}
+
+// ---- What is wanted of it ----
+
+pub fn Sessions.sends_wish(mut s: Sessions, i: u64, wish: Wish) {
+    let line = s.all[i].talking.line.clone() ?? { return s.says_wish(i, wish, .Err(no_wish("the agent is not connected"))) }
+    // The same one again hears what becomes of the first.
+    if s.all[i].talking.wishes.any({ one => one.operation == wish.operation && one.number is .Some(_) }) { s.all[i].talking.wishes.push(Wish { number: .Some(0), ..wish.clone() }); return }
+    s.numbered += 1
+    let number = s.numbered
+    s.tells.push(.TalkWants(line.number, match wish.what {
+        .Tell(text) => .Tell { number, operation: wish.operation.text(), text: text.clone() },
+        .Stop => .Stop { number },
+        .Answer { ask, reply, .. } => .Answer { number, id: ask.text(), reply: reply.clone() },
+    }))
+    // The next server process does not hear what becomes of it.
+    if wish.what is .Stop { s.all[i].log.stops_with(wish.operation, .Err(agents.WishNo { failure: .Unknown, why: "phux was replaced meanwhile" })) }
+    s.all[i].talking.wishes.push(Wish { number: .Some(number), ..wish.clone() })
+}
+
+/// The program says what became of one, or nobody will.
+pub fn Sessions.wish_is_over(mut s: Sessions, i: u64, wish: Wish, how: Result<std.json.Value, agents.WishNo>) {
+    s.all[i].talking.used = s.clock
+    let strange = agents.WishNo { failure: .Unknown, why: "phux does not understand what the program that reaches the agent says" }
+    let said: Result<str, agents.WishNo> = match how {
+        .Err(no) => .Err(no.clone()),
+        .Ok(v) => match wish.what {
+            .Tell(_) => if agents.told_entry(v) is .Some(entry) { .Ok("{\"entry\":${std.json.encode(entry)}}") } else { .Err(strange) },
+            .Stop => if truth(v, "stopped") is .Some(did) { .Ok("{\"stopped\":$did}") } else { .Err(strange) },
+            .Answer { .. } => if truth(v, "taken") is .Some(did) { .Ok("$did") } else { .Err(strange) },
+        },
+    }
+    if wish.what is .Stop { s.all[i].log.stops_with(wish.operation, match said { .Ok(text) => .Ok(text.contains("true")), .Err(no) => .Err(no.clone()) }) }
+    s.says_wish(i, wish, said)
+}
+
+priv fn truth(v: std.json.Value, name: str) -> Option<bool> { v.get_view(name).cloned()?.as_bool() }
+
+pub fn Sessions.says_wish(mut s: Sessions, i: u64, wish: Wish, said: Result<str, agents.WishNo>) {
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    if wish.what is .Answer { ask, revision, .. } {
+        let verdict: wire.Verdict = match said { .Ok(taken) => if taken == "true" { .Taken } else { .TooLate }, .Err(no) => if no.failure == .Refused { .Refused } else { .Unknown } }
+        if verdict == .Taken { for n in 0..s.all[i].talking.asks.len() { if s.all[i].talking.asks[n].ask.id == ask && s.all[i].talking.asks[n].ask.revision == revision {
+            s.all[i].talking.asks[n].is_answered = true
+            s.says.push(.Unasked(creator.Unasked { generation, block, run, ask: ask.clone() }))
+        } } }
+        return s.judged(generation, block, run, ask, wish.operation, verdict, if said is .Err(no) { .Some(no.why.clone()) } else { .None })
+    }
+    match said {
+        .Ok(text) => s.says.push(.MethodResult(creator.MethodResult { request_id: wish.request_id, generation, result: wire.Opaque { format: if wish.what is .Stop { "agent.stopped/1" } else { "agent.told/1" }, bytes: std.bytes.of_str(text) } })),
+        .Err(no) => s.fails(wish.request_id, generation, no.failure, no.why),
+    }
+}
+
+// ---- What the program says ----
+
+pub fn Sessions.on_line(s: Sessions, number: u64) -> Option<u64> { s.all.find_index { one => if one.talking.line is .Some(line) { line.number == number } else { false } } }
+
+pub fn Sessions.talk_says(mut s: Sessions, number: u64, news: Vec<agents.TalkNews>, now: wire.Stamp) {
+    for one in news {
+        let i = s.on_line(number) ?? { return }
+        match one {
+            .Cut(cut) => { s.starts_over(i, cut); s.tells.push(.TalkTook(number)) },
+            .Changes(changes) => { s.changes_talk(i, changes); s.tells.push(.TalkTook(number)) },
+            .Asks(all) => s.hears_asks(i, all, now),
+            .Done(wish, how) => s.wish_done(i, wish, how),
+        }
+    }
+}
+
+pub fn Sessions.wish_done(mut s: Sessions, i: u64, number: u64, how: Result<std.json.Value, str>) {
+    let .Some(done) = (s.all[i].talking.wishes.find { one => one.number == Option.Some(number) }) else { return }
+    let (same, others): (Vec<Wish>, Vec<Wish>) = ([], [])
+    for one in std.mem.take(mut s.all[i].talking.wishes) { if one.operation == done.operation && one.number is .Some(_) { same.push(one.clone()) } else { others.push(one.clone()) } }
+    s.all[i].talking.wishes = others
+    let said: Result<std.json.Value, agents.WishNo> = match how { .Ok(v) => .Ok(v.clone()), .Err(why) => .Err(agents.WishNo { failure: .Failed, why: if why.is_empty() { "the agent did not take it" } else { why.clone() } }) }
+    for one in same { s.wish_is_over(i, one, said) }
+}
+
+pub fn Sessions.talk_is_over(mut s: Sessions, number: u64) { if s.on_line(number) is .Some(i) { s.line_is_lost(i) } }
+
+// ---- Time ----
+
+/// Nobody waits any more, or nobody looks any more.
+pub fn Sessions.lets_talks_go(mut s: Sessions) {
+    for i in 0..s.all.len() {
+        let now = s.clock
+        if s.all[i].talking.wishes.any({ one => now >= one.until }) { s.all[i].talking.used = now; s.all[i].talking.wishes.retain { one => now < one.until } }
+        if s.ends_at(i) is .Some(at) { if now >= at { s.ends_talk(i) } }
+    }
+}
+
+/// When its line ends if nobody wants it until then.
+pub fn Sessions.ends_at(s: Sessions, i: u64) -> Option<u64> {
+    if s.all[i].talking.line is .None || s.all[i].talking.is_watched || !s.all[i].talking.wishes.is_empty() { .None } else { .Some(s.all[i].talking.used + OUTLASTS_NS) }
+}
+
+pub fn Sessions.until(s: Sessions) -> Option<u64> {
+    let at: Option<u64> = if s.tells.is_empty() { .None } else { .Some(0) }
+    for i in 0..s.all.len() {
+        if s.all[i].talking.is_due { return .Some(0) }
+        if s.all[i].talking.seeks_at is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+        if s.ends_at(i) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+        for one in s.all[i].talking.wishes { at = .Some(std.num.min(at ?? one.until, one.until)) }
+    }
+    at
+}
+
+pub fn Sessions.take_tells(mut s: Sessions) -> Vec<Tell> { std.mem.take(mut s.tells) }

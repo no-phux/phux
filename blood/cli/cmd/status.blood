@@ -1,0 +1,170 @@
+/// `phux status`.
+namespace phux.status
+
+/// Report the running server: pid, uptime, clients
+///
+/// Whether a server is running and as which pid, since when, its protocol version, attached clients, sessions, and
+/// where its logs live. Does not start a server: with none running it says so and exits non-zero (`--json` then
+/// prints `{"running": false, ...}`).
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "status", heading: "Maintain", order: 110, tool: "reads", any_exit: true,
+    says: r#"Report the server behind one socket: whether it is running, its pid, when it bound the socket, the negotiated protocol version, attached-client and session counts, satellite panes, unreachable satellites, and the log paths to read next. READ-ONLY, and it never auto-starts a server — asking whether a server is running may not create one. A STOPPED SERVER IS AN ANSWER, NOT AN ERROR: the CLI exits non-zero and this tool still returns the document, so branch on `running`, never on whether the call succeeded. When `running` is false the document also carries `error` {code, message} and `remedy` from the same closed vocabulary every other phux JSON verb uses. `pid` MAY BE NULL ON A RUNNING SERVER — it comes from the socket's peer credentials rather than from the server itself — so never read a null pid as "no server"; `running` is the only field that answers that. `unreachable` is always present and empty means the fleet view is complete. This describes one server at one socket. Use phux_doctor for the wider question of whether the install is healthy: crash-looping, version-skewed, or supervised by a legacy unit."#,
+    schema: r#"{"properties":{"socket":{"description":"Override the UDS path of the server to diagnose. Defaults to PHUX_SOCKET or the daemon default."}}}"#,
+    examples: "phux status\nphux status --json",
+    after: "See also: `phux ls` lists the sessions the server holds.")
+pub struct Status {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Running>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Running {
+    pub schema_version: u32 = 1,
+    pub running: bool = true,
+    pub pid: Option<i32>,
+    pub socket: str,
+    pub host: str,
+    pub protocol: phux.version.Protocol,
+    pub client_protocol: phux.version.Protocol,
+    pub server_version: str,
+    pub client_version: str,
+    pub clients: u64,
+    pub sessions: Vec<Row>,
+    /// What keeps the computer awake, as the server says it.
+    pub keep_awake: Option<std.json.Value>,
+    pub remote_listeners: Vec<std.json.Value>,
+    /// Why this server can have none.
+    pub remote_unavailable: Option<str> = .None,
+    /// A 1.x server beside this one, and what came along from it when this one began.
+    pub old_server: Option<std.json.Value> = .None,
+    pub came_along: Option<std.json.Value> = .None,
+    pub pane_problem: Option<str> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Row { pub name: str, pub windows: u64, pub blocks: u32, pub attached_clients: u64 }
+
+/// Where the server listens for other computers.
+@derive(std.Json)
+priv struct Listeners {
+    listeners: Vec<std.json.Value> = [],
+    /// Why there can be none.
+    unavailable: str = "",
+}
+
+@derive(std.Json)
+priv struct Listener {
+    transport: str,
+    bound: bool,
+    addr: Option<str>,
+    disabled_reason: Option<str>,
+    waiting: Option<str>,
+    instead_of: Option<str>,
+}
+
+@derive(std.Json)
+priv struct Awake { state: Option<str>, working: Option<u64> }
+
+@derive(std.Json)
+priv struct Absent { schema_version: u32 = 1, running: bool = false, socket: str, error: AbsentWhy, remedy: str }
+
+@derive(std.Json)
+priv struct AbsentWhy { code: str, message: str }
+
+pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let _ = c
+    let l = match try phux.link.here(mut out, false) {
+        .Ok(l) => l,
+        .Err(no) => {
+            if !out.json || no.code != "no_server" { fail no }
+            let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+            out.answer(Absent { socket, error: AbsentWhy { code: no.code.clone(), message: no.message.clone() }, remedy: no.remedy.clone() })
+            return no.exit
+        },
+    }
+    let problem = l.pane_problem()?
+    let host = l.host()?
+    let awake = told(l.read_host_json("host.awake")?)
+    let listeners = match l.read_host_json("host.listeners")? {
+        .Ok(text) => (std.json.decode<Listeners>(text) ?? { fail phux.refused("transport", "the server does not make sense: its listeners can't be read", "", 1) }),
+        .Err(_) => Listeners {},
+    }
+    let attached: Vec<u32> = [k.client.id for k in host.clients if k.session is .Some(_)]
+    let all = [row(s, host) for s in phux.ls.in_order(host)]
+    if out.json {
+        out.answer(Running {
+            pid: l.pid(), socket: l.socket.clone(), host: host.name.clone(), protocol: phux.version.theirs(l), client_protocol: phux.version.ours(),
+            server_version: l.version(), client_version: phux.update.own_label(), clients: attached.len(), sessions: all, keep_awake: awake, remote_listeners: listeners.listeners, remote_unavailable: if listeners.unavailable.is_empty() { .None } else { .Some(listeners.unavailable.clone()) },
+            old_server: if phux.old.beside(l.socket) is .Some(b) { .Some(b.document()) } else { .None },
+            came_along: phux.old.came_document(l.socket),
+            pane_problem: problem,
+        })
+        return 0
+    }
+    let made = [row(s, host) for s in phux.ls.in_order(host) if s.session.key != host.intake || s.blocks > 0]
+    let fields: Vec<(str, str)> = [
+        ("Server", if l.pid() is .Some(pid) { "running (pid ${pid})" } else { "running" }),
+        ("Host", host.name.clone()),
+        ("Socket", l.socket.clone()),
+        ("Protocol", phux.version.theirs(l).text()),
+        ("Version", beside_ours(l)),
+        ("Remote", if listeners.unavailable.is_empty() { remote(listeners.listeners) } else { "local socket only: ${listeners.unavailable}" }),
+        ("Clients", "${attached.len()} attached"),
+        ("Sessions", "${made.len()}"),
+    ]
+    if awake is .Some(a) { fields.push(("Keep awake", keeps_awake(a))) }
+    fields.push(("Log", place.log()))
+    if problem is .Some(why) { fields.push(("Pane", why.clone())) }
+    for line in phux.key_values(fields) { out.line(line) }
+    out.line("")
+    let t = phux.Table.of(["SESSION", "TABS", "BLOCKS", "CLIENTS"])
+    for r in made { t.row([phux.name_cell(r.name), "${r.windows}", "${r.blocks}", "${r.attached_clients}"]) }
+    out.table(t)
+    phux.old.say(l.socket, mut out)
+    0
+}
+
+priv fn row(s: wire.SessionLine, host: wire.HostView) -> Row {
+    let shown = [k.client.id for k in host.clients if k.session == .Some(s.session.key)]
+    Row { name: s.session.name.clone(), windows: s.session.tabs.len(), blocks: s.blocks, attached_clients: shown.len() }
+}
+
+/// JSON that says something: `null` does not.
+priv fn told(text: Result<str, server.Failed>) -> Option<std.json.Value> {
+    let .Ok(said) = text else { return .None }
+    match try std.json.decode<std.json.Value>(said) { .Ok(.Null) | .Err(_) => .None, .Ok(v) => .Some(v) }
+}
+
+priv fn beside_ours(l: phux.link.Link) -> str needs { phux.Io } {
+    if l.version() == phux.update.own_label() { return phux.update.own_label() }
+    "${l.version()} (this client: ${phux.update.own_label()}); `${phux.place.typed(l.socket, "upgrade")}` takes it along"
+}
+
+priv fn keeps_awake(v: std.json.Value) -> str {
+    let a = std.json.decode<Awake>(std.json.encode(v)) ?? { return "unknown" }
+    let (state, n) = ((a.state ?? "unknown").clone(), a.working ?? 0)
+    if n == 0 || state == "idle" { state } else { "${state} (${n} agent${if n == 1 { "" } else { "s" }} working)" }
+}
+
+priv fn remote(all: Vec<std.json.Value>) -> str {
+    if all.is_empty() { return "local socket only" }
+    std.text.join([slot(v) for v in all], ", ")
+}
+
+/// One listener: where it is, and why it is not open when it is not.
+priv fn slot(v: std.json.Value) -> str {
+    let s = std.json.decode<Listener>(std.json.encode(v)) ?? { return "unknown ?" }
+    let at = "${s.transport} ${s.addr ?? "?"}"
+    let stands_in = if s.instead_of is .Some(port) { "for ${port} while that port is kept for phux 1.x" } else { "" }
+    if s.bound { return if stands_in.is_empty() { at } else { "${at} ${stands_in}" } }
+    "${at} ${if stands_in.is_empty() { "" } else { "${stands_in} " }}${closed(s)}"
+}
+
+priv fn closed(s: Listener) -> str {
+    let reason = (s.disabled_reason ?? "unknown").clone()
+    if s.waiting is .Some(_) && reason == "no_overlay_address" { return "waiting for a private network address" }
+    match s.waiting {
+        .Some(why) => if s.transport == "relay" { "redialing (${why})" } else { "waiting to bind (${why})" },
+        .None => "disabled (${reason})",
+    }
+}

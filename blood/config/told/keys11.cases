@@ -1,0 +1,81 @@
+### update.* bad 2
+## config.toml
+update.check = 1
+### mistyped update
+## config.toml
+update.checkx = 1
+### uplink good
+## config.toml
+uplink = [{ ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", hub = "word é", name = "word é" }, { ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", hub = "word é", name = "word é" }]
+### uplink bad 1
+## config.toml
+uplink = "x"
+### uplink bad 2
+## config.toml
+uplink = [5]
+### uplink bad 3
+## config.toml
+uplink = { a = 1 }
+### uplink[].ca-fingerprint good
+## config.toml
+uplink = [{ name = "word é", hub = "word é", client-cert = "word é", client-key = "word é", ca-fingerprint = "word é" }]
+### uplink[].ca-fingerprint bad 1
+## config.toml
+uplink = [{ name = "word é", hub = "word é", client-cert = "word é", client-key = "word é", ca-fingerprint = 5 }]
+### uplink[].ca-fingerprint bad 2
+## config.toml
+uplink = [{ name = "word é", hub = "word é", client-cert = "word é", client-key = "word é", ca-fingerprint = true }]
+### uplink[].ca-fingerprint bad 3
+## config.toml
+uplink = [{ name = "word é", hub = "word é", client-cert = "word é", client-key = "word é", ca-fingerprint = ["a"] }]
+### uplink[].client-cert good
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-key = "word é", client-cert = "word é" }]
+### uplink[].client-cert bad 1
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-key = "word é", client-cert = 5 }]
+### uplink[].client-cert bad 2
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-key = "word é", client-cert = true }]
+### uplink[].client-cert bad 3
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-key = "word é", client-cert = ["a"] }]
+### uplink[].client-key good
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é" }]
+### uplink[].client-key bad 1
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = 5 }]
+### uplink[].client-key bad 2
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = true }]
+### uplink[].client-key bad 3
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = ["a"] }]
+### uplink[].enabled good
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", enabled = false }]
+### uplink[].enabled bad 1
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", enabled = "yes" }]
+### uplink[].enabled bad 2
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", enabled = 1 }]
+### uplink[].hub good
+## config.toml
+uplink = [{ name = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", hub = "word é" }]
+### uplink[].hub bad 1
+## config.toml
+uplink = [{ name = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", hub = 5 }]
+### uplink[].hub bad 2
+## config.toml
+uplink = [{ name = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", hub = true }]
+### uplink[].hub bad 3
+## config.toml
+uplink = [{ name = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", hub = ["a"] }]
+### uplink[].link good
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", link = "share-only" }]
+### uplink[].link bad 1
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", link = "wrong" }]

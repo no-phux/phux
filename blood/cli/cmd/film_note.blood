@@ -1,0 +1,49 @@
+/// What a picture says on a block that does not run.
+namespace phux.film
+
+priv const NOTE_LINES: u64 = 3
+
+/// A few words on the last lines of an area.
+pub fn put(mut on: phux.frame.Frame, text: str, x: u64, y: u64, width: u64, height: u64) {
+    let lines = wrapped(text, width)
+    let shown = std.num.min(lines.len(), height)
+    for i in 0..shown {
+        on.text("${lines[i]}${" ".repeat(width - lines[i].len())}", x, y + height - shown + i, phux.frame.Style { inverse: true })
+    }
+}
+
+/// Words on lines of so many cells. Some come from a server, and anything but plain letters could take two cells.
+priv fn wrapped(text: str, width: u64) -> Vec<str> {
+    let plain: Vec<u8> = [b for b in std.bytes.of_str(text) if b >= 32 && b < 127]
+    let lines: Vec<str> = []
+    for word in std.text.from_utf8_lossy(plain).split(" ") {
+        if word.is_empty() { continue }
+        let cut = word[..std.num.min(word.len(), width)]
+        let last = lines.len()
+        if last > 0 && lines[last - 1].len() + 1 + cut.len() <= width { lines[last - 1].push(" ${cut}") } else { lines.push(cut.clone()) }
+    }
+    lines.truncate(NOTE_LINES)
+    lines
+}
+
+/// Why it does not run, and what enter does there. `.None`: it runs.
+pub fn note(s: wire.SessionView, b: wire.BlockView) -> Option<str> {
+    let said: Option<str> = if b.status is .Some(st) { st.note.clone() } else { .None }
+    let .Some(run) = b.block.run else { return .Some("${with("This was not started yet.", said)} Press Enter to start it.") }
+    match run.state {
+        .Starting | .Running | .Stopping => return .None,
+        .Lost => return .Some("The server lost hold of this. It may still be running. Press Enter to end it."),
+        _ => {},
+    }
+    let what = match run.outcome {
+        .Some(.Known(.Exited(e))) if e.code != 0 => "This ended with code ${e.code}.",
+        .Some(.Known(.Signaled(e))) => "This was ended by signal ${e.signal}.",
+        .Some(.Known(.NotStarted(_))) => "This could not be started${if said is .Some(why) { ": ${why}" } else { "" }}.",
+        .Some(.Known(.Unobserved)) if run.server != s.server => with("This ended when the server was restarted.", said),
+        _ => "This ended.",
+    }
+    .Some(if b.block.facts.can_run_again { "${what} Press Enter to start it again." } else { what })
+}
+
+/// With what its creator says of it.
+priv fn with(what: str, said: Option<str>) -> str { if said is .Some(more) { "${what} ${more}" } else { what.clone() } }

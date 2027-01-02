@@ -2,13 +2,16 @@
 //! (`[[remote]]`): what goes there, and what never does. Two real servers,
 //! and a fake `ssh` that runs `phux stdio-bridge` at the far one.
 
+use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use serde_json::json;
 
-use crate::common::{Out, ServerGuard, eventually, phux_cmd, signal, socket_dir, write_executable};
+use crate::common::{
+    Out, ServerGuard, eventually, phux_cmd, process_exists, signal, socket_dir, write_executable,
+};
 use crate::mcp::Mcp;
 use crate::runner::phux_bin;
 
@@ -35,7 +38,8 @@ impl Two {
             far: server("added-far", there),
         };
         let ssh = format!(
-            "#!/bin/sh\nexec '{}' stdio-bridge --socket '{}'\n",
+            "#!/bin/sh\necho $$ >> '{}'\nexec '{}' stdio-bridge --socket '{}'\n",
+            two.dir.path().join("ways").display(),
             phux_bin(),
             two.far.socket.display()
         );
@@ -71,6 +75,13 @@ impl Two {
         Out::of(&mut self.cmd(args))
     }
 
+    /// The processes of the ways that were ever opened.
+    fn ways(&self) -> Vec<u32> {
+        let ways = std::fs::read_to_string(self.dir.path().join("ways"));
+        let ways = ways.unwrap_or_default();
+        ways.lines().map(|pid| pid.parse().unwrap()).collect()
+    }
+
     fn far_shows(&self, text: &str) -> bool {
         self.far.success(&["snapshot", "@1"]).contains(text)
     }
@@ -82,6 +93,11 @@ impl Two {
             .map(|session| session["name"].as_str().unwrap().to_owned())
             .collect()
     }
+}
+
+/// As a shell has it, whether the signal ended it or it ended itself.
+fn status(ended: ExitStatus) -> Option<i32> {
+    ended.code().or_else(|| Some(128 + ended.signal()?))
 }
 
 fn sockets_in(dir: &Path) -> usize {
@@ -214,7 +230,8 @@ fn a_computer_that_is_switched_off_does_not_become_another() {
 fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
     let mut two = Two::new("main", "work");
     let tmp = two.dir.path().join("tmp");
-    let wait = |two: &Two| -> Child {
+    let wait = |two: &Two| -> (Child, u32) {
+        let before = two.ways().len();
         let child = two
             .cmd(&[
                 "wait",
@@ -227,21 +244,24 @@ fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        assert!(eventually(SOON, || sockets_in(&tmp) == 1));
-        child
+        let way = || two.ways().get(before).copied();
+        assert!(eventually(SOON, || way().is_some()));
+        (child, way().unwrap())
     };
-    let mut stopped = wait(&two);
+    let (mut stopped, way) = wait(&two);
     signal(stopped.id(), libc::SIGTERM).unwrap();
-    assert_eq!(stopped.wait().unwrap().code(), Some(143));
+    assert_eq!(status(stopped.wait().unwrap()), Some(143));
+    assert!(eventually(SOON, || !process_exists(way)));
     assert_eq!(sockets_in(&tmp), 0);
 
-    let lost = wait(&two);
+    let (lost, way) = wait(&two);
     // It has said something to the far server by then.
     std::thread::sleep(Duration::from_millis(500));
     two.far.sigkill();
     let lost = lost.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&lost.stderr);
     assert!(!lost.status.success() && said.contains("'box'"), "{said}");
+    assert!(eventually(SOON, || !process_exists(way)));
     assert_eq!(sockets_in(&tmp), 0);
 }
 
@@ -261,12 +281,14 @@ fn a_copy_that_is_stopped_takes_its_way_along() {
         .env("PHUX_TIMEOUT", "60")
         .spawn()
         .unwrap();
-    let open = eventually(SOON, || sockets_in(&tmp) == 1);
+    let open = eventually(SOON, || !two.ways().is_empty());
     signal(copy.id(), libc::SIGTERM).unwrap();
-    let code = copy.wait().unwrap().code();
+    let code = status(copy.wait().unwrap());
     signal(two.far.pid(), libc::SIGCONT).unwrap();
     assert!(open, "the copy opened a way");
     assert_eq!((code, sockets_in(&tmp)), (Some(143), 0));
+    let gone = || !two.ways().into_iter().any(process_exists);
+    assert!(eventually(SOON, gone), "a way outlived its copy");
 }
 
 #[test]

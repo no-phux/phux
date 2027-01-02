@@ -1,0 +1,51 @@
+/// What this process needs of the system, and what its terminals are to find.
+namespace phuxd
+
+pub extern service Limits {
+    fn getrlimit(what: i32, @ptr mut out: [u64]) -> i32 = "getrlimit"
+    fn setrlimit(what: i32, @ptr to: [u64]) -> i32 = "setrlimit"
+}
+
+priv fn open_files() -> i32 { if std.os.target() is .MacOs { 8 } else { 7 } }
+
+/// How many files may be open, and how many at most.
+pub fn open_limit() -> Option<(u64, u64)> needs { Limits } {
+    let both: [u64; 2] = [0, 0]
+    if Limits.getrlimit(open_files(), mut both) == 0 { .Some((both[0], both[1])) } else { .None }
+}
+
+pub fn set_open_limit(now: u64, most: u64) -> bool needs { Limits } { Limits.setrlimit(open_files(), [now, most]) == 0 }
+
+/// Each terminal takes some open files, and what launchd starts may have 256. A system without an end to them still
+/// says no to some numbers, so lower ones are tried too.
+pub fn raises_open_limit() needs { Limits } {
+    let .Some((now, most)) = open_limit() else { return }
+    for wanted in [most, 1 << 20, 10_240] { if wanted > now && wanted < 1 << 62 && set_open_limit(wanted, most) { return } }
+}
+
+/// A link counts as what it leads to: `phux` of Homebrew is one.
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let there = place.at_end(path) ?? { return false }
+    there.kind is .File
+}
+
+/// The environment of terminals, so that `phux` is found in them: a person's own if there is one, or else the one of
+/// this server.
+pub fn with_phux(move env: std.sys.EnvMap, program: str) -> std.sys.EnvMap needs { std.sys.Fs } {
+    let path = env.get("PATH") ?? ""
+    for dir in path.split(":") { if is_file("${if dir.is_empty() { "." } else { dir }}/phux") { return move env } }
+    let own = program[..program.rfind("/") ?? 0]
+    if own.is_empty() || own.contains(":") { return move env }
+    let before = env.clone()
+    env.set("PATH", if path.is_empty() { own.clone() } else { "$path:$own" }) ?? { before }
+}
+
+/// A Mac has a folder of this kind for each person, and what launchd starts does not hear of it.
+pub fn with_temp_folder(move env: std.sys.EnvMap) -> std.sys.EnvMap needs { Bsd } {
+    if !(std.os.target() is .MacOs) || env.get("TMPDIR") is .Some(_) { return move env }
+    let out = Vec.zeroed_u8(1024)
+    let size = Bsd.confstr(65_537, mut out, 1024)
+    if size < 2 || size > 1024 { return move env }
+    let before = env.clone()
+    env.set("TMPDIR", std.text.from_utf8_lossy(out[..size - 1])) ?? { before }
+}

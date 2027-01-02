@@ -1,0 +1,118 @@
+/// The folders in a folder, for who chooses one to work in.
+namespace machine
+
+/// The most rows of one answer, and the most entries that are read for it.
+priv const MOST_FOLDERS: u64 = 1024
+priv const MOST_READ: u64 = 16 * 1024
+pub const LONGEST_PATH: u64 = 4096
+/// A path that is too long is not said back in full.
+priv const SAID_BACK: u64 = 256
+pub const CHUNK: u64 = 64 * 1024
+
+/// Why there is none.
+@derive(Eq, Copy, Show)
+pub enum Why { Missing, Denied, NoFolder, Other }
+
+@derive(Eq)
+pub struct Not { pub path: str, pub why: Why, pub message: str }
+
+@derive(Eq)
+pub struct Folder {
+    pub path: str,
+    pub parent: Option<str>,
+    /// Each by its name, and whether it is a link to one.
+    pub rows: Vec<(str, bool)>,
+    pub is_cut: bool,
+}
+
+pub fn why_of(e: std.os.Errno) -> Why {
+    if e.code == std.os.ENOENT { return .Missing }
+    if e.code == std.os.EACCES || e.code == std.os.EPERM { return .Denied }
+    if e.code == std.os.ENOTDIR { .NoFolder } else { .Other }
+}
+
+priv fn short(path: str) -> str { path[..std.text.floor_char_boundary(path, SAID_BACK)].clone() }
+
+pub fn other(path: str, message: str) -> Not { Not { path: path.clone(), why: .Other, message: message.clone() } }
+pub fn not_of(path: str, e: std.os.Errno) -> Not { Not { path: path.clone(), why: why_of(e), message: e.message() } }
+
+pub fn parent_of(path: str) -> Option<str> {
+    if path == "/" { return .None }
+    let end = path.rfind("/") ?? 0
+    .Some(if end == 0 { "/" } else { path[..end].clone() })
+}
+
+/// The whole path that is meant: one from `/`, or from the home of who runs the server. Nothing is looked up for it,
+/// so `..` leaves a link by the way that it was entered.
+pub fn resolved(asked: str, home: str) -> str fails { Not } {
+    let from_home = asked.is_empty() || asked == "~" || asked.starts_with("~/")
+    if from_home && home.is_empty() { fail other(asked, "the serving user's home directory is unknown") }
+    let whole = if from_home { if asked.len() > 2 { "$home/${asked[2..]}" } else { home.clone() } } else { asked.clone() }
+    if !whole.starts_with("/") { fail other(asked, "path must be absolute, `~`, `~/...`, or empty") }
+    std.path.normalize(whole)
+}
+
+pub fn folder_at(asked: str, home: str, most: u64 = MOST_FOLDERS, most_read: u64 = MOST_READ) -> Folder needs { std.os.Libc } fails { Not } {
+    if asked.len() > LONGEST_PATH { fail other(short(asked), "path exceeds $LONGEST_PATH bytes") }
+    let path = resolved(asked, home)?
+    let dir = std.os.DirFd.open_dir(path) catch { e => fail not_of(path, e) }
+    defer std.os.DirFd.close_quiet(move dir)
+    let (rows, is_cut) = folders_in(dir, most_read) catch { e => fail not_of(path, e) }
+    std.sort.sort_by_key(mut rows, { row => row.0.clone() })
+    let is_long = rows.len() > most
+    rows.truncate(most)
+    Folder { parent: parent_of(path), path, rows, is_cut: is_cut || is_long }
+}
+
+/// The folders and the links to one, and whether there are more entries than may be read.
+priv fn folders_in(dir: std.os.DirFd, most_read: u64) -> (Vec<(str, bool)>, bool) needs { std.os.Libc } fails { std.os.Errno } {
+    let rows: Vec<(str, bool)> = []
+    let (cursor, chunk, read) = (std.os.DirCursor.new(), std.bytes.Bytes.new(), 0u64)
+    while cursor.next(dir, mut chunk, CHUNK)? is .Some(one) {
+        if read == most_read { return (rows, true) }
+        read += 1
+        let name = name_in(chunk, one) ?? { continue }
+        if kind_of(one, dir, name) is .Folder(is_link) { rows.push((name, is_link)) }
+    }
+    (rows, false)
+}
+
+/// A name that is no text can't be said, so it is left out.
+pub fn name_in(chunk: std.bytes.Bytes, one: std.os.RawDirent) -> Option<str> {
+    .Some(std.text.from_utf8_slice(chunk.view_range(one.name_off, one.name_off + one.name_len)) ?? { return .None })
+}
+
+/// What a name is there for: a folder, maybe by way of a link, a link to something else or to nothing, or a file.
+@derive(Eq, Copy, Show)
+pub enum Kind { Folder(bool), Link, File }
+
+pub fn kind_of(one: std.os.RawDirent, dir: std.os.DirFd, name: str) -> Kind needs { std.os.Libc } {
+    let kind: std.sys.FileKind = match one.dtype { 4 => .Dir, 10 => .Symlink, 0 => is_there(dir, name, std.os.AT_SYMLINK_NOFOLLOW) ?? .File, _ => .File }
+    if kind == .Dir { return .Folder(false) }
+    if kind != .Symlink { return .File }
+    if is_there(dir, name, 0) == Option.Some(std.sys.FileKind.Dir) { .Folder(true) } else { .Link }
+}
+
+priv fn is_there(dir: std.os.DirFd, name: str, flags: i32) -> Option<std.sys.FileKind> needs { std.os.Libc } {
+    .Some(std.sys.stat_meta(dir.fstatat(name, flags) ?? { return .None }).kind)
+}
+
+pub fn said_folder(found: Result<Folder, Not>) -> Said {
+    let out = Fields.new()
+    match found {
+        .Ok(f) => {
+            out.text(2, f.path)
+            if f.parent is .Some(up) { out.text(3, up) }
+            out.rows(4, [(row.0.clone(), if row.1 { 1u8 } else { 0u8 }) for row in f.rows])
+            if f.is_cut { out.field(5, [1]) }
+        },
+        .Err(not) => out.refuses(not),
+    }
+    (move out).done()
+}
+
+pub fn Fields.refuses(mut f: Fields, not: Not) {
+    f.text(2, not.path)
+    f.field(6, [match not.why { .Missing => 0u8, .Denied => 1, .NoFolder => 2, .Other => 3 }])
+    f.text(7, not.message)
+}

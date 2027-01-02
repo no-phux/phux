@@ -223,9 +223,12 @@ impl<R: Reach> Agents<R> {
     ) -> Result<Started, StartFailed> {
         let out = port.stream(CONVERSATION).map_err(failed)?;
         port.status(log.status());
+        let mut talking = Talking::new(port.clone(), out);
+        // It may have waited in the server process before.
+        talking.is_asking = log.is_asking();
         let io = Arc::new_cyclic(|me| Session {
             me: me.clone(),
-            talking: Mutex::new(Talking::new(port.clone(), out)),
+            talking: Mutex::new(talking),
             port,
             log: Mutex::new(log),
             is_carried: watch::Sender::new(false),
@@ -409,7 +412,9 @@ impl<R: Reach> Session<R> {
         let before = log.says().clone();
         let (added, lines) = log.add(operation, bytes)?;
         let status = (*log.says() != before).then(|| log.status());
+        let is_asking = log.is_asking();
         drop(log);
+        self.is_asking(is_asking);
         if let Some(status) = status {
             self.port.status(status);
         }

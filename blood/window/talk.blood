@@ -1,0 +1,78 @@
+/// What the program that holds all blocks and the one that holds the screen of a single one say to each other, over the
+/// pipes of the second. Both are the same file, except on a Mac after an update: there the first goes on as it was, and the file
+/// at its place is a new one.
+namespace window
+
+/// What both of them speak. It is one more whenever something here or in the file `start` changes: one that speaks another
+/// starts nothing.
+pub const SPEAKS: u32 = 1
+
+/// What the holder of a screen is told: a letter, and what belongs to it.
+pub const INPUT: u8 = 'i'
+pub const CALL: u8 = 'c'
+pub const SIZE: u8 = 's'
+/// A picture of each output that is named by its bit, once something changed or, after a 1, in any case.
+pub const FILM: u8 = 'f'
+/// Somebody begins to look, and nobody looks any more.
+pub const SEEN: u8 = 'w'
+pub const RESTS: u8 = 'r'
+/// It ends within so many milliseconds.
+pub const ENDS: u8 = 'e'
+/// It says the same back, when it is through with all that came before.
+pub const THERE: u8 = 'q'
+
+/// What it says.
+pub const STARTED: u8 = 'S'
+pub const CANNOT: u8 = 'N'
+pub const STATUS: u8 = 'T'
+/// The number of a call, and its answer.
+pub const ANSWER: u8 = 'A'
+pub const LOOK: u8 = 'L'
+pub const REFUSED: u8 = 'R'
+pub const FAILED: u8 = 'X'
+/// The number of the output, the size of the screen, and the picture.
+pub const PICTURE: u8 = 'P'
+/// Nothing for a screen that is closed or gone, and the code of a program that ended by itself.
+pub const OVER: u8 = 'O'
+
+/// More than any picture with what comes before it.
+priv const MOST: u64 = 64 * 1024 * 1024
+
+/// `body` under that letter.
+pub fn put(mut out: std.bytes.Bytes, what: u8, body: [u8]) {
+    number(mut out, body.len().to_u32())
+    out.push_byte(what)
+    out.push_bytes(body)
+}
+
+pub fn put_text(mut out: std.bytes.Bytes, what: u8, text: str) { put(mut out, what, std.bytes.of_str(text)) }
+
+/// The same with `n` before it.
+pub fn put_of(mut out: std.bytes.Bytes, what: u8, n: u64, body: [u8]) {
+    number(mut out, (body.len() + 8).to_u32())
+    out.push_byte(what)
+    number(mut out, (n & 0xffff_ffff).to_u32())
+    number(mut out, (n >> 32).to_u32())
+    out.push_bytes(body)
+}
+
+pub fn number(mut out: std.bytes.Bytes, n: u32) { for shift in [0u32, 8, 16, 24] { out.push_byte(((n >> shift) & 255).to_u8()) } }
+
+/// The number at `at`, or nothing if there is none.
+pub fn number_at(bytes: [u8], at: u64) -> Option<u32> {
+    if bytes.len() < 4 || at > bytes.len() - 4 { return .None }
+    .Some(std.bytes.load_u32_le(bytes, at))
+}
+
+/// The number before a body of `put_of`.
+pub fn number_of(body: [u8]) -> Option<u64> { .Some(number_at(body, 0)?.to_u64() | (number_at(body, 4)?.to_u64() << 32)) }
+
+/// The next one that came whole.
+pub fn taken(mut rx: std.bytes.Bytes) -> Option<(u8, Vec<u8>)> {
+    let len = number_at(rx.view_of(), 0)?.to_u64()
+    if len > MOST || rx.len() < 5 + len { return .None }
+    let what = rx.view_of()[4]
+    let body = rx.view_of()[5..5 + len].to_vec()
+    rx.consume(5 + len)
+    .Some((what, body))
+}

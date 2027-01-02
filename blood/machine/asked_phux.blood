@@ -1,0 +1,59 @@
+/// What the `phux` beside a server finds out for it: what works on this computer, and what macOS allows.
+namespace machine
+
+priv const DOCTOR_NS: u64 = 30_000_000_000
+priv const ALLOWED_NS: u64 = 2_000_000_000
+priv const MOST_OF_DOCTOR: u64 = 4 * 1024 * 1024
+priv const SERVICES: [str; 3] = ["full_disk_access", "screen_recording", "accessibility"]
+
+/// Which `phux`, and the socket of the server that asks.
+@derive(Eq, Show)
+pub struct Phux { pub program: str, pub socket: str = "" }
+
+/// The list that `phux doctor` makes, so that it is made in one place.
+pub fn Phux.checklist(p: Phux, around: Around) -> str needs { Runs } fails { Trouble } {
+    let args: Vec<str> = ["doctor", "--json"]
+    if !p.socket.is_empty() { args.append_move(["--socket", p.socket.clone()]) }
+    let ran = around.run("phux doctor", p.program, "/", args, [], DOCTOR_NS, MOST_OF_DOCTOR) catch { why => fail if why.code == "timeout" { trouble("timeout", "checking this host took too long") } else { why } }
+    // It ends with 1 when something does not work, and has said all.
+    list_in(lossy(ran.out))?
+}
+
+priv fn list_in(text: str) -> str fails { Trouble } {
+    let all = std.json.Value.parse(text) ?? { fail trouble("doctor", "this host's phux doctor did not answer with JSON") }
+    let none = trouble("doctor", "this host's phux is too old to build the checklist")
+    let list = all.get_view("checklist") ?? { fail none }
+    if !(list is .Object { .. }) { fail none }
+    list.encode()
+}
+
+/// What macOS allows this server and the programs in it, as a program says that is started now: one that runs already
+/// hears the old answer for as long as it lives. Elsewhere nothing is known of it.
+pub fn Phux.allowed(p: Phux, around: Around) -> str needs { Runs } {
+    if !(std.os.target() is .MacOs) { return UNKNOWN.clone() }
+    let ran = around.run("phux server", p.program, "/", ["server", "permissions", "--itself"], [], ALLOWED_NS, 4096) ?? { return UNKNOWN.clone() }
+    if ran.ok { known_words(lossy(ran.out).trim()) ?? UNKNOWN.clone() } else { UNKNOWN.clone() }
+}
+
+priv const UNKNOWN: str = "unknown,unknown,unknown"
+
+/// Three words with commas between them, and each of them one that is known.
+pub fn known_words(text: str) -> Option<str> {
+    let all = [if ["granted", "denied", "not_determined"].any({ known => known == one }) { one.clone() } else { "unknown" } for one in text.split(",")]
+    if all.len() == SERVICES.len() { .Some(std.text.join(all, ",")) } else { .None }
+}
+
+@derive(std.Json)
+priv struct Permission { service: str, status: str, at_start: Option<str> }
+@derive(std.Json)
+priv struct Permissions { executable: str, responsible_path: Option<str>, permissions: Vec<Permission> }
+
+/// The same as `allowed`, now and when the server began, in the form that clients read.
+pub fn permissions(executable: str, now: str, at_start: Option<str>) -> str {
+    let then = if at_start is .Some(text) { [one.clone() for one in text.split(",")] } else { Vec.new() }
+    let one_by_one = [one.clone() for one in now.split(",")]
+    std.json.encode(Permissions {
+        executable: executable.clone(), responsible_path: .None,
+        permissions: [Permission { service: SERVICES[i].clone(), status: one_by_one[i].clone(), at_start: if i < then.len() { .Some(then[i].clone()) } else { .None } } for i in 0..SERVICES.len()],
+    })
+}

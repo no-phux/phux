@@ -1,0 +1,57 @@
+/// Flavors that another program made before. A block keeps the name of its maker for good, and only that one can start it
+/// again. So when a flavor moves to another program, its blocks get that name before anything of a new server runs, and an
+/// older client that asks for one by the old name gets the new one.
+namespace phuxd
+
+/// Who makes it now, if that is another one.
+priv fn maker_of_today(made_by: wire.FlavorRef, own: [Offer]) -> Option<wire.CreatorName> {
+    let now = own.find({ o => if o.was is .Some(was) { was.creator == made_by.creator && was.flavor == base_of(made_by) } else { false } })?
+    .Some(now.name.clone())
+}
+
+/// What an older client asks for by the name that it had.
+pub fn under_its_name(op: wire.Op, own: [Offer]) -> wire.Op {
+    match op {
+        .Open(open) => .Open(wire.OpOpen { block: renamed(open.block, own), ..open.clone() }),
+        .TabOpen(open) => .TabOpen(wire.OpTabOpen { tab: renamed_in(open.tab, own), ..open.clone() }),
+        _ => op.clone(),
+    }
+}
+
+priv fn renamed_in(tab: wire.NewTab, own: [Offer]) -> wire.NewTab {
+    let .Leaf(stack) = tab.layout else { return tab.clone() }
+    if stack.blocks.len() != 1 { return tab.clone() }
+    wire.NewTab { layout: .Leaf(wire.NewStack { blocks: [renamed(stack.blocks[0], own)], ..stack.clone() }), ..tab.clone() }
+}
+
+priv fn renamed(block: wire.NewBlock, own: [Offer]) -> wire.NewBlock {
+    let creator = maker_of_today(block.made_by, own) ?? { return block.clone() }
+    wire.NewBlock { made_by: wire.FlavorRef { creator, ..block.made_by.clone() }, ..block.clone() }
+}
+
+/// A block on record as its maker of today has it, or none if it stays as it is. What runs in a server that goes on stays
+/// with the program that has it.
+priv fn of_today(block: wire.Block, own: [Offer], goes_on: bool, now: wire.Stamp) -> Option<wire.Block> {
+    let creator = maker_of_today(block.made_by, own)?
+    let new = wire.Block { made_by: wire.FlavorRef { creator, ..block.made_by.clone() }, revision: wire.Revision { n: block.revision.n + 1 }, ..block.clone() }
+    let run = block.run ?? { return .Some(new) }
+    if !state.may_run(run.state) { return .Some(new) }
+    if goes_on { return .None }
+    // Whoever had it would say how it ended, but under the old name.
+    new.run = .Some(wire.Run { state: .Ended, ended: .Some(now), outcome: .Some(.Known(.Unobserved)), ..run.clone() })
+    .Some(new)
+}
+
+/// Gives the blocks on record their names of today, in the store and in what was read from it.
+priv fn names_of_today(mut kept: store.Store, mut read: store.Read, own: [Offer], goes_on: bool, now: wire.Stamp) needs { store.Io } fails { store.Error } {
+    let change = store.Transition { journal_seq: read.journal_seq + 1, now }
+    let blocks = read.rows.blocks.clone()
+    for i in 0..blocks.len() {
+        blocks[i] = of_today(blocks[i], own, goes_on, now) ?? { continue }
+        change.deltas.push(.PutBlock(blocks[i].clone()))
+    }
+    if change.deltas.is_empty() { return }
+    kept.commit(change)?
+    read.rows.blocks = blocks
+    read.journal_seq = change.journal_seq
+}

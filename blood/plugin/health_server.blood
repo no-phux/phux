@@ -1,0 +1,120 @@
+/// The part of a plugin's health that only the server knows, and the whole of it as JSON.
+namespace plugin
+
+priv fn server_source(report: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push("kind", text("server"))
+    o.push("incarnation", report.get("server_incarnation") ?? .Null)
+    o.finish()
+}
+
+pub fn server_fact(s: Seen) -> Fact {
+    let report = match s { .Current(r) => r.clone(), .Unknown { reason, .. } => return unknown(nobody("server"), reason) }
+    let o = std.json.object()
+    for key in ["generation", "requested", "reconciled", "reload", "rejected", "observed_unix_ms", "entries"] { o.push(key, report.get(key) ?? .Null) }
+    Fact {
+        value: o.finish(), source: server_source(report), generation: report.get("generation") ?? .Null,
+        reason: "validated local incarnation/source/socket/peer observation; not application readiness",
+    }
+}
+
+pub fn server_errors(s: Seen, now: i64) -> Vec<str> {
+    let (report, is_current) = match s {
+        .Current(r) => (r.clone(), true),
+        .Unknown { last: .Some(r), .. } => (r.clone(), false),
+        _ => return [],
+    }
+    let out: Vec<str> = []
+    let age = now - (number(report, "observed_unix_ms") ?? 0)
+    if age < -1000 || age > FRESH { return out }
+    if report.get_view("rejected") is .Some(no) && no is .Object { .. } { out.push(bounded("server rejected attempt ${number(no, "requested") ?? 0}: ${word(no, "reason") ?? ""}")) }
+    if !is_current { return out }
+    for e in observed(report) {
+        let status = word(e, "status") ?? ""
+        let shown = match status { "error" => "Error", "gave_up" => "GaveUp", _ => continue }
+        out.push(bounded("server ${word(e, "plugin_id") ?? ""}/${word(e, "entry_id") ?? ""} ${shown}: ${word(e, "reason") ?? ""}"))
+    }
+    out
+}
+
+pub fn observed(report: std.json.Value) -> Vec<std.json.Value> {
+    let .Some(.List { items }) = report.get_view("entries") else { return [] }
+    [items[i].clone() for i in 0..items.len()]
+}
+
+/// The programs of a plugin, and what the server says of each. What it says of others that are no longer in the
+/// manifest is there too, as unknown.
+pub fn Manifest.runs_seen(m: Manifest, s: Seen) -> Vec<RunHealth> {
+    let out: Vec<RunHealth> = []
+    for one in m.startup { out.push(m.run_seen(one.id, "startup", allowed_here(one.platforms), s)) }
+    for e in m.events { out.push(m.run_seen(e.id, "event", true, s)) }
+    let .Current(report) = s else { return out }
+    for e in observed(report) {
+        if !m.is_mine(e) { continue }
+        let (id, kind) = (word(e, "entry_id") ?? "", word(e, "kind") ?? "")
+        if out.any({ r => r.id == id && r.kind == kind }) { continue }
+        out.push(RunHealth {
+            id, kind, supported: by_config(.Null, "observed retired entry has no current catalog platform declaration"), active: unseen(true), seen: .Null,
+        })
+    }
+    out
+}
+
+priv fn Manifest.is_mine(m: Manifest, e: std.json.Value) -> bool { word(e, "plugin_id") == .Some(m.id.clone()) && word(e, "plugin_root") == .Some(m.root.clone()) }
+
+priv fn unseen(supported: bool) -> Fact {
+    unknown(nobody("server"), if supported { "no unique validated server owner observation for this entry" } else { "platform-excluded entry is not expected to run" })
+}
+
+priv fn Manifest.run_seen(m: Manifest, id: str, kind: str, supported: bool, s: Seen) -> RunHealth {
+    let out = RunHealth {
+        id: id.clone(), kind: kind.clone(), active: unseen(supported), seen: .Null,
+        supported: by_config(flag(supported), if supported { "declaration admitted on this platform" } else { "startup declaration excludes this platform" }),
+    }
+    let .Current(report) = s else { return out }
+    let found = [e.clone() for e in observed(report) if m.is_mine(e) && word(e, "entry_id") == .Some(id.clone()) && word(e, "kind") == .Some(kind.clone())]
+    if !supported || found.len() != 1 { return out }
+    let e = found[0].clone()
+    out.active = Fact { value: e.get("status") ?? .Null, source: server_source(report), generation: report.get("generation") ?? .Null, reason: bounded(word(e, "reason") ?? "") }
+    out.seen = e
+    out
+}
+
+pub fn Fact.json(f: Fact) -> std.json.Value { made([("value", f.value.clone()), ("source", f.source.clone()), ("generation", f.generation.clone()), ("reason", text(f.reason))]) }
+
+priv fn made(pairs: [(str, std.json.Value)]) -> std.json.Value {
+    let o = std.json.object()
+    for (key, value) in pairs { o.push(key, value) }
+    o.finish()
+}
+
+pub fn Health.json(h: Health) -> std.json.Value {
+    made([
+        ("schema_version", std.json.Value.from_u64(1)), ("projected_unix_ms", std.json.Value.from_i64(h.at_ms)), ("configured_generation", std.json.Value.from_u64(0)),
+        ("server", h.server.json()), ("frontend", h.frontend.json()), ("plugins", listed_json([p.json() for p in h.plugins])), ("errors", config.Setting.write(h.errors)),
+    ])
+}
+
+priv fn OneHealth.json(p: OneHealth) -> std.json.Value {
+    let none = listed_json([])
+    made([
+        ("manifest_path", text(p.row.at)), ("plugin_id", text_or_null(p.row.id)), ("configured", flag(true)), ("enabled", flag(p.row.enabled)),
+        ("catalog_status", text(p.row.standing.word())), ("validation", p.valid.json()), ("version", p.version.json()), ("frontend_version", p.shown_version.json()),
+        ("package", p.package.json()), ("package_version", p.package_version.json()), ("platform_supported", p.platform.json()),
+        ("contributions", listed_json([one.json() for one in p.parts])), ("retained_contributions", none.clone()),
+        ("ui", listed_json(if p.ui is .Some(ui) { [ui.json()] } else { [] })), ("retained_ui", none.clone()),
+        ("runtime", listed_json([r.json() for r in p.runs])), ("diagnostics", config.Setting.write(p.why)),
+    ])
+}
+
+priv fn PartHealth.json(p: PartHealth) -> std.json.Value {
+    made([("id", p.part.json()), ("plugin_root", text(p.root)), ("supported", p.supported.json()), ("activation", p.active.json()), ("unsupported_capabilities", listed_json([]))])
+}
+
+priv fn UiHealth.json(u: UiHealth) -> std.json.Value {
+    made([("plugin_id", text(u.id)), ("plugin_root", text(u.root)), ("contract", text(u.contract)), ("supported", u.supported.json()), ("activation", u.active.json())])
+}
+
+priv fn RunHealth.json(r: RunHealth) -> std.json.Value {
+    made([("entry_id", text(r.id)), ("kind", text(r.kind)), ("supported", r.supported.json()), ("activation", r.active.json()), ("observed", r.seen.clone())])
+}

@@ -1,0 +1,63 @@
+/// Which host each linked computer is. A tile of another computer is stored with the key of that host, and a client
+/// reaches it by its name.
+///
+/// It is learnt from the edge, which hears it in the first answer on a way there, and kept in a file, so that a tile finds
+/// its computer again after a restart.
+///
+/// A host key is what the computer says it is. One that a person linked could name the key of another, and would then be
+/// shown in the tiles of that one.
+namespace phuxd
+
+/// Beside the store, as the server in Rust has it.
+priv const LINKED: str = "linked.json"
+/// More than anybody links. A file with more is not ours.
+priv const MOST_LINKED: u64 = 1024
+
+pub struct Linked { priv dir: str = "", priv all: Vec<(str, wire.HostKey)> = [] }
+
+priv fn linked_from(text: str) -> Option<Vec<(str, wire.HostKey)>> {
+    let said = std.json.Value.parse(text) ?? { return .None }
+    let .Object { keys, values } = said else { return .None }
+    if keys.len() > MOST_LINKED { return .None }
+    let all: Vec<(str, wire.HostKey)> = []
+    for i in 0..keys.len() { all.push((keys[i].clone(), wire.HostKey.from_text(values[i].as_str()?) ?? { return .None })) }
+    .Some(all)
+}
+
+priv fn Linked.text(l: Linked) -> str {
+    let rows = ["${std.json.encode(one.0)}:${std.json.encode(one.1.text())}" for one in l.all]
+    "{${std.text.join(rows, ",")}}"
+}
+
+/// `computer` is this host, which has no other name then. Says whether that is new, and which host had the name before.
+priv fn Linked.learn(mut l: Linked, computer: str, host: wire.HostKey) -> (bool, Option<wire.HostKey>) {
+    let before: Option<wire.HostKey> = .None
+    for one in l.all { if one.0 == computer { if one.1 == host { return (false, .None) }; before = .Some(one.1) } }
+    l.all.retain { one => one.0 != computer && one.1 != host }
+    l.all.push((computer.clone(), host))
+    (true, before)
+}
+
+/// The computers known from before. What can't be read is learnt anew with the next way to each.
+pub fn Host.knows_linked(mut h: Host, dir: str) needs { std.sys.Fs } {
+    let path = "$dir/$LINKED"
+    h.linked = Linked { dir: dir.clone() }
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    if text is .Some(text) {
+        if linked_from(text) is .Some(all) { h.linked.all = all.clone() } else { h.notes.push("$path can't be read, so the names of linked computers are learnt anew") }
+    }
+    for one in h.linked.all.clone() { h.tells_link(one.0, one.1, .Unreachable) }
+}
+
+/// `computer` answered, and is this host.
+pub fn Host.reached(mut h: Host, computer: str, host: wire.HostKey) needs { std.sys.Fs } {
+    let (is_new, before) = h.linked.learn(computer, host)
+    if before is .Some(gone) { let news = h.live.link_gone(gone); h.announce(news) }
+    if is_new { plugin.write_whole("${h.linked.dir}/$LINKED", h.linked.text()) catch { why => h.notes.push("the name of a linked computer can't be kept: ${why.text()}") } }
+    h.tells_link(computer, host, .Up)
+}
+
+priv fn Host.tells_link(mut h: Host, name: str, host: wire.HostKey, link: wire.Link) {
+    let news = h.live.link(wire.HostLine { host, name: name.clone(), link: .Known(link), note: .None })
+    h.announce(news)
+}

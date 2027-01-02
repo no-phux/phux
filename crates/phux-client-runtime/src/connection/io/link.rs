@@ -14,6 +14,7 @@ pub(crate) enum QuicLink {
     Quinn {
         endpoint: quinn::Endpoint,
         connection: quinn::Connection,
+        ended: phux_dial::quic::Ended,
         /// Whether a relay splices this end-to-end session, so that the
         /// connection's address is the relay's.
         relayed: bool,
@@ -57,9 +58,7 @@ impl QuicLink {
     /// How the connection was closed, as a dial error, once it has been.
     pub(super) fn close_error(&self) -> Option<DialError> {
         match self {
-            Self::Quinn { connection, .. } => connection
-                .close_reason()
-                .map(|reason| phux_dial::quic::close_error(&reason)),
+            Self::Quinn { ended, .. } => ended.why(),
             #[cfg(feature = "iroh")]
             Self::Iroh(link) => link
                 .connection

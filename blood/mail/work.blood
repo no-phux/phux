@@ -1,0 +1,91 @@
+/// The store: one file that the keeper alone opens, and only while it has the lock.
+namespace mail
+
+priv const PRIVATE: u32 = 0o600
+priv const BUSY_MS: u32 = 5000
+
+@derive(Copy)
+pub struct Work { priv c: store.Conn }
+
+/// The lock beside it is held. A store that an older phux wrote is copied before it is changed.
+pub fn Work.open(path: str) -> Work needs { store.Io } fails { Fault } {
+    made_private(path)?
+    let w = Work { c: store.Conn.open(path, .ReadWrite) catch { why => fail of_store(why) } }
+    if (try w.prepares(path)) is .Err(why) { w.close(); fail why }
+    w
+}
+
+pub fn Work.close(w: Work) needs { store.Sqlite } { w.c.close() }
+
+priv fn made_private(path: str) needs { std.os.Libc } fails { Fault } {
+    let how = std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC
+    let fd = std.os.open_bytes(std.bytes.of_str(path), how, PRIVATE) catch { why => fail no_file(path, why) }
+    let done = try std.os.fchmod(fd.borrow().raw_fd(), PRIVATE)
+    std.os.close_quiet(move fd)
+    if done is .Err(why) { fail no_file(path, why) }
+}
+
+priv fn no_file(path: str, why: std.os.Errno) -> Fault { .Store { message: "work store io: $path: ${why.message()}" } }
+
+priv fn Work.prepares(w: Work, path: str) needs { store.Io } fails { Fault } {
+    w.c.wait(BUSY_MS)
+    w.script("PRAGMA foreign_keys = ON")?
+    let mode = w.ask("PRAGMA journal_mode = WAL", [])?
+    if mode != .Text("wal") { fail .Store { message: "work store corrupt: its journal is not write-ahead" } }
+    // A commit is on the disk before anybody hears of it.
+    w.script("PRAGMA synchronous = FULL")?
+    // Before the version, so that no later commit goes unseen.
+    let seen = w.count("PRAGMA data_version", [])?
+    match w.count("PRAGMA user_version", [])? {
+        SCHEMA => {},
+        0 => w.becomes(.None, [all.clone() for all in FIRST])?,
+        found if found == 1 || found == 2 => { copied_first(path, found)?; w.becomes(.Some(seen), [])? },
+        found => fail .UnsupportedSchema { found, supported: SCHEMA },
+    }
+    for one in LETTERS { w.script(one)? }
+    for one in LAUNCHES { w.script(one)? }
+}
+
+/// Only phux heeds the lock. Another program that wrote during the copy stops this, and the next one that opens it tries again.
+priv fn Work.becomes(w: Work, unchanged: Option<i64>, first: [str]) needs { store.Io } fails { Fault } {
+    w.script(BEGIN)?
+    let done = try {
+        if unchanged is .Some(seen) { if w.count("PRAGMA data_version", [])? != seen { fail Fault.Store { message: "work store not migrated: another program changed it during the backup" } } }
+        for one in first { w.script(one)? }
+        for one in LAUNCHES { w.script(one)? }
+        for one in THIRD { w.script(one)? }
+        w.script("PRAGMA user_version = $SCHEMA")?
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+priv fn copied_first(path: str, version: i64) needs { store.Io } fails { Fault } {
+    store.clear_unfinished(path)
+    let _ = store.snapshot(path, "schema-$version") catch { why => fail .Store { message: "work store $path not migrated: ${why.text()}" } }
+}
+
+// ---- Statements ----
+
+pub fn Work.script(w: Work, sql: str) needs { store.Sqlite } fails { Fault } { w.c.script(sql) catch { why => fail of_store(why) } }
+pub fn Work.rows(w: Work, sql: str, values: [store.Value]) -> Vec<Vec<store.Value>> needs { store.Sqlite } fails { Fault } { w.c.rows(sql, values) catch { why => fail of_store(why) } }
+pub fn Work.ask(w: Work, sql: str, values: [store.Value]) -> store.Value needs { store.Sqlite } fails { Fault } { w.c.ask(sql, values) catch { why => fail of_store(why) } }
+pub fn Work.count(w: Work, sql: str, values: [store.Value]) -> i64 needs { store.Sqlite } fails { Fault } { w.c.count(sql, values) catch { why => fail of_store(why) } }
+/// How many rows it changed.
+pub fn Work.run(w: Work, sql: str, values: [store.Value]) -> u64 needs { store.Sqlite } fails { Fault } { w.c.run(sql, values) catch { why => fail of_store(why) } }
+
+/// Everything until `ends` is there as a whole, or not at all.
+priv const BEGIN: str = "BEGIN IMMEDIATE"
+
+pub fn Work.ends(w: Work, keeps: bool) needs { store.Sqlite } fails { Fault } {
+    if keeps { if (try w.script("COMMIT")) is .Err(why) { w.script("ROLLBACK") ?? {}; fail why } } else { w.script("ROLLBACK") ?? {} }
+}
+
+priv fn text(v: store.Value) -> str fails { Fault } { if v is .Text(t) { t.clone() } else { fail damaged("a text is missing") } }
+priv fn text_or_none(v: store.Value) -> Option<str> { if v is .Text(t) { .Some(t.clone()) } else { .None } }
+/// What is below zero was written by nobody.
+priv fn number(v: store.Value) -> u64 { if v is .Integer(n) && n > 0 { n.to_u64() } else { 0 } }
+priv fn id_of(v: store.Value) -> str fails { Fault } { if v is .Blob(bytes) && bytes.len() == ID { std.enc.hex_str(bytes) } else { fail damaged("id is not 16 bytes") } }
+priv fn damaged(why: str) -> Fault { .Store { message: "work store corrupt: $why" } }
+
+priv fn now_text() -> str needs { std.sys.Clock } { std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%Y-%m-%dT%H:%M:%SZ") }

@@ -1,0 +1,34 @@
+/// Nobody fills the store with receipts.
+namespace state
+
+priv fn row(n: u64, at: u64) -> store.Receipt {
+    store.Receipt { operation: wire.OperationId { hi: 0, lo: n }, actor: store.Actor { principal: .Owner }, op: undo(n), at: wire.Stamp { n: at }, reply: store.Reply {} }
+}
+priv fn undo(n: u64) -> wire.Op { .Undo(wire.OpUndo { original: wire.OperationId { hi: 0, lo: n } }) }
+priv fn asker() -> Caller { Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued } }
+priv fn a_rename() -> wire.Op { .SessionRename(wire.OpSessionRename { session: wire.SessionKey { hi: 1, lo: 1 }, name: "a" }) }
+
+test "who asks for too much waits, and may still stop something" {
+    let young = Young.new()
+    let (me, rename) = (asker(), a_rename())
+    let other = Caller { block: .Some(wire.BlockRef { host: wire.HostKey { hi: 1, lo: 1 }, block: wire.BlockKey { hi: 1, lo: 1 } }), ..me.clone() }
+    for n in 0..9_000 { young.note(row(n, 1_000 + n), wire.Stamp { n: 1_000 + n }) }
+    let now = wire.Stamp { n: 20_000 }
+    assert young.waits_until(me, rename, now) == .Some(wire.Stamp { n: 1_000 + store.YOUNG_MS })
+    assert young.waits_until(me, undo(1), now) is .None
+    assert young.waits_until(other, rename, now) is .None
+    assert young.waits_until(Caller.server(), rename, now) is .None
+    assert young.waits_until(me, rename, wire.Stamp { n: 1_000 + store.YOUNG_MS }) is .None
+}
+
+test "a clock that went back lets nobody wait for longer than two hours, nor forgets what was asked" {
+    let (me, rename) = (asker(), a_rename())
+    let day: u64 = 1_000_000_000
+    for back in [90 * 60_000u64, 5 * 3_600_000] {
+        let young = Young.new()
+        for n in 0..9_000 { young.note(row(n, day), wire.Stamp { n: day }) }
+        let now = day - back
+        assert young.waits_until(me, rename, wire.Stamp { n: now }) == .Some(wire.Stamp { n: now + store.YOUNG_MS })
+        assert young.waits_until(me, rename, wire.Stamp { n: now + store.YOUNG_MS }) is .None
+    }
+}

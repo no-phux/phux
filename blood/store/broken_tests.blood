@@ -1,0 +1,258 @@
+/// A damaged row is kept, told, and in nobody's way: each row of a store that has some of everything.
+namespace store
+
+priv const RECORDS: [str; 7] = ["sessions", "tabs", "blocks", "closes", "owed", "stops", "externals"]
+
+/// What is the same in both, of each kind of record.
+priv fn same<T: Eq>(was: Vec<T>, now: Vec<T>) -> u64 {
+    let all = 0u64
+    for one in was { if now.any({ two => two == one }) { all += 1 } }
+    all
+}
+
+priv fn same_rows(was: Rows, now: Rows) -> u64 {
+    same(was.sessions, now.sessions) + same(was.tabs, now.tabs) + same(was.blocks, now.blocks) + same(was.closes, now.closes)
+        + same(was.owed, now.owed) + same(was.stops, now.stops) + same(was.externals, now.externals)
+}
+
+priv fn count_of(rows: Rows) -> u64 { same_rows(rows, rows) }
+
+priv fn ids(path: str, table: str) -> Vec<(i64, str)> needs { Sqlite } fails { Error } {
+    let c = Conn.open(path, .ReadWrite)?
+    let all = try c.rows("SELECT rowid, record FROM $table", [])
+    c.close()
+    all?.map { row => (number(row[0]) ?? 0, text(row[1]) ?? "") }
+}
+
+/// Opens it twice: the second time nothing is left to do.
+priv fn settles(path: str, what: str) -> Seen needs { Io } fails { Error } {
+    let first = look_in(path)?
+    let second = look_in(path)?
+    assert wrong(!second.mended, "$what: mended again") == ""
+    assert wrong(second.rows == first.rows, "$what: it reads otherwise the second time") == ""
+    Seen { rows: second.rows.clone(), mended: first.mended, unseen: second.unseen.clone(), journal_seq: first.journal_seq, backups: [] }
+}
+
+priv fn has_all_blocks(was: Rows, now: Rows) -> bool {
+    now.blocks.map({ b => (b.key, b.alias) }) == was.blocks.map({ b => (b.key, b.alias) }) && now.sessions.len() == was.sessions.len()
+}
+
+test "any one row may be damaged in any way" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let (all, damaged) = (count_of(was), 0u64)
+        for table in RECORDS {
+            let rows = ids(path, table)?
+            assert wrong(!rows.is_empty(), "no row in $table") == ""
+            for (rowid, said) in rows {
+                let values: [(str, Value); 6] = [
+                    ("cut", words(said[0..said.len() / 2].clone())), ("empty", words("")), ("not a record", words("null")),
+                    ("a key twice", words("{\"extra key\":1,\"extra key\":2,${said[1..said.len()]}")),
+                    ("bytes", .Blob([0xff, 0, 1])), ("too deep", words("[".repeat(100_000))),
+                ]
+                for (how, value) in values {
+                    let what = "$table $rowid $how"
+                    let _ = busy(path)?
+                    behind(path, "UPDATE $table SET record = ?1 WHERE rowid = ?2", [value.clone(), .Integer(rowid)])?
+                    let now = settles(path, what)?
+                    assert wrong(now.mended, what) == ""
+                    let kept = now.unseen.filter { one => one.table == table && one.record == as_bytes(value) }
+                    assert wrong(kept.len() == 1 && now.unseen.all({ one => !one.reason.is_empty() }), what) == ""
+                    // The row, what orders or names it, and for a tab the blocks that lost their place.
+                    assert wrong(same_rows(was, now.rows) + (if table == "tabs" { 6 } else { 4 }) >= all, what) == ""
+                    assert wrong(has_all_blocks(was, now.rows), what) == ""
+                    damaged += 1
+                }
+            }
+        }
+        assert damaged >= 80
+    }
+}
+
+test "any one row may be missing, and every row of a table or of all damaged at once" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        for table in RECORDS {
+            for (rowid, _) in ids(path, table)? {
+                let _ = busy(path)?
+                behind(path, "DELETE FROM $table WHERE rowid = ?1", [.Integer(rowid)])?
+                let _ = settles(path, "$table $rowid gone")?
+                let _ = busy(path)?
+            }
+        }
+        for turn in 0..RECORDS.len() + 1 {
+            let _ = busy(path)?
+            let damaged = 0u64
+            for i in 0..RECORDS.len() {
+                if turn != RECORDS.len() && i != turn { continue }
+                damaged += ids(path, RECORDS[i])?.len()
+                behind(path, "UPDATE ${RECORDS[i]} SET record = '{'", [])?
+            }
+            let now = settles(path, "turn $turn")?
+            assert wrong(now.unseen.filter({ one => one.record == ['{'] }).len() == damaged, "turn $turn") == ""
+            assert wrong(now.rows.blocks.map({ b => (b.key, b.alias) }) == was.blocks.map({ b => (b.key, b.alias) }), "turn $turn") == ""
+        }
+    }
+}
+
+test "a damaged block keeps its place, its number and its bytes, and nobody says that its run is over" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let payloads: Vec<Option<Payload>> = []
+        {
+            let store = again(path)?
+            defer store.close()
+            for b in was.blocks { payloads.push(store.payload(b.key)?) }
+        }
+        behind(path, "UPDATE blocks SET record = '{'", [])?
+        let now = settles(path, "blocks")?
+        assert now.rows.tabs == was.tabs
+        let store = again(path)?
+        defer store.close()
+        for i in 0..was.blocks.len() {
+            let (old, new) = (was.blocks[i].clone(), now.rows.blocks[i].clone())
+            assert new.key == old.key && new.alias == old.alias && new.session == old.session && new.made_by.creator == old.made_by.creator
+            assert new.external == old.external && store.payload(old.key)? == payloads[i]
+            let run = new.run ?? { assert false; continue }
+            assert run.state is .Lost && run.id.n > (if old.run is .Some(r) { r.id.n } else { 0 })
+        }
+    }
+}
+
+test "a row that disagrees with its columns is put right from its text" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        for (change, column) in [
+            ("UPDATE sessions SET revision = revision + 1 WHERE name = 'work'", "revision"),
+            ("UPDATE sessions SET name = 'other' WHERE name = 'work'", "name"),
+            ("UPDATE blocks SET run_state = 'odd' WHERE rowid = 1", "run_state"),
+            ("UPDATE blocks SET alias = 900 WHERE rowid = 1", "alias"),
+            ("UPDATE externals SET block = zeroblob(16) WHERE rowid = 1", "block"),
+            ("UPDATE tabs SET key = zeroblob(16) WHERE rowid = 1", "key"),
+        ] {
+            let was = busy(path)?
+            behind(path, change, [])?
+            let now = settles(path, change)?
+            assert wrong(now.rows == was, change) == ""
+            assert wrong(now.unseen.any({ one => one.reason.contains("its $column column") }), change) == ""
+        }
+    }
+}
+
+test "a damaged text that still reads is not believed" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        for (from, to) in [
+            ("\"reach\":\"granted\"", "\"reach\":\"owner_only\""), ("\"name\":null", "\"name\":\"x\""),
+            // The field takes what it is without a word, and its value looks like news.
+            ("\"bound_to\"", "\"bound_tp\""), ("\"on_end\"", "\"on_enc\""),
+        ] {
+            let was = busy(path)?
+            let old = was.blocks.find({ b => b.name is .None }) ?? { assert false; continue }
+            behind(path, "UPDATE blocks SET record = replace(record, ?1, ?2) WHERE key = ?3 AND instr(record, ?1) > 0", [words(from), words(to), of_block(old.key)])?
+            let now = settles(path, from)?
+            assert wrong(now.mended && now.unseen.any({ one => std.text.from_utf8_lossy(one.record).contains(to) }), from) == ""
+            let new = now.rows.blocks.find({ b => b.key == old.key }) ?? { assert false; continue }
+            assert wrong(new.name is .None && new.alias == old.alias && (new.run is .Some(r) && r.state is .Lost), from) == ""
+        }
+    }
+}
+
+test "what a creator calls a block stays private and known when its row is damaged" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let _ = busy(path)?
+        behind(path, "UPDATE externals SET record = '' WHERE external = 'talk 2'", [])?
+        let now = settles(path, "talk 2")?
+        let row = now.rows.externals.find({ one => one.id.text() == "talk 2" }) ?? { assert false; return }
+        assert row.reach is .Some(.OwnerOnly) && row.given && row.left is .None && row.closed is .Some(_)
+    }
+}
+
+test "a damaged command never runs" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let with: Vec<wire.BlockKey> = []
+        {
+            let store = again(path)?
+            defer store.close()
+            for b in was.blocks { if store.payload(b.key)? is .Some(_) { with.push(b.key) } }
+        }
+        assert with.len() > 1
+        let sql = "UPDATE payloads SET options = CAST(x'00' || options AS BLOB) WHERE block = ?1"
+        behind(path, sql, [of_block(with[0])])?
+        let opened = look_in(path)?
+        assert opened.unseen[0].table == "payloads" && opened.unseen[0].columns.contains("options")
+        let store = again(path)?
+        defer store.close()
+        assert store.payload(with[0])? is .None
+        // Damaged while it is open, it is refused.
+        behind(path, sql, [of_block(with[1])])?
+        assert (try store.payload(with[1])) is .Err(.Damaged { .. })
+    }
+}
+
+test "a damaged receipt never lets its request run twice" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        for change in [
+            "operation = zeroblob(16)", "operation = x'00'", "receipt = '{'", "receipt = substr(receipt, 1, 60)", "at = at + 1",
+            "operation = zeroblob(16), receipt = receipt || ' '", "operation = x'00', receipt = substr(receipt, 1, 60)",
+        ] {
+            let was = busy(path)?
+            let id = was.receipts[0].operation
+            behind(path, "UPDATE receipts SET $change WHERE operation = ?1", [of_operation(id)])?
+            for turn in 0..2u64 {
+                let (store, read) = (move Store.open(path, NOW)?).apart()
+                store.close()
+                assert wrong(read.claimed.any({ one => one.operation == id }) || read.rows.receipts.any({ one => one.operation == id }), change) == ""
+                assert wrong(read.mended == (turn == 0) && read.unseen.len() == 1, change) == ""
+            }
+        }
+    }
+}
+
+test "a damaged counter locks nobody out and gives no generation twice" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        for change in [
+            "DELETE FROM creators WHERE name = 'acme.board'", "UPDATE creators SET generation = 1 WHERE name = 'acme.board'",
+            "UPDATE creators SET generation = 'x' WHERE name = 'acme.board'", "UPDATE creators SET name = 'acme.boare' WHERE name = 'acme.board'",
+            "UPDATE registrations SET generation = 77 WHERE generation = 3 AND creator = 'acme.board'",
+            "UPDATE registrations SET creator = x'00' WHERE generation = 3 AND creator = 'acme.board'",
+        ] {
+            for is_held in [true, false] {
+                let _ = busy(path)?
+                {
+                    let store = again(path)?
+                    defer store.close()
+                    assert store.register(asked(1, [])?, NOW)?.n == 1 && store.register(asked(2, [1])?, NOW)?.n == 2
+                    assert store.register(asked(3, [1, 2])?, NOW)?.n == 3
+                }
+                behind(path, change, [])?
+                let (store, read) = (move Store.open(path, NOW)?).apart()
+                defer store.close()
+                assert wrong(read.mended && !read.unseen.is_empty(), change) == ""
+                let last = 3u64
+                for proof in 4..8u8 {
+                    let next = store.register(asked(proof, if is_held { [1, 2] } else { [] })?, NOW)?.n
+                    assert wrong(next > last, "$change: $next after $last") == ""
+                    last = next
+                }
+            }
+        }
+    }
+}

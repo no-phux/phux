@@ -1,0 +1,84 @@
+namespace phux.rex
+
+priv fn op(move w: Result<Wish, phux.calls.Wrong>) -> str {
+    match move w {
+        .Ok(.Do { what, .. }) => "${lua.text_in(what, "op") ?? ""} ${lua.text_in(what, "to") ?? ""}",
+        .Ok(.Type(key)) => "types ${key.text()}",
+        .Ok(.Rename) => "rename",
+        .Ok(.Open(url)) => "opens $url",
+        .Err(no) => no.code,
+    }
+}
+
+priv fn args(text: str) -> std.json.Value { std.json.Value.parse(text) ?? std.json.Value.Null }
+
+test "one of Rex's own actions is a wish of the client" {
+    let all: [(str, str, str); 12] = [
+        ("pane.split", "{\"direction\":\"down\"}", "split down"), ("pane.focus.left", "{}", "focus left"), ("pane.split", "{}", "unsupported"), ("pane.move.in", "{}", "unsupported"),
+        ("pane.resize", "{\"direction\":\"up\",\"amount\":5}", "resize up"), ("client.tab.goto", "{\"index\":3}", "tab "), ("client.tab.goto", "{}", "unsupported"),
+        ("session.switch", "{}", "find sessions"), ("pane.send_key", "{\"key\":\"ctrl+c\"}", "types ctrl+c"), ("pane.rename", "{}", "rename"),
+        ("client.url.open", "{\"url\":\"https://a.b\"}", "opens https://a.b"), ("nothing.such", "{}", "unsupported"),
+    ]
+    for (name, with, what) in all { assert op(try of_action(name, args(with))) == what }
+}
+
+test "only an address with a scheme is opened" {
+    for url in ["https://a.b", "mailto:me@a.b", "x-apple.systempreferences:com"] { assert has_scheme(url) }
+    for url in ["-a", "--help", "-aTerminal:x", "", ":x", "a.b/c:d", "/etc/passwd", "1a:b", " https://a.b"] { assert !has_scheme(url) }
+}
+
+test "a method that only a client has is a wish too" {
+    let .Some(.Do { what, code }) = of_method("session.focus_block", args("{\"block_id\":\"block:7\"}"))? else { assert false; return }
+    assert lua.text_in(what, "pane") == .Some("@7") && code == "not_found"
+    let .Some(.Do { what: tab, .. }) = of_method("session.focus_window", args("{\"window_id\":\"window:s/t\"}"))? else { assert false; return }
+    assert lua.text_in(tab, "tab") == .Some("t")
+    let layer = args("{\"layout\":{\"split\":{\"before\":{\"block\":{\"label\":\"top\",\"options\":{\"command\":[\"vi\"],\"env\":{\"A\":\"b\"}}}},\"after\":{\"block\":{}}}}}")
+    let .Some(.Do { what: float, .. }) = of_method("session.new_layer", layer)? else { assert false; return }
+    assert float.encode() == "{\"op\":\"float\",\"argv\":[\"vi\"],\"cwd\":null,\"env\":[[\"A\",\"b\"]],\"label\":\"top\",\"type\":null}"
+    // Without what it is about the server says what is wrong.
+    assert of_method("session.focus_block", args("{}"))? is .None && of_method("session.list", args("{}"))? is .None
+}
+
+test "an answer comes in the kind that the question wants" {
+    let (input, one, other, several) = (args("{\"kind\":\"input\"}"), args("{\"kind\":\"pick\"}"), args("{\"kind\":\"pick\",\"allow_other\":true}"), args("{\"kind\":\"pick\",\"multiple\":true}"))
+    let (picked, text, none) = (args("[\"a\",\"b\"]"), args("\"t\""), args("null"))
+    let cancelled = args("{\"reason\":\"cancelled\"}")
+    assert answer_to(input, none, text) == args("{\"text\":\"t\"}") && answer_to(input, none, none) == cancelled
+    assert answer_to(one, picked, none) == args("{\"id\":\"a\"}") && answer_to(one, none, text) == cancelled
+    assert answer_to(other, none, text) == args("{\"other\":\"t\"}")
+    assert answer_to(several, picked, none) == args("{\"ids\":[\"a\",\"b\"]}") && answer_to(several, args("[]"), none) == args("{\"ids\":[]}")
+}
+
+priv fn runs_lua(layer: toml.Value, id: str, path: Vec<str>) -> bool {
+    let .Some(v) = config.held_at(layer, path) else { return false }
+    v.get_str("action") == .Some("plugin-action") && v.get_str("plugin") == .Some("lua") && v.get_str("id") == .Some(id.clone())
+}
+
+test "the keys of a file are a layer with modes, keys in a row and keys given up" {
+    provide { std.sys.Host, std.os.Libc, lua.Library } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "init.lua")
+        std.sys.write_text(path, r#"
+rex.action{ name = "greet", title = "Greet", run = function() end }
+rex.bind("ctrl+alt+g", "pane.zoom")
+rex.bind("ctrl+alt+g", "greet")
+rex.bind("ctrl+b>c", function() end)
+rex.bind("alt+d", "pane.split", { direction = "down" })
+rex.mode("resize", { exclusive = true })
+rex.bind("resize/h", "greet")
+rex.bind("resize/q", "client.mode.exit")
+rex.bind("ctrl+alt+r", "client.mode.enter", { name = "resize" })
+rex.unbind("alt+x")
+"#)?
+        let l = inspect(path, true)
+        assert l.error is .None
+        let layer = config.parse(key_layer(l), "layer")?
+        assert runs_lua(layer, "greet", ["keybindings", "global", "C-M-g"]) && runs_lua(layer, "key:ctrl+b>c", ["keybindings", "global", "C-b c"])
+        assert runs_lua(layer, "key:alt+d", ["keybindings", "global", "M-d"]) && runs_lua(layer, "greet", ["keybindings", "modes", "resize", "h"])
+        assert config.held_at(layer, ["keybindings", "global", "M-x"]) is .Some(.Str { v: "none" }) && config.held_at(layer, ["keybindings", "modes", "resize", "q"]) is .Some(.Str { v: "exit-mode" })
+        assert config.held_at(layer, ["keybindings", "mode-options", "resize", "exclusive"]) is .Some(.Bool { v: true })
+        let .Some(enter) = config.held_at(layer, ["keybindings", "global", "C-M-r"]) else { assert false; return }
+        assert enter.get_str("action") == .Some("enter-mode") && enter.get_str("name") == .Some("resize")
+    }
+}

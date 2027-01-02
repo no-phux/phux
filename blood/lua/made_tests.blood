@@ -1,0 +1,72 @@
+/// A phux that writes down what Lua asks of it.
+namespace lua
+
+priv struct Fake {
+    calls: Vec<(str, std.json.Value)> = [], performed: Vec<(str, std.json.Value)> = [], logs: Vec<str> = [],
+    /// What a person answers.
+    picks: Option<str> = .None,
+}
+
+priv struct Ended { value: std.json.Value = .Null, why: Option<str> = .None, fake: Fake = Fake {} }
+
+pub fn Ended.error(e: Ended) -> str { if e.why is .Some(why) { why.clone() } else { text_in(e.value, "error") ?? "" } }
+pub fn Ended.result(e: Ended) -> std.json.Value { part(e.value, "result") }
+pub fn Ended.at(e: Ended, name: str) -> str { text_in(e.result(), name) ?? "" }
+
+/// Until its work is done, for at most 20 seconds.
+pub fn pump(mut rt: Runtime) -> Ended needs { Io } {
+    let (fake, started) = (Fake {}, std.sys.Clock.now())
+    loop {
+        if std.sys.Clock.now() > started + 20 * SECOND { return Ended { why: .Some("it goes on"), fake } }
+        match try rt.step() {
+            .Err(no) => return Ended { why: .Some(no.why), fake },
+            .Ok(.Done(value)) => return Ended { value, fake },
+            .Ok(.Waits(ns)) => std.sys.Clock.sleep(std.time.nanos(std.num.min(ns, 5 * MS))),
+            .Ok(.Asks(ask)) => heard(mut rt, mut fake, ask),
+        }
+    }
+}
+
+priv fn heard(mut rt: Runtime, mut fake: Fake, ask: Ask) needs { Library } {
+    match ask {
+        .Call { method, args, .. } => {
+            fake.calls.push((method.clone(), args.clone()))
+            if method == "session.view" { rt.answer(object([("session_id", part(args, "session_id")), ("windows", list([]))])) } else if method.starts_with("nope") || method.ends_with(".process") { rt.refuse("not_found", "no $method") } else { rt.answer(.Null) }
+        },
+        .Perform { action, args, .. } => { fake.performed.push((action.clone(), args.clone())); rt.answer(.Null) },
+        .Prompt { .. } => if fake.picks is .Some(id) { rt.answer(object([("id", text(id))])) } else { rt.answer(object([("reason", text("cancelled"))])) },
+        .Log { level, message } => { fake.logs.push("$level $message"); rt.answer(.Null) },
+        .Listen(_) => {
+            rt.tell(object([("name", text("block_closed")), ("block_id", text("block:7")), ("fields", object([]))]))
+            rt.answer(.Null)
+        },
+        .Server(name) => rt.refuse("not_found", "unknown server ${config.escaped(name)}"),
+        _ => rt.answer(.Null),
+    }
+}
+
+pub fn here() -> std.json.Value { object([("session_id", text("session:work")), ("block_id", text("block:7")), ("origin", text("key"))]) }
+
+/// The file of a person with this in it, and what it declared.
+pub fn file_says(code: str) -> Ended needs { Io } fails { Trouble } { limited_file(code, Options {}, 30.0)? }
+
+pub fn limited_file(code: str, options: Options, seconds: f64) -> Ended needs { Io } fails { Trouble } {
+    let rt = move Runtime.open(options)?
+    defer (move rt).close()
+    rt.load_text("init.lua", code, seconds)
+    pump(mut rt)
+}
+
+pub fn script_says(code: str, options: Options) -> Ended needs { Io } fails { Trouble } {
+    let rt = move Runtime.open(Options { is_script: true, session: .Some("session:work"), ..options.clone() })?
+    defer (move rt).close()
+    rt.run_text("test", code)
+    pump(mut rt)
+}
+
+/// An action or a key of the file.
+pub fn file_runs(mut rt: Runtime, code: str) -> Ended needs { Io } { rt.load_text("init.lua", code, 30.0); pump(mut rt) }
+
+pub fn len_of(e: Ended, name: str) -> u64 { items_in(e.value, name).len() }
+pub fn code_of(e: Ended) -> i64 { part(e.value, "code").as_i64() ?? -99 }
+pub fn json(said: str) -> std.json.Value { std.json.Value.parse(said) ?? .Null }

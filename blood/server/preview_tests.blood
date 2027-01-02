@@ -1,0 +1,90 @@
+namespace phuxd
+
+priv const UNUSED: str = "phux-preview-abcdefghij0123456789ABCD"
+
+/// What is in a folder.
+priv fn names_there(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } { let all = [one.name.clone() for one in std.sys.Fs.list(dir)?]; all.sort(); all }
+
+test "a folder for copies is private, and one that a killed run left goes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let temp = std.r#test.TempDir.with_prefix("phux-looks")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let at = std.r#test.TempDir.path(temp)
+        for one in [UNUSED.clone(), "phux-preview-short", "another"] { std.sys.Fs.create_dir_mode("$at/$one", 0o700)? }
+        std.sys.write_text("$at/$UNUSED/left", "x")?
+        let first = PreviewFolder.in_temp(at)?
+        let second = PreviewFolder.in_temp(at) ?? { (move first).remove(); assert false; return }
+        // The first one is in use, and what has another name is not ours.
+        let now = names_there(at) ?? []
+        let mode = if (try std.sys.Fs.lstat(first.path)) is .Ok(is) { is.mode % 0o1000 } else { 0 }
+        (move first).remove()
+        (move second).remove()
+        assert now.len() == 4 && !now.contains(UNUSED) && mode == 0o700 && names_there(at)? == ["another", "phux-preview-short"]
+    }
+}
+
+test "only a folder that is gone or in use is none to lock" {
+    provide { std.sys.Host, std.os.Libc } {
+        let temp = std.r#test.TempDir.with_prefix("phux-looks")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let at = std.r#test.TempDir.path(temp)
+        std.sys.write_text("$at/file", "x")?
+        // Nothing can be opened there, however often it is tried.
+        for (path, can_be) in [("$at/gone", true), ("$at/file/in", false)] {
+            let free: Option<std.os.Fd> = locked_leftover(path) ?? { assert !can_be; continue }
+            if move free is .Some(lock) { std.os.close_quiet(move lock); assert false }
+            assert can_be
+        }
+    }
+}
+
+/// The records of a 1.x server, compared with what comes of them.
+priv fn told_of(sessions: Vec<str>, resources: Vec<str>, arrangements: Vec<str>) -> OldReport needs { std.sys.Fs, Bsd } fails { Refused } {
+    let old = store.OldStore { host: wire.HostKey { hi: 9, lo: 9 }, intake: session_of(0), sessions: [old_session(0, "intake")], resources: resources.clone(), arrangements: arrangements.clone() }
+    for one in sessions { old.sessions.push(one.clone()) }
+    compared(old, "/old", [])?
+}
+
+priv fn kinds_of(r: OldReport) -> Vec<str> { [one.what.clone() for one in r.notes] }
+
+test "plain records come over as they were, and nobody has to look" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let r = told_of([old_session(1, "work")], [old_shell(1, 1, 4), old_shell(2, 1, 5)], [old_tabs(1, [halves_of(spot(1), spot(2))])])?
+        assert r.before == r.after && r.before == (OldCounts { sessions: 1, tabs: 1, blocks: 2 }) && r.notes.is_empty()
+    }
+}
+
+test "what is not as it was is told" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let trees = [halves_of(spot(1), FAR_SPOT), FAR_SPOT.clone(), halves_of(spot(1), spot(2))]
+        let phux = old_terminal(6, 1, "{\"argv\":[\"/bin/phux\",\"agent\",\"watch\",\"Mine\"],\"env\":[],\"pane_id\":9}")
+        let page = old_resource(3, 1, "document", "{\"document\":{}}", "null")
+        let r = told_of([old_session(1, "work"), old_session(2, "a:1"), old_session(3, "none", "\"lifetime\":\"ephemeral\"")], [old_shell(1, 1, 4), old_shell(2, 1, 4), page, phux], [old_tabs(1, trees.to_vec())])?
+        let all = kinds_of(r)
+        all.sort()
+        assert all == ["empty_session", "empty_tab", "no_terminal", "old_command", "only_first_spot", "remote", "renamed_session", "renumbered"]
+        assert r.needs_a_look() && r.before.remote == 2 && r.after.remote == 0
+        let text = Preview { outcome: .Look, server: .Copy, unknown: [], rest: [], report: r }.text()
+        assert text.contains("Please look at these") && text.contains("No longer there") && text.contains("Changed") && text.contains("started with `phux agent watch`, which") && text.contains(STAYS_THERE) && !text.contains("nothing to do afterwards")
+    }
+}
+
+test "what phux 1.x keeps elsewhere is counted, and what can't be read is said" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let temp = std.r#test.TempDir.with_prefix("phux-looks")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let at = std.r#test.TempDir.path(temp)
+        let places = OldPlaces { store: "$at/v1.sqlite3", work: "$at/work", tokens: "$at/tokens", keys: "$at/keys", autosave: "$at/autosave" }
+        let none = rest_of(places, "$at/copy-1")
+        // The same device twice, and one that is out.
+        std.sys.write_text(places.tokens, "{\"credentials\":[{\"id\":\"a\"},{\"id\":\"a\"},{\"id\":\"b\",\"revoked_at\":4}]}")?
+        std.sys.write_text(places.keys, "no list")?
+        let broken = rest_of(places, "$at/copy-2")
+        std.sys.write_text(places.keys, "{\"credentials\":[{\"id\":\"c\"},{\"id\":\"d\"}]}")?
+        std.sys.Fs.make_dir_all("$at/v1.scrollback")?
+        std.sys.write_text("$at/v1.scrollback/1", "x")?
+        let some = rest_of(places, "$at/copy-3")
+        assert none.is_empty() && broken.len() == 1 && broken[0].fault is .Some(_)
+        assert [one.found.clone() for one in some] == ["1 paired device, 2 keys", "saved scrollback of 1 pane, less than 1 MB"]
+    }
+}

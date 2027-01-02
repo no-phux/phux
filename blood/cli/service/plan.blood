@@ -1,0 +1,68 @@
+/// What an install is about to do, and what it needs for that.
+namespace phux.service
+
+/// Everything that an install goes by, with the paths and the usual values known.
+pub fn plan(w: Wanted, socket: str) -> Plan needs { phux.Io } fails { phux.Why } {
+    let program = try phux.place.program()
+    let .Ok(own) = program else { fail phux.Why { text: "could not resolve the running phux binary" } }
+    let state = place.state_dir()
+    let (cert, key) = given_tls(state)
+    with_tls_of_unit(Plan {
+        binary: phux.place.bundled(own),
+        quic: w.quic.clone(), listen: w.listen.clone(),
+        tokens: std.sys.Env.var("PHUX_WS_TOKENS") ?? "${state}/remote-tokens",
+        cert, key,
+        // Nobody gives the server of a unit this program's `PHUX_SOCKET`.
+        socket: if place.same(socket, place.own_socket()) { .None } else { .Some(socket.clone()) },
+        hub: w.hub,
+        at: socket.clone(),
+        profile: place.unit.profile(),
+        log: place.log(),
+        restore: if w.restore { .Some("${state}/workspace.json") } else { .None },
+        wrapper: "${state}/service-wrapper.sh",
+    })
+}
+
+/// The pair that somebody chose. The usual paths are nobody's choice: the server makes that pair itself.
+priv fn given_tls(state: str) -> (Option<str>, Option<str>) needs { std.sys.Env } {
+    let cert = std.sys.Env.var("PHUX_WS_TLS_CERT")
+    let key = std.sys.Env.var("PHUX_WS_TLS_KEY")
+    let usual = (cert ?? "${state}/remote-cert.pem") == "${state}/remote-cert.pem" && (key ?? "${state}/remote-key.pem") == "${state}/remote-key.pem"
+    if usual { (.None, .None) } else { (cert, key) }
+}
+
+/// A shell that does not name the pair does not take it from the unit that has one.
+priv fn with_tls_of_unit(move p: Plan) -> Plan needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if p.cert is .Some(_) || p.key is .Some(_) { return p }
+    let .Some(m) = place.unit.manager() else { return p }
+    let .Some(body) = place.unit.text(m) else { return p }
+    if place.unit.value(m, body, "PHUX_WS_TLS_CERT") is .Some(cert) && place.unit.value(m, body, "PHUX_WS_TLS_KEY") is .Some(key) {
+        p.cert = .Some(cert)
+        p.key = .Some(key)
+    }
+    p
+}
+
+/// The unit as `--print` shows it, with its script.
+pub fn Plan.shown(p: Plan, m: Option<place.unit.Manager>) -> str {
+    let unit = p.unit(m ?? .Systemd)
+    if p.restore is .Some(_) { "${unit}\n${p.script()}" } else { unit }
+}
+
+/// Writes the unit, and its script when sessions are saved.
+pub fn Plan.written(p: Plan, m: place.unit.Manager, path: str) needs { phux.Io } fails { phux.Why } {
+    // A pane of the phux in use has its keys in the environment.
+    let secrets: Vec<Option<str>> = [.Some(p.tokens.clone()), p.cert.clone(), p.key.clone()]
+    for secret in secrets {
+        if secret is .Some(s) { if place.guard.forbidden(s) is .Some(why) { fail phux.Why { text: why } } }
+    }
+    let dir = place.folder(path)
+    if (try std.sys.Fs.make_dir_all(dir)) is .Err(e) { fail phux.Why { text: "could not create ${dir}: ${phux.line.in_words(e)}" } }
+    let logs = place.folder(p.log)
+    if (try phux.place.private_folder(logs)) is .Err(e) { fail phux.Why { text: "could not create ${logs}: ${phux.line.in_words(e)}" } }
+    if p.restore is .Some(_) {
+        phux.files.write(p.wrapper, p.script()) catch { e => fail phux.Why { text: "could not write ${p.wrapper}: ${e.text}" } }
+        phux.files.with_mode(p.wrapper, 0o755) catch { e => fail phux.Why { text: "could not chmod ${p.wrapper}: ${e.text}" } }
+    }
+    phux.files.write(path, p.unit(m)) catch { e => fail phux.Why { text: "could not write ${path}: ${e.text}" } }
+}

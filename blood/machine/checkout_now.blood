@@ -1,0 +1,144 @@
+/// A checkout as it is now: what was changed, and the files in it.
+namespace machine
+
+/// So many new files have their lines counted.
+priv const MOST_COUNTED: u64 = 200
+priv const MOST_SCANNED: u64 = 50_000
+pub const STATUS: [str; 5] = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]
+pub const DIFF: [str; 5] = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"]
+
+pub fn Checkout.status(c: Checkout) -> Status needs { Runs, std.os.Libc } fails { Trouble } {
+    let ran = c.says(STATUS, MOST_LISTED)?
+    let is_cut = ran.is_cut
+    let s = read_status(records(ran))
+    s.root = c.root.clone()
+    s.total = if is_cut { .None } else { .Some(s.entries.len().to_u32()) }
+    s.truncated = is_cut || s.entries.len() > MOST_ENTRIES
+    s.entries.truncate(MOST_ENTRIES)
+    for area in ["staged", "unstaged"] {
+        let (counts, is_part) = c.counts(area)
+        if is_part { s.truncated = true }
+        for i in 0..s.entries.len() {
+            if s.entries[i].area != area { continue }
+            s.entries[i].counted(counts.get_cloned(s.entries[i].path) ?? { continue })
+        }
+    }
+    let left = MOST_COUNTED
+    for i in 0..s.entries.len() {
+        if s.entries[i].area != "untracked" || left == 0 { continue }
+        left -= 1
+        s.entries[i].counted(c.lines_of(s.entries[i].path) ?? { continue })
+    }
+    s
+}
+
+priv fn Change.counted(mut one: Change, by: Counted) { one.added = by.added; one.deleted = by.deleted; one.binary = by.binary }
+
+/// The lines of what is changed, by its path, and whether that is not all. A failure leaves them out.
+priv fn Checkout.counts(c: Checkout, area: str) -> (std.BTreeMap<str, Counted>, bool) needs { Runs } {
+    let out: std.BTreeMap<str, Counted> = std.BTreeMap.new()
+    let args: Vec<str> = ["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv"]
+    if area == "staged" { args.push("--cached") }
+    let ran = c.says(args, MOST_LISTED) ?? { return (out, false) }
+    let is_cut = ran.is_cut
+    for one in read_counts(ran) { out.insert(one.path.clone(), one.clone()) }
+    (out, is_cut)
+}
+
+priv fn Checkout.lines_of(c: Checkout, path: str) -> Option<Counted> needs { std.os.Libc, std.sys.Fs } {
+    let part = part_of(c.root, within(path) ?? { return .None }, MOST_TEXT) ?? { return .None }
+    if part.kind != .File || part.len > MOST_TEXT { return .None }
+    if is_binary(part.bytes) { return .Some(Counted { path: path.clone(), binary: true }) }
+    .Some(Counted { path: path.clone(), added: .Some(lines_in(part.bytes)), deleted: .Some(0) })
+}
+
+pub fn Checkout.diff(c: Checkout, asked: str, area: str) -> Diff needs { Runs, std.os.Libc } fails { Trouble } {
+    if AREAS.find_index({ one => one == area }) is .None { fail trouble("invalid_request", "name the conflicted, staged, unstaged, or untracked area") }
+    let path = within(asked)?
+    if area == "untracked" { return c.new_diff(path, asked)? }
+    let args: Vec<str> = ["diff"]
+    if area == "staged" { args.push("--cached") }
+    args.append_move(DIFF.to_vec())
+    // Without its old path too, Git shows a renamed file as all new.
+    let from = c.called_before(path, area)
+    if from is .Some(_) { args.push("--find-renames") }
+    args.push("--")
+    if from is .Some(old) { args.push(old) }
+    args.push(path)
+    let ran = c.says(args, MOST_TEXT)?
+    diff_of(asked, area, ran.out, ran.is_cut)
+}
+
+/// A file that Git does not know is read here, so that a link put in its way shows nothing from elsewhere.
+priv fn Checkout.new_diff(c: Checkout, path: str, asked: str) -> Diff needs { std.os.Libc, std.sys.Fs } fails { Trouble } {
+    let part = part_of(c.root, path, MOST_TEXT, true)?
+    let mode = match part.kind { .Symlink => "120000", .File => if part.is_program { "100755" } else { "100644" }, _ => fail trouble("not_found", "$path does not exist") }
+    let (bytes, is_cut) = (part.bytes.clone(), part.len > part.bytes.len())
+    if is_cut { while !bytes.is_empty() && bytes[bytes.len() - 1] != '\n' { bytes.truncate(bytes.len() - 1) } }
+    let text = new_file(path, mode, bytes)
+    let is_long = text.len() > MOST_TEXT
+    text.truncate(MOST_TEXT)
+    diff_of(asked, "untracked", text, is_cut || is_long)
+}
+
+/// What a file was called before it was renamed, by the same settings as in the list.
+priv fn Checkout.called_before(c: Checkout, path: str, area: str) -> Option<str> needs { Runs } {
+    let args: Vec<str> = ["diff", "--name-status", "-z", "--diff-filter=R"]
+    if area == "staged" { args.push("--cached") }
+    let all = records(c.says(args, MOST_LISTED) ?? { return .None })
+    let at = 0u64
+    while at + 2 < all.len() {
+        if all[at + 2] == path { return .Some(all[at + 1].clone()) }
+        at += 3
+    }
+    .None
+}
+
+pub fn Checkout.read(c: Checkout, asked: str, most: u32) -> Text needs { std.os.Libc, std.sys.Fs } fails { Trouble } {
+    let part = part_of(c.root, within(asked)?, if most == 0 || most.to_u64() > MOST_TEXT { MOST_TEXT } else { most.to_u64() })?
+    if part.kind != .File { fail trouble("not_found", "$asked is not a file") }
+    text_of(asked, part)
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Entry { pub name: str, pub kind: str, pub size: Option<u64> = .None, pub ignored: bool = false }
+@derive(std.Json, Eq, Show)
+pub struct Tree { pub dir: str, pub entries: Vec<Entry>, pub truncated: bool, pub total: Option<u32> }
+
+pub fn Checkout.tree(c: Checkout, asked: str) -> Tree needs { Runs, std.os.Libc } fails { Trouble } {
+    let path = if asked.is_empty() { "" } else { within(asked)? }
+    let dir = folder_in(c.root, path)?
+    defer std.os.DirFd.close_quiet(move dir)
+    let (entries, is_cut) = entries_of(dir) catch { e => fail not_read("Could not list $asked", e) }
+    std.sort.sort_by_key(mut entries, { one => (one.kind != "directory", one.name.clone()) })
+    let total: Option<u32> = if is_cut { .None } else { .Some(entries.len().to_u32()) }
+    let is_long = entries.len() > MOST_ENTRIES
+    entries.truncate(MOST_ENTRIES)
+    c.mark_ignored(if path.is_empty() { "" } else { "$path/" }, mut entries)
+    Tree { dir: asked.clone(), entries, truncated: is_cut || is_long, total }
+}
+
+priv fn entries_of(dir: std.os.DirFd) -> (Vec<Entry>, bool) needs { std.os.Libc } fails { std.os.Errno } {
+    let (out, cursor, chunk): (Vec<Entry>, std.os.DirCursor, std.bytes.Bytes) = ([], std.os.DirCursor.new(), std.bytes.Bytes.new())
+    while cursor.next(dir, mut chunk, CHUNK)? is .Some(one) {
+        let name = name_in(chunk, one) ?? { continue }
+        if is_dotgit(name) { continue }
+        if out.len() >= MOST_SCANNED { return (out, true) }
+        let about = std.sys.stat_meta(dir.fstatat(name, std.os.AT_SYMLINK_NOFOLLOW) ?? { continue })
+        let kind = match about.kind { .Dir => "directory", .Symlink => "symlink", _ => "file" }
+        out.push(Entry { name, size: if kind == "file" { .Some(about.len) } else { .None }, kind })
+    }
+    (out, false)
+}
+
+/// The mark is a hint: if Git does not say it, there is none.
+priv fn Checkout.mark_ignored(c: Checkout, before: str, mut entries: Vec<Entry>) needs { Runs } {
+    if entries.is_empty() { return }
+    let names = std.text.join(["$before${one.name}\0" for one in entries], "")
+    let ran = c.around.git(c.root, ["--no-literal-pathspecs", "check-ignore", "-z", "--stdin"], MOST_LISTED, names) ?? { return }
+    // It ends with 1 if none is.
+    if ran.code != Option.Some(0) && ran.code != Option.Some(1) { return }
+    let ignored: std.BTreeSet<str> = std.BTreeSet.new()
+    for one in records(ran) { let _ = ignored.insert(one.clone()) }
+    for i in 0..entries.len() { entries[i].ignored = ignored.contains("$before${entries[i].name}") }
+}

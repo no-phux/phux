@@ -1,0 +1,85 @@
+namespace phuxd
+
+priv const SAVED_SECOND: u64 = 1_000_000_000
+
+priv fn folder_of_kept(kept: Option<wire.Opaque>) -> Option<str> { saved_from(kept).directory }
+priv fn says_how(pid: u32, time: u64) -> terminal.ProgramRun { terminal.ProgramRun { argv: ["ed"], pid, started: 1, uid: 1, time, trusted: true } }
+priv fn kept_as(format: str, text: str) -> Option<wire.Opaque> { .Some(wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(text) }) }
+
+priv fn seeded(seed: str, run: u64) -> str {
+    let s = terminal.Settings { env: std.sys.EnvMap.empty(), shell: "/bin/sh", again: terminal.Again { hears: seed != "", seed: seed.clone() } }
+    secret_of(s, wire.BlockKey { hi: 1, lo: 2 }, wire.RunId { n: run })
+}
+
+test "the next run starts where the last one was, and what its program wanted is spent" {
+    let l = Leaves.of(Saved {}, "")
+    assert l.until() is .None && l.take(5) is .None
+    l.now.directory = .Some("/")
+    l.wants(says_how(7, 10))
+    l.talks(agents.Conversation { provider: "claude", native_id: "a" })
+    let kept = l.take(5)
+    assert folder_of_kept(kept) == Option.Some("/") && l.take(5) is .None
+    let next = Leaves.of(saved_from(kept), "")
+    assert next.now.program is .None && next.now.directory == Option.Some("/") && next.now.conversation is .Some(_)
+    // That it is spent is written, too.
+    assert saved_from(next.take(6)).program is .None
+}
+
+test "it is not written all the time, except at the end" {
+    let l = Leaves.of(Saved {}, "")
+    l.now.directory = .Some("/a")
+    assert l.until() == Option.Some(0) && l.take(SAVED_SECOND) is .Some(_)
+    l.now.directory = .Some("/b")
+    assert l.until() == Option.Some(2 * SAVED_SECOND) && l.take(SAVED_SECOND + 1) is .None
+    assert folder_of_kept(l.take(SAVED_SECOND + 1, true)) == Option.Some("/b")
+}
+
+test "what is not its own is nothing" {
+    assert folder_of_kept(.None) is .None && folder_of_kept(kept_as("acme.app/1", "{\"directory\":\"/\"}")) is .None && folder_of_kept(kept_as("terminal.saved/1", "{")) is .None
+    // A later one may know more, and this is what the server in Rust writes.
+    let rust = saved_from(kept_as("terminal.saved/1", "{\"directory\":\"/\",\"more\":1,\"program\":{\"argv\":[\"ed\"],\"pid\":7,\"started\":1,\"uid\":1,\"time\":10,\"tried\":false,\"trusted\":true,\"env\":[[\"A\",\"b\"]]},\"token\":{\"app\":\"vi\",\"token\":\"x\"}}"))
+    assert rust.directory == Option.Some("/") && rust.token is .Some(_) && rust.program == Option.Some(terminal.ProgramRun { env: [("A", "b")], ..says_how(7, 10) })
+}
+
+test "only the program itself takes back what it said, and nothing older counts" {
+    let l = Leaves.of(Saved {}, "")
+    l.wants(says_how(7, 10))
+    l.wants(says_how(7, 9))
+    assert l.now.program == Option.Some(says_how(7, 10))
+    l.takes_back(8)
+    assert l.now.program is .Some(_)
+    l.takes_back(7)
+    assert l.now.program is .None
+    l.talks(agents.Conversation { provider: "claude", native_id: "a" })
+    l.talks(agents.Conversation { provider: "claude", native_id: "b", closed: .Some(true) })
+    assert l.now.conversation is .Some(_)
+    l.talks(agents.Conversation { provider: "claude", native_id: "a", closed: .Some(true) })
+    assert l.now.conversation is .None
+}
+
+test "a program that ended while its terminal did not is forgotten" {
+    let l = Leaves.of(Saved {}, "")
+    l.wants(says_how(7, 10))
+    l.look(SAVED_SECOND) { _ => false }
+    l.look(2 * SAVED_SECOND) { _ => false }
+    assert l.now.program is .Some(_)
+    // It was there after all.
+    l.look(3 * SAVED_SECOND) { who => who.pid == 7 && who.started == 1 }
+    l.look(4 * SAVED_SECOND) { _ => false }
+    assert l.now.program is .Some(_)
+    l.look(7 * SAVED_SECOND) { _ => false }
+    assert l.now.program is .None
+}
+
+test "a terminal's secret is its own, and there is none while nobody listens" {
+    assert seeded("x", 1) != seeded("x", 2) && seeded("x", 1) != seeded("y", 1) && seeded("x", 1).len() == 64 && seeded("", 1) == ""
+}
+
+test "who a program is, and from where" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let me = std.sys.Process.pid().to_i32()
+        assert uid_of(me) == std.os.current_euid() && uid_of(2147483646) is .None && parent_of(me) is .Some(_)
+        assert is_any_shell(2147483646)
+        if !(std.os.target() is .MacOs) { assert folder_in_use(me) is .Some(_) && folder_in_use(2147483646) is .None }
+    }
+}

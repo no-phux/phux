@@ -1,0 +1,27 @@
+/// The commands under `Machines`.
+namespace phux
+
+@derive(Family)
+pub enum Machines {
+    Cp(phux.cp.Cp),
+    Download(phux.download.Download),
+    @Family(with: true) Forward(phux.forward.Forward),
+    Policy(phux.policy.Policy),
+    @Family(with: true) Relay(phux.relay.Relay),
+    @Family(with: true) Share(phux.shares.Share),
+    Web(phux.web.Web),
+    @Family(with: true) Workload(phux.workload.Workload),
+}
+
+pub fn Machines.run(c: Machines, mut out: Out) -> u8 needs { Io, phux.forward.Resets } fails { Refusal } {
+    match c {
+        .Cp(one) => phux.cp.run(one, mut out)?,
+        .Download(one) => phux.download.run(one, mut out)?,
+        .Forward(one) => phux.forward.run(one, mut out)?,
+        .Policy(one) => phux.policy.run(one, mut out)?,
+        .Relay(one) => phux.relay.run(one, mut out)?,
+        .Share(one) => phux.shares.run(one, mut out)?,
+        .Web(one) => phux.web.run(one, mut out)?,
+        .Workload(one) => phux.workload.run(one, mut out)?,
+    }
+}

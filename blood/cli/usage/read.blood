@@ -1,0 +1,62 @@
+/// Small readers of what the vendors' files and answers hold.
+namespace phux.usage
+
+pub fn text(v: std.json.Value, key: str) -> Option<str> {
+    let said = (phux.values.text(v, key) ?? "").trim().clone()
+    if said.is_empty() { .None } else { .Some(said) }
+}
+
+pub fn number(v: std.json.Value, key: str) -> Option<f64> {
+    let one = phux.values.at(v, key)
+    if !(one is .Number { .. }) { return .None }
+    let n: Option<f64> = try std.num.parse_f64(one.encode())
+    n
+}
+
+/// A whole number that is written as one.
+pub fn whole(v: std.json.Value, key: str) -> Option<i64> {
+    let one = phux.values.at(v, key)
+    if !(one is .Number { .. }) { return .None }
+    let n: Option<i64> = try std.text.parse_i64(one.encode())
+    n
+}
+
+/// A time in seconds, as milliseconds. None when nobody can mean it.
+pub fn seconds(v: std.json.Value, key: str) -> Option<i64> {
+    let n = number(v, key)?
+    if n.abs() > 1000000000000.0 { .None } else { .Some(n.to_i64() * 1000) }
+}
+
+/// A moment as RFC 3339 writes it.
+pub fn moment(v: std.json.Value, key: str) -> Option<i64> {
+    let at = std.time.parse_rfc3339(text(v, key)?) ?? { return .None }
+    .Some(at.ns / 1000000)
+}
+
+/// What a token says of itself. Nobody vouches for it: it is for what the vendor's own program takes from the disk too.
+pub fn claims(token: str) -> std.json.Value {
+    let parts = token.split(".")
+    if parts.len() < 2 { return .Null }
+    let body = parts[1].clone()
+    while body.ends_with("=") { body = body[..body.len() - 1].clone() }
+    let bytes = std.enc.base64_decode_vec(body, .UrlNoPad) ?? { return .Null }
+    phux.values.of(std.text.from_utf8(bytes) ?? { return .Null })
+}
+
+/// Stands for an account, so that who sees several computers counts it once and does not learn who it is.
+pub fn mark_of(account: Option<str>) -> Option<str> {
+    let id = (account ?? "").trim().clone()
+    if id.is_empty() { .None } else { .Some(std.enc.hex_32(std.crypto.sha256(id))[..12].clone()) }
+}
+
+pub fn capital(word: str) -> str {
+    if word.is_empty() || word.byte(0) >= 128 { return word.clone() }
+    let first = word[..1].clone()
+    "${std.text.ascii_upper_str(first)}${word[1..]}"
+}
+
+/// A file in JSON.
+pub fn file(path: str) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let v: Option<std.json.Value> = try std.json.Value.parse(phux.files.read(path)?)
+    v
+}

@@ -1,0 +1,163 @@
+/// What a request meets, and what comes of it.
+namespace state
+
+/// Everything that may change the records: what a client asks for, and what only the server or a creator says.
+@derive(Eq)
+pub enum Ask {
+    Op(wire.Op),
+    CloseExpired(wire.OperationId),
+    OwedSettled { host: wire.HostKey, block: wire.BlockKey, close: wire.OperationId },
+    SetFacts { block: wire.BlockKey, facts: wire.Facts },
+    /// Its creator never took the start, and another registration is there now.
+    StartAgain { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
+    HandOver { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
+    /// At most so many creators' ids that nothing needs any more.
+    ForgetIds(u32),
+    RunStarted { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, proc: Option<wire.ProcIdentity> },
+    RunResumed { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, proc: Option<wire.ProcIdentity> },
+    RunEnded { block: wire.BlockKey, run: wire.RunId, outcome: wire.Outcome, why: Option<str> },
+    RunLost { block: wire.BlockKey, run: wire.RunId },
+    RunSaved { block: wire.BlockKey, run: wire.RunId, digest: Option<wire.Digest> },
+    Withdraw { block: wire.BlockKey, why: wire.Withdrawn },
+}
+
+/// A creator that is registered now.
+@derive(Eq)
+pub struct Registered { pub name: wire.CreatorName, pub generation: wire.CreatorGeneration }
+
+/// Who asks, as far as the server confirmed it.
+@derive(Eq)
+pub struct Caller {
+    pub actor: store.Actor,
+    /// The block that it runs in.
+    pub block: Option<wire.BlockRef> = .None,
+    pub evidence: wire.Evidence,
+    pub label: Option<str> = .None,
+    pub creator: Option<Registered> = .None,
+}
+
+/// The server itself.
+pub fn Caller.server() -> Caller { Caller { actor: store.Actor { principal: .System }, evidence: .Issued } }
+
+pub fn Caller.is_server(c: Caller) -> bool { c.actor.principal == .System }
+
+pub fn Caller.attribution(c: Caller) -> wire.Attribution {
+    let party: wire.Party = if c.block is .Some(block) { .Block(block) } else { .Principal(.Known(c.actor.principal.clone())) }
+    wire.Attribution { party: .Known(party), evidence: .Known(c.evidence.clone()), label: c.label.clone() }
+}
+
+/// Whether it made this block, and it runs here.
+pub fn Caller.made(c: Caller, block: wire.Block) -> bool {
+    if block.home != .Here { return false }
+    if c.creator is .Some(creator) { creator.name == block.made_by.creator } else { false }
+}
+
+/// The host that passed it on.
+pub fn Caller.via(c: Caller) -> Option<wire.HostKey> { if c.evidence is .Relayed(by) { .Some(by.by) } else { .None } }
+
+/// What the server adds to a new block, since its creator declared it and a client can not say it.
+pub struct Filled {
+    pub facts: wire.Facts,
+    pub started_by: wire.Attribution,
+    /// What its creator says that opening it takes.
+    pub need: Option<wire.Need> = .None,
+}
+
+/// What of this moment a request depends on, and the records do not have.
+pub struct Given {
+    /// This server process.
+    pub server: wire.InstanceId,
+    pub now: wire.Stamp,
+    /// Every registration that is live now, the newest last.
+    pub creators: std.BTreeMap<wire.CreatorName, Vec<wire.CreatorGeneration>>,
+    /// One for each new block, in the order of the request.
+    pub filled: Vec<Filled> = [],
+    /// What the caller may do.
+    pub rights: Rights,
+    /// What everybody else may do who is not the owner. None while that can't be read.
+    pub others: Option<Vec<Rights>> = .Some([]),
+    /// Where new keys come from: as random as the caller made this.
+    pub seed: [u8; 32],
+    /// Whether somebody listens who does not see everything, for whom also what did not change decides what can be told.
+    pub whole_before: bool = false,
+    /// What a block that runs again runs, as its creator said it, if who asked brought nothing.
+    pub runs: Option<wire.Digest> = .None,
+}
+
+/// Something that happened, for who acts on it.
+@derive(Eq)
+pub enum Happened {
+    SessionMade(wire.SessionKey),
+    SessionGone(wire.SessionKey),
+    TabMade(wire.TabKey),
+    TabGone(wire.TabKey),
+    Opened(wire.BlockKey),
+    Moved(wire.BlockKey),
+    Left(wire.BlockKey, Gone),
+    RunChanged { block: wire.BlockKey, run: wire.RunId, state: wire.RunState, outcome: Option<wire.Open<wire.Outcome>> },
+    Closing { close: wire.OperationId, target: wire.CloseTarget, until: wire.Stamp },
+    CloseUndone(wire.OperationId),
+    CloseLanded(wire.OperationId),
+}
+
+/// Why a block is not here any more.
+@derive(Copy, Eq, Show)
+pub enum Gone { Closed, Ended, Unshown, Withdrawn, Replaced }
+
+/// What has to be done once the change is stored, and not before.
+@derive(Eq)
+pub enum Effect {
+    Start { block: wire.BlockRef, run: wire.RunId, generation: wire.CreatorGeneration },
+    Stop {
+        block: wire.BlockRef, creator: wire.CreatorName, run: wire.RunId, generation: wire.CreatorGeneration,
+        proc: Option<wire.ProcIdentity>, force: bool,
+    },
+    /// Another host has to hear of a close.
+    Tell { host: wire.HostKey, block: wire.BlockKey, close: wire.OperationId, force: bool },
+}
+
+/// A request that was carried out, now or before.
+pub struct Done {
+    pub operation: wire.OperationId,
+    pub reply: store.Reply,
+    /// It was asked before, and this is the first answer. Nothing changed now.
+    pub replayed: bool = false,
+    pub deltas: Vec<store.Delta> = [],
+    pub receipt: Option<store.Receipt> = .None,
+    pub happened: Vec<Happened> = [],
+    pub effects: Vec<Effect> = [],
+    /// Every session that it touched as it was before, and the other records too if the caller asked for them.
+    pub before: Model,
+}
+
+priv fn new_blocks(op: wire.Op) -> Vec<wire.NewBlock> {
+    let tabs: Vec<wire.NewTab> = match op {
+        .SessionCreate(o) => o.tabs.clone(),
+        .SessionEnsure(o) => o.tabs.clone(),
+        .TabOpen(o) => [o.tab.clone()],
+        .Open(o) => return [o.block.clone()],
+        _ => [],
+    }
+    let all: Vec<wire.NewBlock> = []
+    for tab in tabs { all.append_move(new_blocks_of(tab.layout)) }
+    all
+}
+
+/// Every block that a request makes, in the order in which it is made.
+pub fn Ask.new_blocks(a: Ask) -> Vec<wire.NewBlock> { if a is .Op(op) { new_blocks(op) } else { [] } }
+
+priv fn announces(new: wire.NewBlock) -> bool { new.start == .AlreadyRunning && new.external is .Some(_) }
+
+pub fn Ask.only_from_server(a: Ask) -> bool {
+    match a { .CloseExpired(_) | .OwedSettled { .. } | .SetFacts { .. } | .StartAgain { .. } | .HandOver { .. } | .ForgetIds(_) => true, _ => false }
+}
+
+/// A report says what is so already. It has no receipt, and no lock holds it up.
+pub fn Ask.is_report(a: Ask) -> bool {
+    match a { .Op(.Open(o)) => announces(o.block), .Op(_) => false, _ => true }
+}
+
+pub fn Ask.overrides_locks(a: Ask) -> bool {
+    if a is .Op(.Close(o)) { if o.target is .Session(_) { return true } }
+    a.is_report()
+}

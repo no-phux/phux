@@ -1,0 +1,157 @@
+/// A store from the command line, for the tests that hold it against the Rust one.
+namespace stored
+
+priv const USAGE: str = "store check|again|endless|snapshot <path> <now>, or store new|anew|restore <path> <from> <now>"
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() < 3 { say(USAGE); return 2 }
+        let now = wire.Stamp { n: std.num.parse_u64(args[args.len() - 1]) ?? { say(USAGE); return 2 } }
+        let done = try {
+            match args[0] {
+                "check" => check_command(args[1], now)?,
+                "again" => again_command(args[1], now)?,
+                "endless" => endless_command(args[1], now)?,
+                "snapshot" => say(store.snapshot(args[1], "try")?),
+                "restore" => restore_command(args[1], args[2], now)?,
+                "anew" => anew_command(args[1], args[2], now)?,
+                _ => new_command(args[1], args[2], now)?,
+            }
+        }
+        if done is .Err(why) { say(why.text()); return 1 }
+    }
+    0
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$line\n") ?? {} }
+
+priv fn check_command(path: str, now: wire.Stamp) needs { store.Io, std.sys.Stdio } fails { store.Error } {
+    let (at, read) = move store.Store.open(path, now)?.apart()
+    let store.Read { rows, claimed, mended, unseen, journal_seq, .. } = read
+    let count = rows.sessions.len() + rows.tabs.len() + rows.blocks.len() + rows.closes.len() + rows.owed.len() + rows.stops.len() + rows.externals.len()
+    say("$count records, ${rows.receipts.len()} receipts, ${claimed.len()} claimed, commit $journal_seq${if mended { ", mended" } else { "" }}")
+    for one in unseen { say("${one.table}: ${one.reason}") }
+    if !store.is_kept_up(path) { say("no copy of the last two days") }
+    at.close()
+}
+
+/// Every write that puts everything there once more, as it is.
+priv fn all_again(at: store.Store, rows: store.Rows, journal_seq: u64, now: wire.Stamp) -> store.Transition needs { store.Io } fails { store.Error } {
+    let t = store.Transition { journal_seq, now, homes: at.homes()? }
+    for row in rows.sessions { t.deltas.push(.PutSession(row.clone())) }
+    for row in rows.tabs { t.deltas.push(.PutTab(row.clone())) }
+    for row in rows.blocks {
+        t.deltas.push(.PutBlock(row.clone()))
+        if at.payload(row.key)? is .Some(payload) {
+            t.deltas.push(.PutOptions(row.key, wire.Digest { bytes: std.crypto.sha256(payload.options.bytes) }))
+            t.options.push((row.key, payload.options.clone()))
+            if payload.saved is .Some(saved) {
+                t.deltas.push(.PutSaved(row.key, wire.Digest { bytes: std.crypto.sha256(saved.bytes) }))
+                t.saved.push((row.key, saved.clone()))
+            }
+        }
+    }
+    for row in rows.closes { t.deltas.push(.PutClose(row.clone())) }
+    for row in rows.owed { t.deltas.push(.PutOwed(row.clone())) }
+    for row in rows.stops { t.deltas.push(.PutStop(row.clone())) }
+    for row in rows.externals { t.deltas.push(.PutExternal(row.clone())) }
+    for row in rows.receipts { t.deltas.push(.PutReceipt(row.clone())) }
+    t.deltas.push(.NextAlias(rows.next_alias))
+    t
+}
+
+priv fn again_command(path: str, now: wire.Stamp) needs { store.Io, std.sys.Stdio } fails { store.Error } {
+    let (at, read) = move store.Store.open(path, now)?.apart()
+    let store.Read { rows, journal_seq, .. } = read
+    let done = try {
+        let all = all_again(at, rows, journal_seq + 1, now)?
+        at.commit(all)?
+        say("${all.deltas.len()} writes")
+    }
+    at.close()
+    done?
+}
+
+/// A new store that holds the records of another.
+priv fn new_command(path: str, from: str, now: wire.Stamp) needs { store.Io, std.sys.Stdio } fails { store.Error } {
+    store.Store.create(path, seed_of(from, now)?, now)?.close()
+    say("made")
+}
+
+/// Everything that the store at `from` holds, for a new one.
+priv fn seed_of(from: str, now: wire.Stamp) -> store.Seed needs { store.Io } fails { store.Error } {
+    let (at, read) = move store.Store.open(from, now)?.apart()
+    let store.Read { rows, claimed, journal_seq, .. } = read
+    let payloads: Vec<(wire.BlockKey, store.Payload)> = []
+    for block in rows.blocks { if (at.payload(block.key) ?? .None) is .Some(payload) { payloads.push((block.key, payload.clone())) } }
+    at.close()
+    store.Seed { rows, payloads, claimed, journal_seq }
+}
+
+priv fn restore_command(path: str, backup: str, now: wire.Stamp) needs { store.Io, std.sys.Stdio } fails { store.Error } {
+    let done = store.restore(path, backup, .ThisHost, now)?
+    for file in done.kept { say("kept $file") }
+    store.set_copy_aside(path)
+    say(if done.is_certain { "certain" } else { "uncertain" })
+}
+
+/// Puts a new store with the records of another where one is.
+priv fn anew_command(path: str, from: str, now: wire.Stamp) needs { store.Io, std.sys.Stdio } fails { store.Error } {
+    for file in store.begin_anew(path, seed_of(from, now)?, now)? { say("kept $file") }
+    store.set_copy_aside(path)
+}
+
+/// Commits until it is killed, as a server does: it gives the store's thread more than one at a time, and says each one
+/// that it was told is on the disk. Two rows move together each time.
+priv fn endless_command(path: str, now: wire.Stamp) needs { store.Io, std.sys.Stdio, std.sys.Poll, std.tasks.Tasks } fails { store.Error } {
+    let (at, read) = move store.Store.open(path, now)?.apart()
+    let store.Read { rows, journal_seq, .. } = read
+    let poll = std.sys.Poll.open() ?? { at.close(); return }
+    let waker = std.sys.Poller.waker(mut poll, std.sys.Token { raw: 0 }) ?? { at.close(); std.sys.Poll.close(mut poll) ?? {}; return }
+    let w = store.Worker.new(move at, waker)
+    say("ready")
+    let failed: Option<store.Error> = .None
+    scope {
+        let keeps = fork { w.keep() }
+        let copies = fork { w.make_copies() }
+        w.give(0, .CopyEachDay, now)
+        failed = commit_on(w, mut poll, rows, journal_seq, now)
+        w.finish()
+        keeps.join()
+        copies.join()
+    }
+    w.release()
+    waker.release()
+    std.sys.Poll.close(mut poll) ?? {}
+    if failed is .Some(why) { fail why }
+}
+
+/// What a server gives the store before it hears of the first.
+priv const AHEAD: u64 = 4
+
+/// Why it could not go on.
+priv fn commit_on(w: store.Worker, mut poll: std.sys.Poller, rows: store.Rows, last: u64, now: wire.Stamp) -> Option<store.Error> needs { std.sys.Stdio, std.sys.Poll } {
+    let (tab, given, kept) = (rows.tabs[0].clone(), last, last)
+    let session = rows.sessions.find({ one => one.key == tab.session }) ?? { return .None }
+    let ready: Vec<std.sys.PollEvent> = []
+    loop {
+        while given < kept + AHEAD {
+            given += 1
+            session.name = "s$given"
+            session.revision.n += 1
+            tab.name = .Some("t$given")
+            tab.revision.n += 1
+            w.give(given, .Commit(store.Transition { journal_seq: given, now, deltas: [.PutSession(session.clone()), .PutTab(tab.clone())] }), now)
+        }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .None) ?? { return .None }
+        while w.take() is .Some(answer) {
+            match answer.1 {
+                // No copy comes of a store that changes all the time. The commits go on.
+                .Failed(why) => if answer.0 > 0 { return .Some(why) },
+                .Done => { kept = answer.0; say("kept $kept") },
+                _ => {},
+            }
+        }
+    }
+}

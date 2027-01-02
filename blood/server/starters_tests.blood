@@ -1,0 +1,222 @@
+/// A key that starts one block: what it is good for, and what stays the owner's while there is one.
+namespace phuxd
+
+priv fn on_block(block: wire.BlockKey, verbs: Vec<wire.Verb>) -> state.Clause { state.Clause { on: .Block(block), verbs: verbs.clone() } }
+
+/// A terminal whose program has ended.
+pub fn Bench.ended(mut b: Bench) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+    let block = b.block(b.ours)?
+    b.ends(block)?
+    block
+}
+
+pub fn Bench.ends(mut b: Bench, block: wire.BlockKey) fails { state.Refusal } {
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None }, Beside {})?
+    b.settle()
+}
+
+/// It is asked to run again, and its creator was asked what that is.
+pub fn Bench.again(mut b: Bench, client: u32, block: wire.BlockKey) -> Option<creator.Review> {
+    b.h.makers[0].told = []
+    let .Some(row) = b.h.m.blocks.get_cloned(block) else { return .None }
+    b.changes(client, .RunAgain(wire.OpRunAgain { block, expected: row.revision }))
+    for t in b.h.makers[0].told { if t is .Review(r) { return .Some(r.clone()) } }
+    .None
+}
+
+/// Its creator says that only the owner lets that run.
+pub fn Bench.is_personal(mut b: Bench, asked: Option<creator.Review>) {
+    let .Some(r) = asked else { return }
+    b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
+    b.settle()
+}
+
+pub fn Bench.is_running(b: Bench, block: wire.BlockKey) -> bool { if b.h.m.blocks.get_cloned(block) is .Some(row) { state.may_be_running(row) } else { false } }
+
+/// Runs it with other options.
+pub fn Bench.brings(mut b: Bench, client: u32, block: wire.BlockKey) {
+    let .Some(row) = b.h.m.blocks.get_cloned(block) else { return }
+    let options = json_of("{\"mine\":1}")
+    let (operation, request_id) = b.next()
+    let op: wire.Op = .RunAgain(wire.OpRunAgain { block, expected: row.revision, options_digest: .Some(wire.Digest { bytes: std.crypto.sha256(options.bytes) }) })
+    b.asks(client, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
+}
+
+pub fn key_to(block: wire.BlockKey) -> Guest fails { Misread } {
+    let words = "{\"id\":\"sha256:one\",\"kind\":\"agent\",\"for\":null,\"may\":[\"create,observe@resource:${block.text()}\"]}"
+    Guest.paired(std.json.Value.parse(words) ?? { fail Misread { why: "no JSON" } })?
+}
+
+priv fn launch_options(l: terminal.Launch) -> wire.Opaque { wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(l)) } }
+
+test "a key starts what the owner left there, and nothing wider does" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let block = b.ended()?
+    for (clause, says) in [
+        (everywhere(state.all_verbs()), "needs_owner"),
+        (state.Clause { on: .HostLocal, verbs: [.Create, .Observe, .Inventory] }, "needs_owner"),
+        (state.Clause { on: .Session(b.ours), verbs: [.Create, .Observe, .Inventory] }, "needs_owner"),
+        (on_block(block, [.Observe, .Input, .Inventory]), "not_allowed"),
+    ] {
+        let guest = b.guest([clause.clone()])
+        let asked = b.again(guest, block)
+        b.is_personal(asked)
+        std.test.assert_eq("why", b.reason(guest)?, says)
+        assert !b.is_running(block)
+    }
+    let own = on_block(block, [.Create, .Observe, .Inventory])
+    // Nor one that a program in a block uses, or one that phux can't place.
+    let (inside, left) = (b.guest([own.clone()]), b.guest([own.clone()]))
+    b.sits_in(inside, block)
+    if b.h.at(left) is .Some(i) { b.h.clients[i].has_left = true }
+    for who in [inside, left] {
+        let asked = b.again(who, block)
+        b.is_personal(asked)
+        std.test.assert_eq("inside", b.reason(who)?, "needs_owner")
+    }
+    let key = b.guest([own])
+    // While nobody can say who is paired, no key counts.
+    b.says_paired(.None)
+    let unread = b.again(key, block)
+    b.is_personal(unread)
+    assert b.reason(key)? == "needs_owner" && !b.is_running(block)
+    b.says_paired(.Some([]))
+    let asked = b.again(key, block)
+    b.is_personal(asked)
+    assert b.reason(key)? == "" && b.is_running(block)
+}
+
+test "only the owner in person puts something else where a key starts" {
+    let b = new_bench()?
+    let block = b.ended()?
+    b.says_paired(.Some([key_to(block)?]))
+    let (all, looks) = (b.guest([everywhere(state.all_verbs())]), b.guest([on_block(block, [.Observe, .Inventory])]))
+    b.brings(all, block)
+    let no = b.heard(all)?.fails
+    assert no.len() == 1 && no[0].message.contains("sha256:one") && no[0].message.contains("phux pair ls")
+    b.brings(all, block)
+    assert b.reason(all)? == "a_key_starts_it"
+    // Who may not start it hears of no key.
+    b.brings(looks, block)
+    assert b.reason(looks)? == "not_allowed"
+    // Nor a program in a block, although it runs as the owner.
+    let agent = b.owner()
+    b.sits_in(agent, block)
+    b.brings(agent, block)
+    assert b.reason(agent)? == "a_key_starts_it" && !b.is_running(block)
+    // Nor when nobody can say who has one.
+    b.says_paired(.None)
+    b.brings(all, block)
+    assert b.reason(all)? == "a_key_starts_it"
+    // Not even with a yes that was asked for.
+    let held = b.guest([everywhere([.Inventory, .Observe], [.Create])])
+    b.says_paired(.Some([key_to(block)?]))
+    b.brings(held, block)
+    assert b.reason(held)? == "a_key_starts_it" && b.waiting().is_empty()
+    let owner = b.owner()
+    b.brings(owner, block)
+    assert b.reason(owner)? == "" && b.is_running(block)
+    b.ends(block)?
+    b.says_paired(.Some([]))
+    b.brings(all, block)
+    assert b.reason(all)? == "" && b.is_running(block)
+}
+
+test "without an edge nobody has a key, and who may start it brings what they like" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let agent = b.owner()
+    b.sits_in(agent, block)
+    b.brings(agent, block)
+    assert b.reason(agent)? == "" && b.is_running(block)
+}
+
+/// What 1.x had on record of a program that said how to begin it again.
+priv fn ed(tried: bool) -> terminal.ProgramRun { terminal.ProgramRun { argv: ["ed"], cwd: .Some("/"), pid: 7, started: 8, uid: 9, time: 10, tried, trusted: true } }
+
+test "what 1.x had on record of a program goes unless it was tried" {
+    let again = terminal.Launch { argv: ["ed"], program_resume: .Some(ed(true)) }
+    let left = terminal.Launch { last_cwd: .Some("/usr") }
+    assert has_run(launch_options(terminal.Launch { program_resume: .Some(ed(false)), ..left.clone() })) == launch_options(left)
+    assert has_run(launch_options(again)) == launch_options(again) && has_run(launch_options(left)) == launch_options(left)
+    assert as_made(launch_options(terminal.Launch { program_resume: .Some(ed(false)) })) == launch_options(terminal.Launch {})
+    assert as_made(launch_options(again)) == launch_options(again)
+}
+
+test "with a key each run begins as the block was made" {
+    let launch = terminal.Launch { argv: ["make", "all"] }
+    let left = store.Payload { options: launch_options(terminal.Launch { last_cwd: .Some("/usr"), ..launch.clone() }), saved: .Some(json_of("1")) }
+    let b = new_bench()?
+    let block = b.ended()?
+    b.h.who.now = .Some(WhoIsPaired { all: .Some(Everybody {}) })
+    assert b.h.starts_with(block, left).saved is .Some(_)
+    // So it is for a key, a link that starts it, for somebody in both lists, and while nobody can say whether there is one.
+    for all in [Option.Some(Everybody { paired: [key_to(block)?] }), .Some(Everybody { starts: [("tkt-1", block)] }), .Some(Everybody { paired: [key_to(block)?], starts: [(key_to(block)?.id, block)] }), .None] {
+        b.h.who.now = .Some(WhoIsPaired { all: all.clone() })
+        assert (b.h.keys_to(block) ?? ["unknown"]).len() == 1
+        let made = b.h.starts_with(block, left)
+        assert made.options == launch_options(launch) && made.saved is .None
+    }
+    // What is something else's stays to the byte.
+    let other = wire.Opaque { format: "page/1", bytes: left.options.bytes.clone() }
+    assert as_made(other) == other && as_made(launch_options(launch)) == launch_options(launch)
+}
+
+test "the creator of a terminal hears once that it begins as it was made" {
+    let b = new_bench()?
+    b.h.rules.now.restore.scrollback = 100
+    for (all, is_made) in [(Option.Some(Vec<Guest>.new()), false), (.None, true)] {
+        b.says_paired(.Some([]))
+        let block = b.ended()?
+        b.says_paired(all)
+        let asked = b.again(b.owner(), block)
+        b.is_personal(asked)
+        let .Some(start) = b.h.makers[0].told.find({ what => what is .Start(_) }) else { assert false; return }
+        assert b.h.takes_as_made(start) == is_made && !b.h.takes_as_made(start)
+    }
+}
+
+test "a key that came while its creator still said what would run has that read again" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let block = b.ended()?
+    let owner = b.owner()
+    let asked = b.again(owner, block)
+    b.says_paired(.Some([key_to(block)?]))
+    b.is_personal(asked)
+    assert b.reason(owner)? == "not_reviewed" && !b.is_running(block)
+}
+
+/// The next server over the same records, which hears from its edge who is paired.
+pub fn Bench.next_server(b: Bench, paired: Vec<Guest>) -> Bench fails { wire.Fault, state.Refusal } {
+    let next = new_bench("another")?
+    next.h.m = b.h.m.clone()
+    next.says_paired(.Some(paired.clone()))
+    next.ours = b.ours
+    next
+}
+
+test "what a key starts stays the owner's while no edge runs, and after the next start" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let was = b.h.m.blocks.get_cloned(block)
+    // A server without listeners, and somebody is paired.
+    b.h.may_have_keys = true
+    let agent = b.owner()
+    b.sits_in(agent, block)
+    b.brings(agent, block)
+    assert b.reason(agent)? == "a_key_starts_it" && !b.is_running(block) && b.h.m.blocks.get_cloned(block) == was
+    let next = b.next_server([key_to(block)?])?
+    let key = next.guest([on_block(block, [.Create, .Observe, .Inventory])])
+    // It runs what the owner left there, and brings nothing of its own.
+    next.brings(key, block)
+    assert next.reason(key)? == "a_key_starts_it" && !next.is_running(block)
+    let asked = next.again(key, block)
+    next.is_personal(asked)
+    assert next.reason(key)? == "" && next.is_running(block)
+    // The owner in person may, with no edge too.
+    let owner = b.owner()
+    b.brings(owner, block)
+    assert b.reason(owner)? == "" && b.is_running(block)
+}

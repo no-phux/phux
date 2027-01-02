@@ -1,0 +1,193 @@
+/// The signed log of a server: one JSON record on each line, with the hash of the record before it and an Ed25519
+/// signature. It is read from the files, so no server has to run. The newest file goes on in `audit.jsonl.1` to `.4`.
+namespace phux.audit
+
+pub const LOG: str = "audit.jsonl"
+priv const PUBLIC_KEY: str = "audit-key.pub"
+priv const KEPT: u64 = 4
+/// What the first record ever has in the place of a hash before it.
+pub const GENESIS: str = "0000000000000000000000000000000000000000000000000000000000000000"
+
+priv const KINDS: [str; 21] = [
+    "connection.open", "connection.close", "connection.refused", "command", "command.refused", "command.summary", "approval.held",
+    "approval.decided", "credential.added", "credential.removed", "file.get", "file.put", "input.lease", "forward.open", "forward.close",
+    "forward.listen", "forward.stop", "forward.agent.offer", "forward.agent.sign", "clipboard.read", "open_url",
+]
+priv const OUTCOMES: [str; 5] = ["allowed", "denied", "held", "approved", "rejected"]
+priv const TRANSPORTS: [str; 4] = ["local", "quic", "wss", "ssh"]
+
+/// Who did it. All but `transport` is nothing when it is not known.
+@derive(std.Json, std.JsonSchema)
+pub struct Actor {
+    pub credential: Option<str> = .None,
+    pub principal: Option<str> = .None,
+    pub subject: Option<str> = .None,
+    pub on_behalf_of: Option<str> = .None,
+    pub transport: str,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Record {
+    pub v: u32,
+    pub seq: u64,
+    pub ts: str,
+    pub host: str,
+    pub kind: str,
+    pub actor: Actor,
+    pub action: str,
+    pub target: Option<str> = .None,
+    pub outcome: str,
+    pub detail: std.json.Value,
+    pub prev: str,
+    @std.Json(omit_empty)
+    pub hash: str = "",
+    @std.Json(omit_empty)
+    pub sig: str = "",
+}
+
+/// `.None` for a line that is no record, or one that says something this phux does not know.
+pub fn record(line: [u8]) -> Option<Record> {
+    let r = std.json.decode_bytes<Record>(line) ?? { return .None }
+    let known = KINDS.any({ k => k == r.kind }) && OUTCOMES.any({ o => o == r.outcome }) && TRANSPORTS.any({ t => t == r.actor.transport })
+    if known { .Some(r) } else { .None }
+}
+
+/// What the hash is of: the record without `hash` and `sig`, as short JSON whose keys are in order at every level.
+pub fn Record.canonical(r: Record) -> str {
+    let bare = r.clone()
+    bare.hash = ""
+    bare.sig = ""
+    let out = ""
+    push_sorted(mut out, std.json.decode<std.json.Value>(std.json.encode(bare)) ?? .Null)
+    out
+}
+
+priv fn push_sorted(mut out: str, v: std.json.Value) {
+    match v {
+        .Object { keys, values } => {
+            let order: Vec<u64> = [i for i in 0..keys.len()]
+            order.sort_by({ a, b => keys[a].cmp(keys[b]) })
+            out.push("{")
+            for n in 0..order.len() {
+                if n > 0 { out.push(",") }
+                out.push(std.json.encode(keys[order[n]]))
+                out.push(":")
+                push_sorted(mut out, values[order[n]])
+            }
+            out.push("}")
+        },
+        .List { items } => {
+            out.push("[")
+            for i in 0..items.len() { if i > 0 { out.push(",") }; push_sorted(mut out, items[i]) }
+            out.push("]")
+        },
+        _ => out.push(std.json.encode(v)),
+    }
+}
+
+/// The files of the log that there are, the oldest first.
+pub fn files(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = ["${dir}/${LOG}.${KEPT - i}" for i in 0..KEPT]
+    all.push("${dir}/${LOG}")
+    [f.clone() for f in all if std.sys.Fs.exists(f) ?? false]
+}
+
+/// Where each line of `bytes` begins and ends.
+pub fn lines(bytes: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for i in 0..bytes.len { if bytes[i] == 10 { out.push((from, i)); from = i + 1 } }
+    if from < bytes.len { out.push((from, bytes.len)) }
+    out
+}
+
+/// The last `n` records that have at least the number `since`, the oldest first.
+pub fn tail(dir: str, n: u64, since: u64) -> Vec<Record> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let kept: std.VecDeque<Record> = std.VecDeque.new<Record>()
+    for file in files(dir) {
+        let bytes = std.sys.Fs.read(file)?
+        for (from, to) in lines(bytes) {
+            let .Some(r) = record(bytes[from..to]) else { continue }
+            if r.seq < since || n == 0 { continue }
+            if kept.len() == n { let _ = kept.pop_front() }
+            kept.push_back(r)
+        }
+    }
+    let out: Vec<Record> = []
+    while kept.pop_front() is .Some(r) { out.push(r) }
+    out
+}
+
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct Failure {
+    /// As the bad record says it, or else the one that was due there.
+    pub seq: Option<u64>,
+    pub file: str,
+    pub line: u64,
+    pub reason: str,
+}
+
+@derive(Eq, Show)
+pub struct Checked {
+    pub records: u64 = 0,
+    pub first_seq: Option<u64> = .None,
+    pub last_seq: Option<u64> = .None,
+    /// The oldest record here is the first ever. If not, older files are gone.
+    pub from_genesis: bool = false,
+    pub failure: Option<Failure> = .None,
+    /// The hash of the last record that was right.
+    pub head: str = "",
+}
+
+/// Checks every record up to the first that is wrong.
+pub fn verify(dir: str) -> Checked needs { std.sys.Fs } fails { phux.audit.Unreadable } {
+    let typed = match try { std.sys.Fs.read("${dir}/${PUBLIC_KEY}")? } { .Ok(b) => b, .Err(e) => fail Unreadable { why: phux.line.in_words(e) } }
+    let text = std.text.from_utf8(typed) ?? { fail Unreadable { why: "stream did not contain valid UTF-8" } }
+    let key = std.enc.hex_decode_vec(text.trim()) ?? { fail Unreadable { why: "${PUBLIC_KEY} is not hex" } }
+    let done = Checked {}
+    for file in files(dir) {
+        let bytes = match try { std.sys.Fs.read(file)? } { .Ok(b) => b, .Err(e) => fail Unreadable { why: phux.line.in_words(e) } }
+        done.read(file, bytes, key)
+        if done.failure is .Some(_) { break }
+    }
+    done
+}
+
+/// Goes on with the next file, up to the first record that is wrong.
+pub fn Checked.read(mut done: Checked, file: str, bytes: [u8], key: Vec<u8>) {
+    let all = lines(bytes)
+    for i in 0..all.len() {
+        let (from, to) = all[i]
+        if from == to { continue }
+        let due: Option<u64> = if done.last_seq is .Some(n) { .Some(n + 1) } else { .None }
+        let .Some(r) = record(bytes[from..to]) else {
+            done.failure = .Some(Failure { seq: due, file: file.clone(), line: i + 1, reason: "not a phux.audit/v1 record" })
+            return
+        }
+        let wrong = r.wrong(due, done.head, key)
+        if !wrong.is_empty() {
+            done.failure = .Some(Failure { seq: .Some(r.seq), file: file.clone(), line: i + 1, reason: wrong })
+            return
+        }
+        if done.first_seq is .None { done.first_seq = .Some(r.seq); done.from_genesis = r.prev == GENESIS }
+        done.records += 1
+        done.last_seq = .Some(r.seq)
+        done.head = r.hash.clone()
+    }
+}
+
+pub struct Unreadable { pub why: str }
+
+/// What is wrong with a record, or nothing.
+priv fn Record.wrong(r: Record, due: Option<u64>, before: str, key: Vec<u8>) -> str {
+    if r.v != 1 { return "unknown schema version" }
+    if due is .Some(n) && n != r.seq { return "seq is not contiguous" }
+    if due is .Some(_) && before != r.prev { return "prev does not match the previous record's hash" }
+    let hash = std.crypto.sha256(std.bytes.of_str(r.canonical()))
+    if std.enc.hex_str(hash) != r.hash { return "hash does not match the record" }
+    let sig = std.enc.base64_decode_vec(std.bytes.of_str(r.sig), .Standard) ?? { return "signature is not base64" }
+    if key.len() != 32 { return "signature does not verify" }
+    let k: [u8; 32] = [0; 32]
+    for i in 0..32 { k[i] = key[i] }
+    if std.crypto.ed25519_verify_bytes(k, hash, sig) is .Valid { "" } else { "signature does not verify" }
+}

@@ -1,0 +1,502 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// What is in `Reply.Choice`.
+@derive(Eq)
+pub struct ReplyChoice {
+    /// The ids chosen.
+    pub chosen: Vec<str>,
+    /// Other text given instead.
+    pub custom: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ReplyChoice {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ReplyChoice")?
+        ReplyChoice {
+            chosen: sorted(o.must("chosen", mut r)?),
+            custom: o.may("custom", mut r)?,
+            extra: o.odd(["chosen", "custom"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "chosen", x.chosen)
+        member(mut out, "custom", x.custom)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A repository, as the client that made the session saw it.
+@derive(Eq)
+pub struct Repository {
+    /// The same for every checkout of it.
+    pub id: str,
+    /// Its name.
+    pub name: str,
+    /// The checkout's directory.
+    pub checkout: str,
+    /// The branch.
+    pub branch: Option<str> = .None,
+    /// Whether the checkout is a linked worktree.
+    pub linked_worktree: bool = false,
+    /// The host it is on.
+    pub host: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Repository {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Repository")?
+        Repository {
+            id: o.must("id", mut r)?,
+            name: o.must("name", mut r)?,
+            checkout: o.must("checkout", mut r)?,
+            branch: o.may("branch", mut r)?,
+            linked_worktree: o.or("linked_worktree", false, mut r)?,
+            host: o.may("host", mut r)?,
+            extra: o.odd(["id", "name", "checkout", "branch", "linked_worktree", "host"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "id", x.id)
+        member(mut out, "name", x.name)
+        member(mut out, "checkout", x.checkout)
+        member(mut out, "branch", x.branch)
+        member(mut out, "linked_worktree", x.linked_worktree)
+        member(mut out, "host", x.host)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Whose work a block is to do, as a request says it. What is stored is
+/// `ActsFor`.
+@derive(Eq)
+pub enum Role {
+    /// The sender does not say.
+    Unknown,
+    /// One party's.
+    One(Claim),
+    /// Several people or agents direct it.
+    Shared,
+}
+
+impl Part for Role {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Role")?
+        match t.tag {
+            "unknown" => { t.alone()?; .Unknown },
+            "one" => .One(t.inside(mut r)?),
+            "shared" => { t.alone()?; .Shared },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Unknown => std.json.push_str(mut out, "unknown"),
+            .One(v) => choice(mut out, "one", v),
+            .Shared => std.json.push_str(mut out, "shared"),
+        }
+    }
+}
+
+/// One start of a block, until it ends.
+@derive(Eq)
+pub struct Run {
+    /// Its number, per block.
+    pub id: RunId,
+    /// The server process that started it.
+    pub server: InstanceId,
+    /// The creator's registration that owns it. An older one is refused.
+    pub generation: CreatorGeneration,
+    /// Where it is in its life.
+    pub state: RunState,
+    /// When it was started.
+    pub started: Stamp,
+    /// When it ended, if it has.
+    pub ended: Option<Stamp> = .None,
+    /// How it ended, once known.
+    pub outcome: Option<Open<Outcome>> = .None,
+    /// A supervised process, when there is one, to tell "still running" from
+    /// "gone" after a restart.
+    pub proc: Option<ProcIdentity> = .None,
+    /// How it was asked to stop, if it was. It stays once the run has ended.
+    /// Absent from older servers. A way this build does not know means
+    /// `StopBy.Asking`.
+    pub stop: Option<Open<StopBy>> = .None,
+    /// Why it never started, for a person: one plain line of its creator's.
+    pub why: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Run {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Run")?
+        Run {
+            id: o.must("id", mut r)?,
+            server: o.must("server", mut r)?,
+            generation: o.must("generation", mut r)?,
+            state: o.must("state", mut r)?,
+            started: o.must("started", mut r)?,
+            ended: o.may("ended", mut r)?,
+            outcome: o.may("outcome", mut r)?,
+            proc: o.may_kept("proc", mut r)?,
+            stop: o.may("stop", mut r)?,
+            why: o.may("why", mut r)?,
+            extra: o.odd(["id", "server", "generation", "state", "started", "ended", "outcome", "proc", "stop", "why"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "id", x.id)
+        member(mut out, "server", x.server)
+        member(mut out, "generation", x.generation)
+        member(mut out, "state", x.state)
+        member(mut out, "started", x.started)
+        member(mut out, "ended", x.ended)
+        member(mut out, "outcome", x.outcome)
+        member(mut out, "proc", x.proc)
+        member(mut out, "stop", x.stop)
+        member_if(mut out, "why", x.why)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What became of a run a creator wants to take back.
+@derive(Eq)
+pub enum RunAnswer {
+    /// This registration owns it now.
+    Kept(RunAnswerKept),
+    /// Its block is gone, and `BLOCK_CLOSED` says how the run ends.
+    ClosedHere,
+    /// Another live registration owns it. If that one goes away, this one is
+    /// told.
+    ///
+    /// It also comes unasked, when a creator's own line takes a run back.
+    HeldElsewhere(RunAnswerHeldElsewhere),
+    /// It ended, by what the server knows, or the block has another run.
+    /// Whatever is left of it ends now.
+    Over,
+}
+
+impl Part for RunAnswer {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "RunAnswer")?
+        match t.tag {
+            "kept" => .Kept(t.inside(mut r)?),
+            "closed_here" => { t.alone()?; .ClosedHere },
+            "held_elsewhere" => .HeldElsewhere(t.inside(mut r)?),
+            "over" => { t.alone()?; .Over },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Kept(v) => choice(mut out, "kept", v),
+            .ClosedHere => std.json.push_str(mut out, "closed_here"),
+            .HeldElsewhere(v) => choice(mut out, "held_elsewhere", v),
+            .Over => std.json.push_str(mut out, "over"),
+        }
+    }
+}
+
+impl Choice for RunAnswer {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "kept" | "closed_here" | "held_elsewhere" | "over" => true,
+            _ => false,
+        }
+    }
+}
+
+impl Record for RunAnswer {
+    fn name() -> str { "RunAnswer" }
+    fn max_bytes() -> u64 { 65536 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for RunAnswer {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<RunAnswer, RunAnswer>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<RunAnswer, RunAnswer>(x, mut out)? }
+}
+
+/// What is in `RunAnswer.Kept`.
+@derive(Eq)
+pub struct RunAnswerKept {
+    /// For each log, the highest `source_seq` the server has. What comes
+    /// after it is all that needs sending. A log that is not here has
+    /// nothing.
+    pub logs: std.BTreeMap<str, u64> = std.BTreeMap.new(),
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for RunAnswerKept {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "RunAnswerKept")?
+        RunAnswerKept {
+            logs: o.or("logs", std.BTreeMap.new(), mut r)?,
+            extra: o.odd(["logs"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "logs", x.logs)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `RunAnswer.HeldElsewhere`.
+@derive(Eq)
+pub struct RunAnswerHeldElsewhere {
+    /// That registration.
+    pub generation: CreatorGeneration,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for RunAnswerHeldElsewhere {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "RunAnswerHeldElsewhere")?
+        RunAnswerHeldElsewhere {
+            generation: o.must("generation", mut r)?,
+            extra: o.odd(["generation"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "generation", x.generation)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Where a run is in its life.
+@derive(Copy, Eq, Show)
+pub enum RunState {
+    /// Asked to start; its creator has not said it did.
+    Starting,
+    /// Running.
+    Running,
+    /// Asked to stop; the end has not been seen.
+    Stopping,
+    /// It ended.
+    Ended,
+    /// It never started.
+    Failed,
+    /// Nobody holds it, and it may still be running.
+    Lost,
+}
+
+impl Part for RunState {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "RunState")?
+        match t.tag {
+            "starting" => { t.alone()?; .Starting },
+            "running" => { t.alone()?; .Running },
+            "stopping" => { t.alone()?; .Stopping },
+            "ended" => { t.alone()?; .Ended },
+            "failed" => { t.alone()?; .Failed },
+            "lost" => { t.alone()?; .Lost },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Starting => std.json.push_str(mut out, "starting"),
+            .Running => std.json.push_str(mut out, "running"),
+            .Stopping => std.json.push_str(mut out, "stopping"),
+            .Ended => std.json.push_str(mut out, "ended"),
+            .Failed => std.json.push_str(mut out, "failed"),
+            .Lost => std.json.push_str(mut out, "lost"),
+        }
+    }
+}
+
+/// A named group of blocks. Which blocks is written on each block; the
+/// session orders its tabs.
+@derive(Eq)
+pub struct Session {
+    /// Names it forever.
+    pub key: SessionKey,
+    /// Unique among this host's sessions.
+    pub name: str,
+    /// Whether it survives empty.
+    pub lifetime: SessionLifetime,
+    /// An imported session waiting for someone to accept it. Not the host's
+    /// own intake session.
+    pub awaiting: bool = false,
+    /// Its rank among this host's sessions, set when people move it. Without
+    /// one it stands at `Self.created` times 4096, so a new one is last.
+    /// Every list sorts by rank and then by key.
+    pub place: Option<u64> = .None,
+    /// Its tabs, in order.
+    pub tabs: Vec<TabKey>,
+    /// Rises with every change to anything a reader of the whole session
+    /// sees: the session, its tabs, places and closes, and its blocks, names
+    /// included.
+    ///
+    /// A counter kept beside the record, not part of it. Raising it leaves
+    /// `Self.revision` alone, so an edit to a tab makes no caller's
+    /// expected revision stale, and it rises even when `Self.needs` names
+    /// something unknown.
+    pub r#view: u64,
+    /// Descriptive attributes. No request replaces the repository in them;
+    /// code that does must also drop `repository` from their `extra`, or
+    /// what a newer build said about the old one stays.
+    pub attrs: Attrs,
+    /// When it was made.
+    pub created: Stamp,
+    /// Feature names a build must know to change this row.
+    pub needs: Vec<str> = [],
+    /// Bumps on every committed change to this record except `Self.view`.
+    pub revision: Revision,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Session {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Session")?
+        Session {
+            key: o.must("key", mut r)?,
+            name: o.must("name", mut r)?,
+            lifetime: o.must("lifetime", mut r)?,
+            awaiting: o.or("awaiting", false, mut r)?,
+            place: o.may("place", mut r)?,
+            tabs: o.must("tabs", mut r)?,
+            r#view: o.must("view", mut r)?,
+            attrs: o.must_kept("attrs", mut r)?,
+            created: o.must("created", mut r)?,
+            needs: sorted(o.or("needs", [], mut r)?),
+            revision: o.must("revision", mut r)?,
+            extra: o.others(["key", "name", "lifetime", "awaiting", "place", "tabs", "view", "attrs", "created", "needs", "revision"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "key", x.key)
+        member(mut out, "name", x.name)
+        member(mut out, "lifetime", x.lifetime)
+        member(mut out, "awaiting", x.awaiting)
+        member_if(mut out, "place", x.place)
+        member(mut out, "tabs", x.tabs)
+        member(mut out, "view", x.r#view)
+        member(mut out, "attrs", x.attrs)
+        member(mut out, "created", x.created)
+        member(mut out, "needs", x.needs)
+        member(mut out, "revision", x.revision)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Whether a session survives empty.
+@derive(Copy, Eq, Show)
+pub enum SessionLifetime {
+    /// It does.
+    Persistent,
+    /// It ends when its last block leaves.
+    Ephemeral,
+}
+
+impl Part for SessionLifetime {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "SessionLifetime")?
+        match t.tag {
+            "persistent" => { t.alone()?; .Persistent },
+            "ephemeral" => { t.alone()?; .Ephemeral },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Persistent => std.json.push_str(mut out, "persistent"),
+            .Ephemeral => std.json.push_str(mut out, "ephemeral"),
+        }
+    }
+}
+
+/// One session in a list.
+@derive(Eq)
+pub struct SessionLine {
+    /// The host it is on.
+    pub host: HostKey,
+    /// The session.
+    pub session: Session,
+    /// How many blocks it has. This and the counts below are of those this
+    /// client can see.
+    pub blocks: u32,
+    /// How many of them wait for a person.
+    pub needs_you: u32,
+    /// How many finished or asked for attention without the person at this
+    /// client having looked. Plain output does not count.
+    pub unseen: u32 = 0,
+    /// When this person was last shown it, on whichever client. The latest one
+    /// is where they come back to when they name none. Absent: never. Only the
+    /// answer to `HOST_READ` says it, not a change.
+    pub shown_at: Option<Stamp> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for SessionLine {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "SessionLine")?
+        SessionLine {
+            host: o.must("host", mut r)?,
+            session: o.must("session", mut r)?,
+            blocks: o.must("blocks", mut r)?,
+            needs_you: o.must("needs_you", mut r)?,
+            unseen: o.or("unseen", 0, mut r)?,
+            shown_at: o.may("shown_at", mut r)?,
+            extra: o.odd(["host", "session", "blocks", "needs_you", "unseen", "shown_at"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "session", x.session)
+        member(mut out, "blocks", x.blocks)
+        member(mut out, "needs_you", x.needs_you)
+        member(mut out, "unseen", x.unseen)
+        member_if(mut out, "shown_at", x.shown_at)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A session from anywhere.
+@derive(Copy, Eq)
+pub struct SessionOn {
+    /// The host it is on.
+    pub host: HostKey,
+    /// The session.
+    pub session: SessionKey,
+}
+
+impl Part for SessionOn {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "SessionOn")?
+        o.closed(["host", "session"])?
+        SessionOn {
+            host: o.must("host", mut r)?,
+            session: o.must("session", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "session", x.session)
+        out.push_byte('}')
+    }
+}

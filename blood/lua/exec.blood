@@ -1,0 +1,160 @@
+/// The programs that Lua starts (`rex.exec`). They are never behind a shell. All that they write is read while Lua waits
+/// for something, so none of them is held up by a full pipe for long.
+namespace lua
+
+priv const MS: u64 = 1_000_000
+priv const SECOND: u64 = 1_000_000_000
+/// A program that was told to end gets so long for it.
+priv const ENDS_NS: u64 = 2 * SECOND
+/// What one that it has started still writes after its end is waited for no longer.
+priv const LAST_WORDS_NS: u64 = 500 * MS
+/// How soon they are looked at again: in the first second, and later.
+priv const SOON_NS: u64 = 2 * MS
+priv const LATER_NS: u64 = 20 * MS
+
+@derive(Copy, Eq)
+priv enum Fate { Keep, Drop, Call }
+
+priv fn fate_of(v: std.json.Value, name: str) -> Fate { match text_in(v, name) ?? "" { "drop" => .Drop, "call" => .Call, _ => .Keep } }
+
+pub linear struct Proc {
+    id: u64,
+    child: std.sys.IoChild,
+    out: std.bytes.Bytes, err: std.bytes.Bytes,
+    out_fate: Fate, err_fate: Fate,
+    out_over: bool, err_over: bool,
+    /// What it still has to read, and whether more can come.
+    unsent: std.bytes.Bytes, keeps_stdin: bool,
+    started: u64, ends_at: Option<u64> = .None, told_at: Option<u64> = .None, timed_out: bool = false,
+    exit: Option<std.sys.Exit> = .None, exited: u64 = 0,
+}
+
+/// What a program wrote, for the function that wants it.
+pub struct Output { id: u64, stderr: bool, text: str }
+
+/// Any bytes, each as the character of its number. vm.c turns them back.
+priv fn wide(bytes: [u8]) -> str {
+    if std.bytes.is_ascii(bytes) { return std.text.from_utf8_lossy(bytes) }
+    let out = Vec.with_capacity<u8>(bytes.len * 2)
+    for b in bytes { if b < 128 { out.push(b) } else { out.push(192 | (b >> 6)); out.push(128 | (b & 63)) } }
+    std.text.from_utf8_lossy(out)
+}
+
+pub fn narrow(text: str) -> Vec<u8> { [low_byte(c) for c in text.chars()] }
+priv fn low_byte(c: u32) -> u8 { (c & 255).to_u8() }
+
+/// The environment of a program: this one's, but for what the options say.
+priv fn environment(spec: std.json.Value, rex_bin: Option<str>) -> Vec<str> needs { std.sys.Env } {
+    let unset = [name for one in items_in(spec, "unset") if one.as_str() is .Some(name)]
+    let all: Vec<(str, str)> = []
+    if spec.get_view("clear") is .Some(.Bool { value: true }) {} else { all = [(k.clone(), v.clone()) for (k, v) in std.sys.Env.vars() if !unset.contains(k)] }
+    let set = [(k.clone(), v.as_str() ?? "") for (k, v) in members((spec.get_view("env") ?? std.json.Value.Null).clone())]
+    if rex_bin is .Some(dir) { set.push(("REX_BIN_DIR", dir.clone())) }
+    for (key, value) in set {
+        all.retain { one => one.0 != key }
+        all.push((key.clone(), value.clone()))
+    }
+    ["$key=$value" for (key, value) in all]
+}
+
+pub fn start_proc(id: u64, spec: std.json.Value, rex_bin: Option<str>) -> Proc needs { Io } fails { Trouble } {
+    let argv = [word for one in items_in(spec, "argv") if one.as_str() is .Some(word)]
+    let cmd = std.sys.argv_command(argv)
+    cmd.env = .Some(environment(spec, rex_bin))
+    if text_in(spec, "cwd") is .Some(dir) { cmd.cwd = home_in(dir) }
+    let (out_fate, err_fate) = (fate_of(spec, "stdout"), fate_of(spec, "stderr"))
+    let (first, keeps_stdin) = (text_in(spec, "stdin"), is_true(spec, "keep_stdin"))
+    let how = std.sys.SpawnOptions {
+        stdin: if first is .Some(_) || keeps_stdin { .Pipe } else { .Null },
+        stdout: if out_fate == .Drop { .Null } else { .Capture }, stderr: if err_fate == .Drop { .Null } else { .Capture },
+        own_group: is_true(spec, "detach"), reset_sigpipe: true,
+    }
+    let child = std.sys.spawn_io(cmd, how) catch { e => fail Trouble { why: "${argv[0]}: ${e}" } }
+    let now = std.sys.Clock.now()
+    let ends_at: Option<u64> = if spec.get_view("timeout") is .Some(t) { .Some(now + to_ns(t.as_f64() ?? 0.0)) } else { .None }
+    let p = Proc {
+        id, child: move child, out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new(), out_fate, err_fate, out_over: out_fate == .Drop, err_over: err_fate == .Drop,
+        unsent: std.bytes.Bytes.new(), keeps_stdin, started: now, ends_at,
+    }
+    if first is .Some(text) { p.unsent.push_bytes(narrow(text)) }
+    p.feed()
+    p
+}
+
+/// Writes as much as it takes now. One that reads no more is told no more.
+pub fn Proc.feed(mut p: Proc) needs { std.sys.Process } {
+    while p.unsent.len() > 0 {
+        match try p.child.write_some(p.unsent) {
+            .Ok(n) => p.unsent.consume(n),
+            .Err(e) => { if e.kind is .WouldBlock { return }; p.unsent.clear() },
+        }
+    }
+    if !p.keeps_stdin { p.child.close_stdin() }
+}
+
+pub fn Proc.read(mut p: Proc, mut heard: Vec<Output>) {
+    if !p.out_over { p.out_over = p.read_one(false) }
+    if !p.err_over { p.err_over = p.read_one(true) }
+    if p.out_fate == .Call && p.out.len() > 0 { heard.push(Output { id: p.id, stderr: false, text: wide(p.out) }); p.out.clear() }
+    if p.err_fate == .Call && p.err.len() > 0 { heard.push(Output { id: p.id, stderr: true, text: wide(p.err) }); p.err.clear() }
+}
+
+/// Says whether no more will come.
+priv fn Proc.read_one(mut p: Proc, errors: bool) -> bool {
+    loop {
+        match if errors { try p.child.read_stderr_within(mut p.err, 0) } else { try p.child.read_stdout_within(mut p.out, 0) } {
+            .Ok(0) => return true,
+            .Ok(_) => {},
+            .Err(e) => return !(e.kind is .TimedOut),
+        }
+    }
+}
+
+pub fn Proc.look(mut p: Proc, now: u64, late: Option<u64>, mut heard: Vec<Output>) needs { std.sys.Process } {
+    p.feed()
+    if p.exit is .None { if (try p.child.try_wait()) is .Ok(.Some(exit)) { p.exit = .Some(exit); p.exited = now } }
+    p.read(mut heard)
+    if p.exit is .Some(_) { return }
+    let is_late = now >= std.num.min(p.ends_at ?? std.u64.MAX, late ?? std.u64.MAX)
+    if p.told_at is .Some(at) { if now >= at + ENDS_NS { let _ = p.signal(std.sys.SIGKILL) } } else if is_late {
+        p.timed_out = true
+        p.told_at = .Some(now)
+        let _ = p.signal(std.os.SIGTERM)
+    }
+}
+
+pub fn Proc.signal(p: Proc, number: i32) -> bool needs { std.sys.Process } {
+    if p.exit is .Some(_) { return false }
+    (try std.sys.Process.kill(p.child.pid().to_u64(), number)).is_ok()
+}
+
+/// Whether it ended, and wrote all that will be waited for.
+pub fn Proc.is_over(p: Proc, now: u64) -> bool { p.exit is .Some(_) && ((p.out_over && p.err_over) || now >= p.exited + LAST_WORDS_NS) }
+
+pub fn Proc.said(p: Proc) -> std.json.Value {
+    let (code, signal): (f64, Option<str>) = match p.exit ?? .Unknown { .Code { code } => (code.to_f64(), .None), .Signal { number } => (-1.0, .Some(signal_name(number.to_i32()))), .Unknown => (-1.0, .None) }
+    object([("code", number(code)), ("signal", or_null(signal)), ("stdout", text(wide(p.out))), ("stderr", text(wide(p.err))), ("timed_out", .Bool { value: p.timed_out })])
+}
+
+priv fn signals() -> Vec<(str, i32)> {
+    [("HUP", 1), ("INT", 2), ("QUIT", 3), ("KILL", 9), ("TERM", 15), ("USR1", std.os.SIGUSR1), ("USR2", std.os.SIGUSR2), ("STOP", std.os.SIGSTOP), ("CONT", std.os.SIGCONT)]
+}
+priv fn signal_name(n: i32) -> str { for (name, number) in signals() { if number == n { return "SIG$name" } }; "SIG$n" }
+
+/// By its name, with or without SIG, or one of the numbers that are the same everywhere.
+pub fn signal_named(said: str) -> Option<i32> {
+    let word = said.upper()
+    if word.starts_with("SIG") { word = word[3..].clone() }
+    for (name, number) in signals() { if name == word || (number < 16 && number != 10 && "$number" == word) { return .Some(number) } }
+    .None
+}
+
+pub fn to_ns(seconds: f64) -> u64 { (std.f64.clamp(seconds, 0.0, 1_000_000_000.0) * 1_000_000_000.0).to_u64() }
+pub fn is_true(v: std.json.Value, name: str) -> bool { v.get_view(name) is .Some(.Bool { value: true }) }
+priv fn home_in(path: str) -> str needs { std.sys.Env } { if path == "~" { std.sys.Env.var("HOME") ?? path.clone() } else { config.expand_home(path) } }
+
+/// It may go on without this one.
+pub fn Proc.leave(move p: Proc) needs { std.sys.Process } {
+    let Proc { child, .. } = move p
+    match (move child).detach() { .Ok(_) => {}, .Err(no) => { let std.sys.IoDetachError { child, .. } = move no; (move child).abort() } }
+}

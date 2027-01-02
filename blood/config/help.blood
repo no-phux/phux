@@ -1,0 +1,106 @@
+/// The settings that a page shows one by one, with what it says of each: every key that has a `Help`, the slots of
+/// `[theme]` and the labs.
+namespace config
+
+/// What a person may write, as a page names it.
+pub enum Kind { Switch, Whole { low: i64, high: i64 }, Text, Choice { of: Vec<str> }, Command, Chord, Color }
+
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .Switch => "bool",
+        .Whole { .. } => "integer",
+        .Text => "text",
+        .Choice { .. } => "choice",
+        .Command => "command",
+        .Chord => "chord",
+        .Color => "color",
+    }
+}
+
+/// One setting.
+pub struct SettingRow {
+    /// `defaults.term`.
+    pub key: str,
+    pub title: str,
+    pub kind: Kind,
+    /// Nothing at all is a value too.
+    pub is_optional: bool,
+    pub summary: str,
+    pub detail: str,
+    pub applies: Applies,
+    pub default: std.json.Value,
+}
+
+/// The tables with settings, in the order of the page.
+priv const SECTIONS: [(str, str); 10] = [
+    ("defaults", "Defaults"), ("keybindings", "Keybindings"), ("status", "Status bar"), ("sidebar", "Sidebar"), ("chrome", "Chrome"),
+    ("notifications", "Notifications"), ("theme", "Theme"), ("update", "Update"), ("developer", "Developer"), ("labs", "Labs"),
+]
+
+pub fn setting_rows() -> Vec<SettingRow> {
+    let .Table { table: root } = Setting.shape<Config>() else { return [] }
+    let out: Vec<SettingRow> = []
+    for (name, title) in SECTIONS {
+        match name {
+            "theme" => for s in SLOTS { out.push(slot_row(s)) },
+            "labs" => for l in LABS { out.push(lab_row(l)) },
+            _ => if root.key(name) is .Some(key) && key.shape is .Table { table } {
+                for k in table.keys { if k.help is .Some(help) { out.push(key_row(name, title, k, help)) } }
+            },
+        }
+    }
+    out
+}
+
+/// The setting `key`, or why there is none.
+pub fn setting_row(key: str) -> SettingRow fails { Trouble } {
+    let all = setting_rows()
+    for r in all { if r.key == key { return r.clone() } }
+    if old_row(key) is .Some(old) { return old }
+    let near = did_you_mean(key, [r.key.clone() for r in all])
+    let hint = if near is .Some(other) { "; did you mean `${other}`?" } else { "" }
+    fail Trouble { path: "", message: "no setting is called `${key}`${hint}" }
+}
+
+/// What a running phux does with a new value of each key: the server and the clients ask by this list.
+pub fn counted_when(when: Applies) -> Vec<str> { [r.key.clone() for r in setting_rows() if r.applies == when] }
+
+pub fn Applies.name(a: Applies) -> str {
+    match a { .LiveReload => "reload", .NextAttach => "next-attach", .NextSpawn => "next-start" }
+}
+
+/// What a person has to do for a new value.
+pub fn Applies.told(a: Applies) -> str {
+    match a {
+        .LiveReload => "Run `phux config reload` for running clients to apply it.",
+        .NextAttach => "Each client applies it on its next attach.",
+        .NextSpawn => "The server applies it on its next start.",
+    }
+}
+
+priv fn key_row(section: str, title: str, key: Key, help: Help) -> SettingRow {
+    let (shape, is_maybe) = if key.shape is .Maybe { of } { (of[0].clone(), true) } else { (key.shape.clone(), false) }
+    let kind: Kind = if help.kind == "chord" { .Chord } else { kind_of(shape, key) }
+    SettingRow {
+        key: "${section}.${key.name}", title: title.clone(), is_optional: is_maybe, kind,
+        summary: help.summary.clone(), detail: help.detail.clone(), applies: help.applies, default: key.default.clone(),
+    }
+}
+
+priv fn kind_of(shape: Shape, key: Key) -> Kind {
+    match shape {
+        .Switch => .Switch,
+        .Whole { high, .. } => .Whole { low: key.low, high: if key.high > 0 { key.high } else { std.num.min(high, std.i64.MAX.to_u64()).to_i64() } },
+        .Word { words, .. } => .Choice { of: [w.word.clone() for w in words] },
+        .Many { .. } => .Command,
+        _ => .Text,
+    }
+}
+
+priv fn slot_row(s: Slot) -> SettingRow {
+    SettingRow { key: "theme.${s.name}", title: "Theme", kind: .Color, is_optional: false, summary: s.summary.clone(), detail: s.detail.clone(), applies: .LiveReload, default: .Null }
+}
+
+priv fn lab_row(l: Lab) -> SettingRow {
+    SettingRow { key: "labs.${l.id}", title: "Labs", kind: .Switch, is_optional: true, summary: l.summary.clone(), detail: l.detail.clone(), applies: .NextAttach, default: .Null }
+}

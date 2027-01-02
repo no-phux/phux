@@ -1,0 +1,151 @@
+/// Live changes with their numbers, and how each viewer hears of them.
+namespace edge
+
+/// What changed in one session, and about which block each thing is.
+priv struct Stirred { session: wire.SessionKey, live: u64, changes: Vec<(Option<wire.BlockKey>, wire.Change)>, body: Option<wire.Opaque> = .None }
+
+priv enum HostChange {
+    Line(wire.SessionKey),
+    LineGone(wire.SessionKey),
+    /// Only for who sees everything.
+    Own(wire.Change),
+}
+
+priv struct HostStirred { live: u64, changes: Vec<HostChange> }
+
+pub struct News { sessions: Vec<Stirred>, host: Option<HostStirred> }
+pub fn News.none() -> News { News { sessions: [], host: .None } }
+pub fn News.is_none(n: News) -> bool { n.sessions.is_empty() && n.host is .None }
+
+priv struct Changed { changes: Vec<(Option<wire.BlockKey>, wire.Change)>, recount: bool }
+
+/// Changes of many blocks, that go out with one number for each session.
+pub struct Gathered { all: std.BTreeMap<wire.SessionKey, Changed> }
+pub fn Gathered.new() -> Gathered { Gathered { all: std.BTreeMap.new() } }
+
+/// `recount` if the lists of sessions say something else now.
+pub fn Gathered.add(mut g: Gathered, session: wire.SessionKey, block: wire.BlockKey, changes: Vec<wire.Change>, recount: bool) {
+    if changes.is_empty() { return }
+    let of = g.all.remove(session) ?? Changed { changes: [], recount: false }
+    if recount { of.recount = true }
+    for change in changes { of.changes.push((.Some(block), change.clone())) }
+    g.all.insert(session, of)
+}
+
+pub fn Live.publish(mut l: Live, g: Gathered) -> News {
+    let lines: Vec<HostChange> = []
+    g.all.for_each { session, of => if of.recount { lines.push(.Line(session)) } }
+    News { host: l.stir_host(lines), sessions: l.stir(g) }
+}
+
+pub fn Live.stir(mut l: Live, g: Gathered) -> Vec<Stirred> {
+    let out: Vec<Stirred> = []
+    for session in g.all.keys_cloned() {
+        if g.all.get_cloned(session) is .Some(of) { out.push(Stirred { session, live: l.raise(session), changes: of.changes.clone() }) }
+    }
+    out
+}
+
+pub fn Live.stir_host(mut l: Live, move changes: Vec<HostChange>) -> Option<HostStirred> {
+    if changes.is_empty() { return .None }
+    l.count += 1
+    .Some(HostStirred { live: l.count, changes })
+}
+
+pub fn Live.own(mut l: Live, move change: wire.Change) -> News { News { sessions: [], host: l.stir_host([.Own(change)]) } }
+
+/// A block says something that only its own kind understands.
+pub fn Live.custom(mut l: Live, m: state.Model, block: wire.BlockKey, name: str, body: wire.Opaque) -> News {
+    let .Some(row) = m.blocks.get_view(block) else { return News.none() }
+    let session = row.session
+    let change: wire.Change = .Custom(wire.ChangeCustom { block, name: name.clone() })
+    News { sessions: [Stirred { session, live: l.raise(session), changes: [(.Some(block), change)], body: .Some(body.clone()) }], host: .None }
+}
+
+/// Some stored data changed.
+pub fn Live.data(mut l: Live, m: state.Model, at: wire.DataAt, key: str, revision: Option<u64>) -> News {
+    let change: wire.Change = .Data(wire.ChangeData { at, key: key.clone(), revision })
+    let (session, block): (Option<wire.SessionKey>, Option<wire.BlockKey>) = match at {
+        .Host => return l.own(change),
+        .Session(key) => (.Some(key), .None),
+        .Tab(key) => (m.session_of(.Tab(key)), .None),
+        .Block(key) => (m.session_of(.Block(key)), .Some(key)),
+    }
+    let .Some(session) = session else { return News.none() }
+    News { sessions: [Stirred { session, live: l.raise(session), changes: [(block, change)] }], host: .None }
+}
+
+/// What a commit changed in the lists of the host.
+priv fn of_commit(c: Commit) -> Vec<HostChange> {
+    let out: Vec<HostChange> = []
+    for (session, _) in c.sessions() { out.push(if c.after.sessions.contains(session) { .Line(session) } else { .LineGone(session) }) }
+    for delta in c.done.deltas {
+        match delta {
+            .PutOwed(row) => out.push(.Own(.Owed(row.clone()))),
+            .DropOwed(host, block) => if c.done.before.owed.get_view((host, block)) is .Some(owed) {
+                out.push(.Own(.OwedSettled(wire.ChangeOwedSettled { host, block, close: owed.close })))
+            },
+            .PutStop(row) => out.push(.Own(.Ending(row.clone()))),
+            .DropStop(block, run) => out.push(.Own(.EndingOver(wire.ChangeEndingOver { block, run }))),
+            _ => {},
+        }
+    }
+    out
+}
+
+/// The events of these news for one viewer.
+pub fn News.events(n: News, m: state.Model, live: Live, v: Viewer, operation: Option<wire.OperationId>) -> Vec<server.EventSent> {
+    let out: Vec<server.EventSent> = []
+    for one in n.sessions {
+        if !m.sessions.contains(one.session) || !v.sees_session(one.session) { continue }
+        let changes: Vec<wire.Change> = []
+        for (block, change) in one.changes {
+            let knows = if block is .Some(key) { v.knows(m, key) } else { true }
+            if knows { if told(change, m, v) is .Some(said) { changes.push(said.clone()) } }
+        }
+        let shows = !changes.is_empty()
+        let events = group(m, .Some(one.session), .Live(one.live), changes, operation)
+        if shows && events.len() == 1 { events[0].body = one.body.clone() }
+        out.append_move(events)
+    }
+    if n.host is .Some(host) {
+        let changes: Vec<wire.Change> = []
+        for change in host.changes {
+            match change {
+                .Line(key) => if live.line(m, key, v) is .Some(line) { changes.push(.Line(line.clone())) },
+                .LineGone(session) => if v.sees_session(session) { changes.push(.LineGone(wire.SessionOn { host: m.host, session })) },
+                .Own(change) => if v.sees_all() { changes.push(change.clone()) },
+            }
+        }
+        let own: Option<wire.OperationId> = if v.sees_all() { operation } else { .None }
+        out.append_move(group(m, .None, .Live(host.live), changes, own))
+    }
+    out
+}
+
+/// A change as this viewer may hear it.
+priv fn told(change: wire.Change, m: state.Model, v: Viewer) -> Option<wire.Change> {
+    match change {
+        .Unseen(_) => if v.is_person { .Some(change.clone()) } else { .None },
+        .Lease(c) => if c.lease is .Some(lease) { .Some(.Lease(wire.ChangeLease { block: c.block, lease: .Some(v.lease(m, lease)) })) } else { .Some(change.clone()) },
+        _ => .Some(change.clone()),
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Number { View(u64), Live(u64) }
+
+/// Changes with one number: each but the last says that more follow. If nothing can be shown, the number still goes out.
+priv fn group(m: state.Model, session: Option<wire.SessionKey>, number: Number, changes: Vec<wire.Change>, operation: Option<wire.OperationId>) -> Vec<server.EventSent> {
+    let all = changes.clone()
+    let shows = !all.is_empty()
+    if !shows { all.push(.Other) }
+    let out: Vec<server.EventSent> = []
+    for i in 0..all.len() {
+        out.push(server.EventSent {
+            host: m.host, session, r#view: if number is .View(n) { .Some(n) } else { .None }, live: if number is .Live(n) { .Some(n) } else { .None },
+            event: wire.Event { change: .Known(all[i].clone()) }, more: if i + 1 < all.len() { .Some(true) } else { .None }, operation: if shows { operation } else { .None },
+        })
+    }
+    out
+}

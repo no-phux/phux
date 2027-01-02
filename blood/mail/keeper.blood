@@ -1,0 +1,241 @@
+/// The keeper: the one process that opens the store of a person. It has the lock, and answers one request for each
+/// connection, in their order. Who waits for letters is parked until there are some, its time is over, or it hangs up.
+/// It ends when nobody asked it anything for a while, when another build asks, and when its files are gone.
+namespace mail
+
+pub bundle Io = { store.Io, std.sys.Fs, std.sys.Poll, std.sys.Process }
+/// What asking one takes.
+pub bundle Asks = { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process }
+
+priv const SECOND: u64 = 1_000_000_000
+/// How long somebody may take to ask, or to read its answer.
+priv const TALK_NS: u64 = 5 * SECOND
+/// The same for one that a leaving keeper finds at its door, for the next keeper waits for the store.
+priv const QUEUED_NS: u64 = SECOND / 10
+/// How often it looks whether its files are there.
+priv const LOOKS_NS: u64 = 5 * SECOND
+/// A take under a receipt may lapse without another letter.
+priv const AGAIN_NS: u64 = 15 * SECOND
+/// Before it asks its door again that failed. While a person has no file numbers left, the door stays readable.
+priv const DOOR_NS: u64 = SECOND / 10
+priv const BACKLOG: i32 = 1024
+priv const DOOR: u64 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Exit {
+    Idle,
+    /// Another keeper has the store.
+    AlreadyRunning,
+    /// Another build asked, and starts its own.
+    Stale,
+    /// Its store, lock or socket was deleted or replaced.
+    Gone,
+    /// The store can't be opened. Who asked was told why.
+    StoreFailed,
+}
+
+/// One that waits for letters.
+priv struct Parked { id: u64, talk: Talk, wait: Wait, receipt: Option<str>, until: u64, again: u64 }
+
+pub linear struct Keeper {
+    at: Endpoint,
+    build: str,
+    lock: store.Lock,
+    door: Talk,
+    poll: std.sys.Poller,
+    work: Result<Work, Fault>,
+    /// What is written is kept for as long as these are there.
+    keeps: Vec<Own>,
+    socket: Own,
+    parked: Vec<Parked>,
+    /// Who hears that it leaves.
+    turned: Vec<Talk>,
+    next: u64,
+    /// When somebody last asked or waited.
+    busy: u64,
+}
+
+/// Opens the store at `at` until one of the reasons to leave.
+pub fn keep(at: Endpoint, build: str, idle: u64) -> Exit needs { Io, Joined } fails { Fault } {
+    let k = match move Keeper.open(at, build)? { .Keeps(k) => move k, .Not(why) => return why }
+    let why = loop { if k.turn(idle) is .Some(why) { break why } }
+    k.leave(why)
+    why
+}
+
+pub linear enum Opened { Keeps(Keeper), Not(Exit) }
+
+pub fn Keeper.open(at: Endpoint, build: str) -> Opened needs { Io } fails { Fault } {
+    let dir = above(at.store)
+    folder(dir)
+    made_mine(dir)?
+    let taken = try store.Lock.take(at.store)
+    let lock = match move taken { .Ok(lock) => move lock, .Err(.InUse(_)) => return .Not(.AlreadyRunning), .Err(why) => fail of_store(why) }
+    let own = own_open("${at.store}.lock", store.Lock.raw(lock))
+    folder(above(at.socket))
+    // Another keeper may have the path of a lock that was deleted meanwhile.
+    if !is_there(own) { store.Lock.release(move lock); return .Not(.Gone) }
+    let opened = try opened_door(at.socket)
+    let (door, poll) = match opened { .Ok(both) => both, .Err(why) => { store.Lock.release(move lock); fail why } }
+    let socket = own_at(at.socket)
+    let work = try Work.open(at.store)
+    let keeps: Vec<Own> = [own]
+    if work is .Ok(_) { keeps.push(own_at(at.store)) }
+    std.sys.Fs.write("$dir/keeper.pid", std.bytes.of_str("${std.sys.Process.pid()}")) ?? {}
+    .Keeps(Keeper { at: Endpoint { store: at.store.clone(), socket: at.socket.clone() }, build: build.clone(), lock: move lock, door, poll, work, keeps, socket, parked: [], turned: [], next: DOOR + 1, busy: std.sys.Clock.now() })
+}
+
+/// Nobody else reads in it, whoever made it.
+priv fn made_mine(dir: str) needs { std.os.Libc } fails { Fault } {
+    let fd = std.os.open_bytes(std.bytes.of_str(dir), std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { why => fail no_file(dir, why) }
+    let done = try std.os.fchmod(fd.borrow().raw_fd(), 0o700)
+    std.os.close_quiet(move fd)
+    if done is .Err(why) { fail no_file(dir, why) }
+}
+
+/// Who has the lock is alone, so a socket that is there is one of a keeper that was killed.
+priv fn opened_door(path: str) -> (Talk, std.sys.Poller) needs { Io } fails { Fault } {
+    if (try std.os.lstat(path)) is .Ok(is) {
+        if std.sys.stat_meta(is).mode & 0o170000 != 0o140000 { fail .Store { message: "work store io: $path: it is no socket, and stays" } }
+        std.os.unlink(path) catch { why => fail no_file(path, why) }
+    }
+    let fd = std.os.unix_listen_with_mode(path, BACKLOG, PRIVATE) catch { why => fail no_file(path, why) }
+    let door = Talk.of(move fd)
+    let ready = try {
+        let fd = std.os.from_raw(door.fd)
+        let done = try std.os.set_nonblocking(fd)
+        let _ = std.os.into_raw(move fd)
+        if done is .Err(why) { fail no_file(path, why) }
+        let poll = std.sys.Poll.open() catch { _ => fail no_poll() }
+        std.sys.Poll.register(mut poll, door.fd, std.sys.Token { raw: DOOR }, std.sys.Interest.of(.Readable)) catch { _ => fail no_poll() }
+        poll
+    }
+    match ready { .Ok(poll) => (door, poll), .Err(why) => { door.close(); std.os.unlink(path) ?? {}; fail why } }
+}
+
+priv fn no_poll() -> Fault { .Store { message: "work store io: it can not wait for its callers" } }
+
+/// Waits for what comes next and does it. It says when it is time to leave.
+pub fn Keeper.turn(mut k: Keeper, idle: u64) -> Option<Exit> needs { Io, Joined } {
+    let now = std.sys.Clock.now()
+    let until = if k.parked.is_empty() { k.busy.saturating_add(idle) } else { k.parked.fold(std.u64.MAX, { least, one => std.num.min(least, std.num.min(one.until, one.again)) }) }
+    let came: Vec<std.sys.PollEvent> = []
+    let asked = try std.sys.Poll.wait(mut k.poll, mut came, .Some(std.num.min(until.saturating_sub(now), LOOKS_NS)))
+    if asked.is_err() || !is_there(k.socket) || !k.is_kept() { return .Some(.Gone) }
+    for one in came { if one.token.raw != DOOR { k.forgets(one.token.raw) } }
+    if came.any({ one => one.token.raw == DOOR }) {
+        match try k.accepted() {
+            .Ok(.Some(talk)) => if k.serves(talk) is .Some(why) { return .Some(why) },
+            .Ok(.None) => {},
+            .Err(_) => std.sys.Clock.sleep(std.time.nanos(DOOR_NS)),
+        }
+    }
+    k.looks_at_clock()
+    if k.parked.is_empty() && std.sys.Clock.now() >= k.busy.saturating_add(idle) { .Some(.Idle) } else { .None }
+}
+
+pub fn Keeper.is_kept(k: Keeper) -> bool needs { std.os.Libc } { k.keeps.all({ one => is_there(one) }) }
+
+/// `.None` when whoever was there has gone.
+pub fn Keeper.accepted(mut k: Keeper) -> Option<Talk> needs { Io } fails { std.os.Errno } {
+    let door = std.os.from_raw(k.door.fd)
+    let got = try std.os.accept_nonblocking(door)
+    let _ = std.os.into_raw(move door)
+    match move got {
+        .Ok(fd) => { k.busy = std.sys.Clock.now(); .Some(Talk.of(move fd)) },
+        .Err(why) => if why.code == std.os.EAGAIN || why.code == std.os.EINTR || why.code == std.os.ECONNABORTED { .None } else { fail why },
+    }
+}
+
+/// Who hangs up or is late costs only its own request.
+pub fn Keeper.serves(mut k: Keeper, talk: Talk) -> Option<Exit> needs { Io, Joined } {
+    match k.hears(talk, TALK_NS) {
+        .Silent => talk.close(),
+        .Other => { k.turned.push(talk); return .Some(if k.work is .Ok(_) { .Stale } else { .StoreFailed }) },
+        .Unread(no) => k.answers(talk, no),
+        .Asks(request) => {
+            if request is .WaitMail { .. } | .WaitLeasedMail { .. } && k.work is .Ok(_) { k.parks(talk, request); return .None }
+            let reply = k.does(request)
+            // What it did went with a store that was deleted meanwhile.
+            if !k.is_kept() { k.turned.push(talk); return .Some(.Gone) }
+            k.answers(talk, reply)
+            if k.work is .Err(_) { return .Some(.StoreFailed) }
+            // These can leave letters to take.
+            if request is .SendMail { .. } | .ReleaseMail { .. } | .SettleMail { .. } { k.wakes() }
+        },
+    }
+    .None
+}
+
+priv enum Word { Silent, Other, Unread(Reply), Asks(Request) }
+
+pub fn Keeper.hears(k: Keeper, talk: Talk, patience: u64) -> Word needs { Io } {
+    match try talk.line(std.sys.Clock.now() + patience) {
+        .Err(.TooLong) => k.unread("unreadable request: it is over 1 MiB"),
+        .Err(_) => .Silent,
+        .Ok(line) => match heard(line, k.build) { .Asks(r) => .Asks(r), .Other => .Other, .Unread(why) => k.unread(why) },
+    }
+}
+
+pub fn Keeper.unread(k: Keeper, why: str) -> Word { .Unread(.Fault(.BadRequest { message: why.clone(), keeper: .Some(k.build.clone()) })) }
+
+/// Its last word to somebody.
+pub fn Keeper.answers(k: Keeper, talk: Talk, reply: Reply) needs { Io } {
+    talk.says(reply.line(), std.sys.Clock.now() + TALK_NS) ?? {}
+    talk.close()
+}
+
+pub fn Keeper.does(k: Keeper, request: Request) -> Reply needs { Io, Joined } {
+    let w = match k.work { .Ok(w) => w, .Err(why) => return .Fault(why.clone()) }
+    match try done(w, request) { .Ok(reply) => reply, .Err(why) => .Fault(why) }
+}
+
+priv fn done(w: Work, request: Request) -> Reply needs { Io, Joined } fails { Fault } {
+    match request {
+        .SendMail { thread, from, to, body, operation_id } => { check_reach(to)?; .Sent(w.send(thread, from, to, body, operation_id)?) },
+        .ReadMail { reader, thread, all, mark_read, limit } => .Mail(w.read(reader, thread, Reading { all, marks: mark_read }, limit)?),
+        .AckMail { reader, id } => .Acked(w.ack(reader, id)?),
+        .WaitMail { reader, timeout_ms, limit } => .Mail(w.take(Wait { reader: reader.clone(), timeout_ms, limit }, .None)?),
+        .WaitLeasedMail { wait, receipt } => .Mail(w.take(wait, .Some(receipt.clone()))?),
+        .ReleaseMail { reader, ids } => .Released(w.release(reader, ids)?),
+        .SettleMail { reader, receipt, delivered } => .Released(w.settle(reader, receipt, delivered)?),
+        .TakeClaim { holder, paths, exclusive, ttl_secs, note } => .Outcome(w.take_claim(holder, paths, exclusive, ttl_secs, note)?),
+        .RenewClaim { holder, fence, ttl_secs } => .Claims(w.renew_claim(holder, fence, ttl_secs)?),
+        .ReleaseClaim { holder, fence } => .Released(w.release_claim(holder, fence)?),
+        .Claims { path, holder } => .Claims(w.claims(path, holder)?),
+    }
+}
+
+/// Whoever hears that it leaves comes straight back and must not find it again. So the socket goes first, and the store is
+/// free before anybody is told. What this build still has at the door is done, or two builds at once would hardly get
+/// anything done. All others were not read by the store, so that they can safely ask again.
+pub fn Keeper.leave(move k: Keeper, why: Exit) needs { Io, Joined } {
+    if is_there(k.socket) { std.os.unlink(k.at.socket) ?? {} }
+    let gone = why == Exit.Gone
+    while (k.accepted() ?? .None) is .Some(talk) { k.ends_queued(talk, gone) }
+    // The waits of two builds would only send each other's keeper away.
+    for one in k.parked { if gone { k.turned.push(one.talk) } else { one.talk.close() } }
+    let Keeper { at, build, lock, door, poll, work, turned, .. } = move k
+    door.close()
+    std.sys.Poll.close(mut poll) ?? {}
+    let pid = "${above(at.store)}/keeper.pid"
+    if (std.sys.Fs.read_text(pid) ?? "") == "${std.sys.Process.pid()}" { std.sys.Fs.remove(pid) ?? {} }
+    if work is .Ok(w) { w.close() }
+    store.Lock.release(move lock)
+    for talk in turned {
+        talk.says(Reply.Fault(.Stale { keeper: build.clone() }).line(), std.sys.Clock.now() + TALK_NS) ?? {}
+        talk.close()
+    }
+}
+
+pub fn Keeper.ends_queued(mut k: Keeper, talk: Talk, gone: bool) needs { Io, Joined } {
+    match k.hears(talk, QUEUED_NS) {
+        .Unread(no) if !gone => k.answers(talk, no),
+        // A wait would have to be parked here.
+        .Asks(request) if !gone && !(request is .WaitMail { .. } | .WaitLeasedMail { .. }) => {
+            let reply = k.does(request)
+            if k.is_kept() { k.answers(talk, reply) } else { k.turned.push(talk) }
+        },
+        _ => k.turned.push(talk),
+    }
+}

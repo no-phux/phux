@@ -1,0 +1,103 @@
+/// Sets help text in lines: words that wrap, and what stands beside each other in columns.
+namespace phux
+
+/// Whether colours are written, and how wide a line may be.
+@derive(Copy)
+pub struct Page { pub ink: bool = false, pub wide: u64 = 80 }
+
+pub fn Page.bold(p: Page, text: str) -> str { if p.ink { "\x1b[1m${text}\x1b[0m" } else { text.clone() } }
+pub fn Page.word(p: Page, text: str) -> str { if p.ink { "\x1b[1;36m${text}\x1b[0m" } else { text.clone() } }
+pub fn Page.value(p: Page, text: str) -> str { if p.ink { "\x1b[36m${text}\x1b[0m" } else { text.clone() } }
+
+/// Lines of `text`, none longer than `room`. A line that begins with four blanks stays as it is, and what follows a
+/// list mark is set in below it.
+pub fn wrapped(text: str, room: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") {
+        if line.is_empty() || line.starts_with("    ") { out.push(line.clone()); continue }
+        let mark = list_mark(line)
+        let lead = line[..mark].clone()
+        let inset = " ".repeat(lead.str_width())
+        let now = lead
+        let fresh = true
+        let said = line[mark..].clone()
+        for w in said.split(" ") {
+            if w.is_empty() { continue }
+            if !fresh && now.str_width() + 1 + w.str_width() > room { out.push(now.clone()); now = inset.clone(); fresh = true }
+            if !fresh { now.push(" ") }
+            now.push(w)
+            fresh = false
+        }
+        out.push(now)
+    }
+    out
+}
+
+/// How long `- `, `* `, `+ ` or `12. ` at the beginning is, with the blanks before it.
+priv fn list_mark(line: str) -> u64 {
+    let at = line.skip_bytes(0, { b => b == 32 })
+    for m in ["* ", "- ", "+ "] { if line.matches_at(at, m) { return at + 2 } }
+    let end = line.skip_bytes(at, { b => b >= 48 && b <= 57 })
+    if end > at && line.matches_at(end, ". ") { end + 2 } else { 0 }
+}
+
+/// Colours what stands between two backticks on one line. `open` is carried from line to line, so a pair that is
+/// broken over two lines does not turn the next ones around.
+priv fn Page.prose(p: Page, line: str, mut open: bool) -> str {
+    if !p.ink || !line.contains("`") { return line.clone() }
+    let parts: Vec<str> = [s.clone() for s in line.split("`")]
+    let out = ""
+    for i in 0..parts.len() {
+        // A part is code when a tick stands before it, and is coloured when another one ends it here.
+        let whole = open && i > 0 && i + 1 < parts.len()
+        if whole { out.push("\x1b[36m${parts[i]}\x1b[39m") } else {
+            if open && i > 0 { out.push("`") }
+            out.push(parts[i])
+            if open && i + 1 < parts.len() { out.push("`") }
+        }
+        if i + 1 < parts.len() { open = !open }
+    }
+    out
+}
+
+/// A text, every line set in by `inset`.
+pub fn Page.text(p: Page, mut out: str, text: str, inset: u64) {
+    let open = false
+    for line in wrapped(text, if p.wide > inset { p.wide - inset } else { 1 }) {
+        if !line.is_empty() { out.push(" ".repeat(inset)); out.push(p.prose(line, mut open)) }
+        out.push("\n")
+    }
+}
+
+/// What a row of a list is called, and the same with colours.
+@derive(Show)
+pub struct Entry { pub plain: str, pub inked: str, pub help: str, pub notes: Vec<str> = [] }
+
+/// How wide the first column is: one long row does not take the room from the others.
+pub fn Page.column(p: Page, longest: u64) -> u64 { if p.wide > 4 { std.num.min(longest, (p.wide - 4) * 2 / 5) } else { longest } }
+
+/// One row: its name, and the help beside it, or below it where too little room is left.
+pub fn Page.row(p: Page, mut out: str, row: Entry, column: u64) {
+    let inset = column + 4
+    let size = row.plain.str_width()
+    let first = if size > column { size + 4 } else { inset }
+    let beside = if size > column { p.wide >= first + MIN_BESIDE } else { p.wide >= first + 10 }
+    let below = if p.wide >= inset + 10 { inset } else { 4 }
+    out.push("  ${row.inked}")
+    if row.help.is_empty() { out.push("\n") }
+    else if !beside { out.push("\n"); p.text(mut out, row.help, below) }
+    else {
+        out.push(" ".repeat(first - size - 2))
+        let open = false
+        let lines = wrapped(row.help, p.wide - first)
+        for i in 0..lines.len() {
+            if i > 0 && !lines[i].is_empty() { out.push(" ".repeat(inset)) }
+            out.push(p.prose(lines[i], mut open))
+            out.push("\n")
+        }
+    }
+    for n in row.notes { p.text(mut out, n, if beside { inset } else { below }) }
+}
+
+/// So much has to be left beside a name that is too long for its column.
+priv const MIN_BESIDE: u64 = 30

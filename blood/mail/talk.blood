@@ -1,0 +1,75 @@
+/// One connection between a keeper and who asks it: a line there and a line back. It never blocks, so each side waits only
+/// as long as it wants to.
+namespace mail
+
+priv const NS_IN_MS: u64 = 1_000_000
+priv const PIECE: u64 = 64 * 1024
+
+/// Whoever has it closes it.
+@derive(Copy)
+pub struct Talk { priv fd: i32 }
+
+/// Why there is no line.
+@derive(Eq, Show)
+pub enum Silence { Closed, Late, TooLong, Broke(str) }
+
+pub fn Silence.text(s: Silence) -> str {
+    match s {
+        .Closed => "keeper closed the connection",
+        .Late => "no reply before the deadline",
+        .TooLong => "a line is over 1 MiB",
+        .Broke(why) => "exchange failed: $why",
+    }
+}
+
+pub fn Talk.of(move fd: std.os.Fd) -> Talk { Talk { fd: std.os.into_raw(move fd) } }
+
+pub fn Talk.close(t: Talk) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(t.fd)) }
+
+/// Until `until`, by the clock that only goes forward.
+pub fn Talk.ready(t: Talk, what: i16, until: u64) needs { std.os.Libc, std.sys.Clock } fails { Silence } {
+    loop {
+        let n = std.os.term_poll(t.fd, what, left_ms(until)?)
+        if n > 0 { return }
+        if n < 0 && n != -std.os.EINTR { fail .Broke(std.os.Errno { code: -n }.message()) }
+    }
+}
+
+priv fn left_ms(until: u64) -> i32 needs { std.sys.Clock } fails { Silence } {
+    let now = std.sys.Clock.now()
+    if now >= until { fail .Late }
+    std.num.min((until - now + NS_IN_MS - 1) / NS_IN_MS, 1_000_000).to_i32()
+}
+
+priv fn silence(why: std.os.Errno) -> Silence {
+    if why.code == std.os.EPIPE || why.code == std.os.ECONNRESET || why.code == std.os.ENOTCONN { .Closed } else { .Broke(why.message()) }
+}
+
+/// With its end.
+pub fn Talk.line(t: Talk, until: u64) -> Vec<u8> needs { std.os.Libc, std.sys.Clock } fails { Silence } {
+    let came = std.bytes.Bytes.new()
+    loop {
+        let seen = came.len()
+        let fd = std.os.from_raw(t.fd)
+        let got = try came.read_from_fd_upto(fd, PIECE)
+        let _ = std.os.into_raw(move fd)
+        match got {
+            .Ok(0) => fail .Closed,
+            .Ok(_) => if came.view_of()[seen..].find_index({ b => b == '\n' }) is .Some(at) { return came.view_of()[..seen + at + 1].to_vec() },
+            .Err(why) => if why.code == std.os.EAGAIN { t.ready(std.os.POLLIN, until)? } else if why.code != std.os.EINTR { fail silence(why) },
+        }
+        if came.len() > MOST_LINE { fail .TooLong }
+        let _ = left_ms(until)?
+    }
+}
+
+pub fn Talk.says(t: Talk, line: str, until: u64) needs { std.os.Libc, std.sys.Clock } fails { Silence } {
+    let all = std.bytes.of_str(line)
+    let done: u64 = 0
+    while done < all.len() {
+        let fd = std.os.from_raw(t.fd)
+        let sent = try std.os.send(fd, all[done..])
+        let _ = std.os.into_raw(move fd)
+        match sent { .Ok(n) => done += n, .Err(why) => if why.code == std.os.EAGAIN { t.ready(std.os.POLLOUT, until)? } else { fail silence(why) } }
+    }
+}

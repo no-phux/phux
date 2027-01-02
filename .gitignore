@@ -58,3 +58,7 @@ __pycache__/
 # Plugin-local archives and integration records are user data, not source.
 /plugins/*/state/
 /examples/plugins/*/state/
+
+# The releases of SQLite and Lua, which `bun tools/main.ts blood-store` fetches.
+/blood/lua/vendor/
+/blood/store/vendor/

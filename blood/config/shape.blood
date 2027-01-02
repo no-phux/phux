@@ -1,0 +1,94 @@
+/// What a setting may hold. Each shape comes from a type in `keys/`, and the check, the help, the reference page and
+/// the JSON schema read nothing else.
+namespace config
+
+pub enum Shape {
+    Switch,
+    Text,
+    Number,
+    /// `name` is how a message calls it: `u16`.
+    Whole { name: str, high: u64 },
+    Maybe { of: Vec<Shape> },
+    Many { of: Vec<Shape> },
+    Named { of: Vec<Shape> },
+    Table { table: Table },
+    /// One of these words.
+    Word { name: str, doc: str, words: Vec<Word> },
+    /// The first of these that fits.
+    Either { name: str, doc: str, of: Vec<One> },
+    Anything,
+}
+
+/// One way to write a value that has several.
+pub struct One { pub shape: Shape, pub doc: str }
+
+pub struct Word { pub word: str, pub doc: str }
+
+pub struct Table {
+    pub name: str,
+    pub doc: str,
+    pub keys: Vec<Key>,
+    /// What every other key holds, where a person names keys.
+    pub others: Vec<Shape>,
+}
+
+/// When a new value counts.
+@derive(Copy, Eq, std.Show)
+pub enum Applies { LiveReload, NextAttach, NextSpawn }
+
+/// One key of a table.
+pub struct Key {
+    pub name: str,
+    /// As the field of its type says it.
+    pub doc: str,
+    pub shape: Shape,
+    pub needed: bool,
+    pub default: std.json.Value,
+    /// What holds when nobody says anything, where that is no value.
+    pub unset: str = "",
+    /// What the check lets through, where that is less than the type does.
+    pub low: i64,
+    pub high: i64,
+    /// The server reads it once, when it starts.
+    pub at_start: bool,
+    pub help: Option<Help>,
+}
+
+/// What a settings page says of a key.
+pub struct Help {
+    pub summary: str,
+    pub detail: str,
+    pub applies: Applies,
+    /// What the page lets a person choose, where that is less than the check does.
+    pub kind: str,
+}
+
+/// A type that a setting has.
+@deriver(config.derive_setting, attrs: config.About, uses: [
+    config.internal.key, config.internal.table, config.internal.choice, config.internal.word,
+    config.internal.take, config.internal.take_rest, config.internal.pair, config.internal.spread, config.internal.text, config.internal.said,
+])
+pub trait Setting {
+    fn shape() -> Shape
+    /// What holds when nobody says anything.
+    fn start() -> Self
+    /// What `value` says. It was checked before, and what does not fit anyway leaves the start.
+    fn read(value: toml.Value) -> Self
+    fn write(value: Self) -> std.json.Value
+}
+
+/// What a field of such a type says beside its type, its default and its comment.
+pub struct About {
+    /// The key, when that is not the name of the field with `-` for `_`.
+    pub key: str = "",
+    pub summary: str = "",
+    pub detail: str = "",
+    pub applies: str = "",
+    pub low: i64 = 0,
+    pub high: i64 = 0,
+    pub kind: str = "",
+    pub unset: str = "",
+    pub at_start: bool = false,
+    /// Every key that no other field has goes here.
+    pub rest: bool = false,
+}

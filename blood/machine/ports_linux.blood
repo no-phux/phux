@@ -1,0 +1,74 @@
+/// Ports on Linux: which sockets a program has open, and which of all sockets listen.
+namespace machine
+
+/// A socket that listens, by the number of its file.
+@derive(Eq, Show)
+priv struct Listens { inode: u64, port: u16, address: str, family: str }
+
+priv fn linux_ports(tree: [i32]) -> Option<Vec<Port>> needs { std.sys.Fs } {
+    let owners: std.BTreeMap<u64, i32> = std.BTreeMap.new()
+    for pid in tree {
+        let sockets = sockets_of(pid) ?? { if pid == tree[0] { return .None }; continue }
+        for inode in sockets { if (owners.get_cloned(inode) ?? pid) >= pid { owners.insert(inode, pid) } }
+    }
+    if owners.is_empty() { return .Some([]) }
+    let (ports, can_read): (Vec<Port>, bool) = ([], false)
+    // As the program itself sees the network.
+    for (table, family) in [("tcp", "ipv4"), ("tcp6", "ipv6")] {
+        let text = std.sys.Fs.read_text("/proc/${tree[0]}/net/$table") ?? { continue }
+        can_read = true
+        for one in listening(text, family) {
+            if owners.get_cloned(one.inode) is .Some(pid) { ports.push(Port { port: one.port, address: one.address.clone(), family: one.family.clone(), pid }) }
+        }
+    }
+    if can_read { .Some(ports) } else { .None }
+}
+
+priv fn sockets_of(pid: i32) -> Option<Vec<u64>> needs { std.sys.Fs } {
+    let files = std.sys.Fs.list("/proc/$pid/fd") ?? { return .None }
+    let out: Vec<u64> = []
+    for file in files { if socket_in(std.sys.Fs.read_link("/proc/$pid/fd/${file.name}") ?? { continue }) is .Some(inode) { out.push(inode) } }
+    .Some(out)
+}
+
+priv fn socket_in(link: str) -> Option<u64> {
+    if !link.starts_with("socket:[") || !link.ends_with("]") { return .None }
+    .Some(std.num.parse_u64(link[8..link.len() - 1]) ?? { return .None })
+}
+
+/// The rows of one table that listen. What is not as it should be is left out.
+priv fn listening(table: str, family: str) -> Vec<Listens> {
+    let out: Vec<Listens> = []
+    for line in table.split("\n") { if listens_in(line, family) is .Some(one) { out.push(one) } }
+    out
+}
+
+/// What the system calls a socket that listens.
+priv const LISTENS: str = "0A"
+
+priv fn listens_in(line: str, family: str) -> Option<Listens> {
+    let words = [word.clone() for word in line.split_whitespace()]
+    if words.len() < 10 || words[3] != LISTENS { return .None }
+    let inode = std.num.parse_u64(words[9]) ?? { return .None }
+    if inode == 0 { return .None }
+    let cut = words[1].find(":") ?? { return .None }
+    let port = std.num.parse_u64_radix(words[1][cut + 1..], 16) ?? { return .None }
+    if port > 0xffff { return .None }
+    .Some(Listens { inode, port: port.to_u16(), address: address_in(words[1][..cut], family)?, family: family.clone() })
+}
+
+/// The system writes each four bytes of it as one number, the lowest byte last.
+priv fn address_in(text: str, family: str) -> Option<str> {
+    let raw = std.enc.hex_decode_vec(text) ?? { return .None }
+    if raw.len() != (if family == "ipv4" { 4u64 } else { 16 }) { return .None }
+    address_of([raw[n / 4 * 4 + 3 - n % 4] for n in 0..raw.len()])
+}
+
+/// 4 or 16 bytes as an address is written.
+priv fn address_of(bytes: [u8]) -> Option<str> {
+    if bytes.len() == 4 { return .Some("${bytes[0]}.${bytes[1]}.${bytes[2]}.${bytes[3]}") }
+    if bytes.len() != 16 { return .None }
+    let all: [u8; 16] = [0; 16]
+    for n in 0..16 { all[n] = bytes[n] }
+    .Some(std.sys.Ipv6Addr.from_octets(all).text())
+}

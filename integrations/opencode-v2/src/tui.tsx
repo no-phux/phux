@@ -56,11 +56,18 @@ export default Plugin.define({
       append: "sidebar.content",
       render: (input) => <PhuxSidebar sessionID={input.sessionID} />,
     });
-    const stopPermission = ctx.data.on("permission.asked", (event) => active.ask(event.data.sessionID));
+    // OpenCode's question tool asks with a form.
+    const stopAsks = [
+      ctx.data.on("permission.asked", ({ data }) => active.ask(data.sessionID, data.id)),
+      ctx.data.on("permission.replied", ({ data }) => active.answered(data.sessionID, data.requestID)),
+      ctx.data.on("form.created", ({ data: { form } }) => active.ask(form.sessionID, form.id)),
+      ctx.data.on("form.replied", ({ data }) => active.answered(data.sessionID, data.id)),
+      ctx.data.on("form.cancelled", ({ data }) => active.answered(data.sessionID, data.id)),
+    ];
 
     return async () => {
       mail.stop();
-      stopPermission();
+      for (const stop of stopAsks) stop();
       removeSlot();
       removeSidebar();
       // Only at the end of the TUI itself is its screen gone by now.

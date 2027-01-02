@@ -10,6 +10,7 @@ pub enum Error {
     #[error("work store io: {0}")]
     Io(#[from] std::io::Error),
     /// SQLite refused a statement.
+    #[cfg(feature = "store")]
     #[error("work store: {0}")]
     Sqlite(#[from] rusqlite::Error),
     /// A stored JSON snapshot did not encode or decode.

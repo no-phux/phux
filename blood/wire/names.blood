@@ -1,0 +1,85 @@
+/// The rules for names that a creator or a plugin chooses, and for the few records that a shape says too little of.
+/// Each gives what is wrong. A valid name that nobody knows is ordinary data.
+namespace wire
+
+priv fn check_length(text: str, min: u64, max: u64) -> Option<str> {
+    if text.len() < min || text.len() > max { .Some("it is $min to $max bytes") } else { .None }
+}
+
+priv fn is_small(b: u8) -> bool { b >= 'a' && b <= 'z' }
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// Lower-case letters and digits, in groups joined by single hyphens.
+priv fn is_kebab(text: str) -> bool {
+    for group in text.split("-") {
+        if group.is_empty() { return false }
+        for b in std.bytes.of_str(group) { if !is_small(b) && !is_digit(b) { return false } }
+    }
+    true
+}
+
+priv fn check_creator_name(text: str) -> Option<str> {
+    if check_length(text, 3, 128) is .Some(why) { return .Some(why) }
+    let parts = text.split(".")
+    for part in parts {
+        if !is_kebab(part) || !is_small(part.byte(0)) { return .Some("it is two or more kebab-case parts with dots between them") }
+    }
+    if parts.len() < 2 { .Some("it is two or more kebab-case parts with dots between them") } else { .None }
+}
+
+priv fn check_flavor_name(text: str) -> Option<str> {
+    if check_length(text, 1, 64) is .Some(why) { return .Some(why) }
+    if is_kebab(text) { .None } else { .Some("it is kebab-case") }
+}
+
+priv fn check_external_id(text: str) -> Option<str> { check_length(text, 1, 256) }
+priv fn check_ask_id(text: str) -> Option<str> { check_length(text, 1, 128) }
+
+priv fn is_plugin_byte(b: u8) -> bool {
+    is_small(b) || is_digit(b) || (b >= 'A' && b <= 'Z') || b == '_' || b == '-' || b == ':' || b == '.'
+}
+
+priv fn check_plugin_id(text: str) -> Option<str> {
+    if check_length(text, 1, 120) is .Some(why) { return .Some(why) }
+    let only_dots = true
+    for b in std.bytes.of_str(text) {
+        if !is_plugin_byte(b) { return .Some("it is a plugin's manifest id") }
+        if b != '.' { only_dots = false }
+    }
+    if only_dots || std.text.ascii_lower_str(text) == "server" { .Some("it is a plugin's manifest id") } else { .None }
+}
+
+/// What Unicode calls a control character.
+priv fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7F && c < 0xA0) }
+
+priv fn check_tag_name(text: str) -> Option<str> {
+    if check_length(text, 1, 256) is .Some(why) { return .Some(why) }
+    let is_blank = true
+    for c in text.chars() {
+        let code: u32 = c
+        if is_control(code) { return .Some("it has no control character") }
+        // Unicode has more spaces than a keyboard.
+        if !std.text.is_whitespace(c) { is_blank = false }
+    }
+    if is_blank { .Some("it is not blank") } else { .None }
+}
+
+/// A client opens it when a person asks, so no other kind of address fits in one.
+priv fn check_web_link(text: str) -> Option<str> {
+    let not = "it is not a web address"
+    for b in std.bytes.of_str(text) { if b <= ' ' || b >= 0x7F { return .Some(not) } }
+    let start: u64 = if text.starts_with("https://") { 8 } else if text.starts_with("http://") { 7 } else { return .Some(not) }
+    if text.len() > 2048 || text.len() == start || text.byte(start) == '/' { .Some(not) } else { .None }
+}
+
+priv fn check_share(part: u16) -> Option<str> {
+    if part == 0 || part >= Share.WHOLE { .Some("it is 1 to 9999") } else { .None }
+}
+
+/// What a share is a part of.
+pub const Share.WHOLE: u16 = 10_000
+
+priv fn check_stack(s: Stack) -> Option<str> {
+    if s.blocks.len() > 65_535 { return .Some("it holds at most 65535 blocks") }
+    if s.front.to_u64() >= s.blocks.len() { .Some("its front is past the last block") } else { .None }
+}

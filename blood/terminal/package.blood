@@ -1,0 +1,16 @@
+/// The terminals of a server: programs that run in one, and their screens.
+Package {
+    name: "terminal"
+    version: "0.1.0"
+    caps: [.Env, .Fs]
+    test_caps: [.Env, .Fs, .Process, .Scheduler, .Clock, .Net, .Random, .Stdio, .Tty, .Db]
+    deps: [
+        Dep { name: "engine", source: .Path { path: "../engine" }, caps: [.Env] }
+        Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/image" } }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/vt" }, caps: [.Env] }
+    ]
+    ffi: Ffi {
+        symbols: ["phux_*", "kill", "tcgetpgrp", "memset", "prctl"]
+        common: Link { c_sources: ["child/child.c", "child/pass.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
+    }
+}

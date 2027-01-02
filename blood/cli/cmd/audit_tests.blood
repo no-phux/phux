@@ -1,0 +1,58 @@
+namespace phux.audit
+
+/// The first records of the log that the server in Rust made for crates/phux-server/tests/fixtures/frozen/audit-log.
+priv const KEY: str = "6c394301dbd0f86234d4040989eb95f689c7e0e1adcdf5648a536f3ab191baf8"
+priv const A: str = "{\"v\":1,\"seq\":0,\"ts\":\"2026-12-22T12:00:00.000Z\",\"host\":\"mini\",\"kind\":\"connection.open\",\"actor\":{\"credential\":null,\"principal\":null,\"subject\":null,\"on_behalf_of\":null,\"transport\":\"local\"},\"action\":\"open\",\"target\":null,\"outcome\":\"allowed\",\"detail\":{\"client\":1,\"uid\":1000,\"pid\":4321,\"source\":null},\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"hash\":\"99680f1df9be0b7a1eaa925db81a353b9e8da5721ca58c1dc9c7ec85c12d8659\",\"sig\":\"3sa2bYOoALN11NT88iM1Pp5Mtlx8wKTxnT8YZZZPDV01jBxUQbeQhbs9LWfme3z9UaSRxf6sWhJiQEkwF77bAw==\"}"
+priv const B: str = "{\"v\":1,\"seq\":1,\"ts\":\"2026-12-22T12:00:01.000Z\",\"host\":\"mini\",\"kind\":\"connection.open\",\"actor\":{\"credential\":\"sha256:01\",\"principal\":\"owner\",\"subject\":null,\"on_behalf_of\":null,\"transport\":\"quic\"},\"action\":\"open\",\"target\":null,\"outcome\":\"allowed\",\"detail\":{\"client\":2,\"uid\":null,\"pid\":null,\"source\":\"192.0.2.1:50000\"},\"prev\":\"99680f1df9be0b7a1eaa925db81a353b9e8da5721ca58c1dc9c7ec85c12d8659\",\"hash\":\"72d45c31dac8d458f681e3da4c9ccc2614d8d55938f757d8d87bd0587aa8573c\",\"sig\":\"ZbYOUZmBD/7r68GC2+v0xIIOU6IebfgYwy6gRv36Zuyq0XQId+j3MBoiQi8GJYzcACpgFVGEZanyJUuDPXLBDQ==\"}"
+priv const C: str = "{\"v\":1,\"seq\":2,\"ts\":\"2026-12-22T12:00:02.000Z\",\"host\":\"mini\",\"kind\":\"connection.refused\",\"actor\":{\"credential\":null,\"principal\":null,\"subject\":null,\"on_behalf_of\":null,\"transport\":\"quic\"},\"action\":\"open\",\"target\":null,\"outcome\":\"denied\",\"detail\":{\"source\":\"192.0.2.9\",\"reason\":\"token\"},\"prev\":\"72d45c31dac8d458f681e3da4c9ccc2614d8d55938f757d8d87bd0587aa8573c\",\"hash\":\"aa23739eb84b5fd6671596e728fa752c7cd4de1765a2199ce2f97d7ecb728186\",\"sig\":\"C76fA8HtUS1IrIZufAwvWxJjGzUd3u1ox1pxmWEBnH1YrS5MzlCBB9iU7JRY+JZBkpfvIJkZUSvZ9dTFyghQBA==\"}"
+
+priv fn checked(files: Vec<str>) -> Checked {
+    let done = Checked {}
+    let key = std.enc.hex_decode_vec(KEY) ?? []
+    for f in files { if done.failure is .None { done.read("f", std.bytes.of_str(f), key) } }
+    done
+}
+
+priv fn why(log: str) -> (Option<u64>, u64, str) {
+    match checked([log.clone()]).failure { .Some(f) => (f.seq, f.line, f.reason.clone()), .None => (.None, 0, "") }
+}
+
+test "what Rust's server wrote is verified, also over two files" {
+    let one = checked(["$A\n$B\n$C\n"])
+    assert one.failure is .None && one.records == 3 && one.first_seq == .Some(0) && one.last_seq == .Some(2) && one.from_genesis
+    assert checked(["$A\n", "$B\n$C\n"]) == one
+    let later = checked(["$B\n$C\n"])
+    assert later.failure is .None && later.records == 2 && !later.from_genesis
+}
+
+test "a record that was changed, left out or cut is named" {
+    assert why("$A\n${B.replace("192.0.2.1", "192.0.2.7")}\n$C\n") == (.Some(1), 2, "hash does not match the record")
+    assert why("$A\n$C\n") == (.Some(2), 2, "seq is not contiguous")
+    assert why("$A\n${B.replace("\"prev\":\"99", "\"prev\":\"98")}\n") == (.Some(1), 2, "prev does not match the previous record's hash")
+    assert why("$A\n{\"v\":1,\"seq\":1,\"ts") == (.Some(1), 2, "not a phux.audit/v1 record")
+    assert why(A.replace("connection.open", "something.else")) == (.None, 1, "not a phux.audit/v1 record")
+    assert why(A.replace("\"v\":1", "\"v\":2")) == (.Some(0), 1, "unknown schema version")
+}
+
+test "a record with a new hash still has no right signature" {
+    let r = record(std.bytes.of_str(A)) ?? { assert false; return }
+    r.outcome = "denied"
+    r.hash = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(r.canonical())))
+    assert why(std.json.encode(r)) == (.Some(0), 1, "signature does not verify")
+    r.sig = "@@"
+    assert why(std.json.encode(r)) == (.Some(0), 1, "signature is not base64")
+    assert checked([A]).failure is .None
+    let other = Checked {}
+    other.read("f", std.bytes.of_str(A), [0u8, 1u8])
+    assert other.failure is .Some(_)
+}
+
+/// The record that the control plane checks its own verifier against.
+test "the text that is hashed has its keys in order at every level" {
+    let line = "{\"v\":1,\"seq\":0,\"ts\":\"2026-11-09T12:00:00.000Z\",\"host\":\"mini\",\"kind\":\"command.refused\",\"actor\":{\"credential\":\"sha256:ab\",\"principal\":\"automation\",\"subject\":null,\"on_behalf_of\":null,\"transport\":\"quic\"},\"action\":\"KILL_RESOURCE\",\"target\":\"terminal:3\",\"outcome\":\"denied\",\"detail\":{\"client\":12,\"b\":\"é\\\"\\n\",\"a\":[true,null]},\"prev\":\"$GENESIS\",\"hash\":\"3e1e607a864291621bf521ee21c59661e36965e8aabb0d60c13276a007e1514d\",\"sig\":\"JUDfywXAqBgW4Tz0V+4Umn1xfyNjWSWGYyrQuoPsIDpdwOgN1ieGSpaKxsKEvI3E1qWhGvQl6VFWBnztMUrvCg==\"}"
+    let r = record(std.bytes.of_str(line)) ?? { assert false; return }
+    assert r.canonical() == "{\"action\":\"KILL_RESOURCE\",\"actor\":{\"credential\":\"sha256:ab\",\"on_behalf_of\":null,\"principal\":\"automation\",\"subject\":null,\"transport\":\"quic\"},\"detail\":{\"a\":[true,null],\"b\":\"é\\\"\\n\",\"client\":12},\"host\":\"mini\",\"kind\":\"command.refused\",\"outcome\":\"denied\",\"prev\":\"$GENESIS\",\"seq\":0,\"target\":\"terminal:3\",\"ts\":\"2026-11-09T12:00:00.000Z\",\"v\":1}"
+    let done = Checked {}
+    done.read("f", std.bytes.of_str(line), std.enc.hex_decode_vec("ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c") ?? [])
+    assert done.failure is .None && done.records == 1
+}
