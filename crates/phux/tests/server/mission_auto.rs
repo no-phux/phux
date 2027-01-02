@@ -228,9 +228,14 @@ fn one_of_two_boards_does_it() -> Tested {
         (second, first)
     };
     other.shows(&server, "&print=");
-    let args = json!({ "most": "1", "print": print_on(&other.page(&server)) });
     let mut owner = Client::new(&server.socket());
-    assert_eq!(press(&other, &mut owner, "auto", &args), None);
+    // A page from before task 1 began is refused, and then a person looks again.
+    until("it takes the switch", || {
+        let args = json!({ "most": "1", "print": print_on(&other.page(&server)) });
+        press(&other, &mut owner, "auto", &args)
+            .is_none()
+            .then_some(())
+    });
     other.shows(&server, "[Starts by itself]");
     had.shows(&server, "[Start the next by itself]");
     done(&server, "1");
