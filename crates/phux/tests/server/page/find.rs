@@ -107,9 +107,8 @@ fn a_page_is_looked_through_whole() {
     for one in [page, other] {
         call(client, one, "scroll", &to_top).unwrap();
     }
-    let clean = until("no trace of it", || {
-        let now = read(client, page, "look");
-        (now == read(client, other, "look")).then_some(now)
+    let clean = until_same("no trace of it", || {
+        (read(client, page, "look"), read(client, other, "look"))
     });
     assert_ne!(marked, clean, "the marks are drawn");
 }
@@ -213,29 +212,34 @@ fn a_search_of_everything_finds_words_in_documents() {
 fn nothing_stays_marked_once_nobody_looks() {
     let mut here = Here::new();
     let page = here.open("find");
+    // The same page, in which nobody looks for anything: a picture from before
+    // the search could be of a page that was not drawn to its end.
+    let other = here.open("find");
     let client = &mut here.client;
-    says(client, page, "0 top");
-    let stream = look(client, page, "image/png", pixels(400, 300, 100));
-    picture_of(client, stream, (400, 300));
-    let before = read(client, page, "look");
+    for one in [page, other] {
+        says(client, one, "0 top");
+        let stream = look(client, one, "image/png", pixels(400, 300, 100));
+        picture_of(client, stream, (400, 300));
+    }
+    let both = |client: &mut Client| (read(client, page, "look"), read(client, other, "look"));
+    until_same("the same page twice", || both(client));
     assert_eq!(find(client, page, "quick", 0), found(1, 1, false));
     until("a mark", || {
-        (read(client, page, "look") != before).then_some(())
+        let (marked, clean) = both(client);
+        (marked != clean).then_some(())
     });
-    let marked = read(client, page, "look");
     here.join();
     let client = &mut here.client;
     // Whoever comes back at once still has them.
     look(client, page, "image/png", pixels(400, 300, 100));
     let end = Instant::now() + Duration::from_secs(3);
     while Instant::now() < end {
-        assert_eq!(read(client, page, "look"), marked);
+        let (marked, clean) = both(client);
+        assert!(marked != clean, "the marks are gone");
     }
     here.join();
     let client = &mut here.client;
-    until("no trace of it", || {
-        (read(client, page, "look") == before).then_some(())
-    });
+    until_same("no trace of it", || both(client));
 }
 
 /// The film goes along with a page that is scrolled, on a dense display too, and
