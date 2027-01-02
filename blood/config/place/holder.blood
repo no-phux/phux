@@ -15,11 +15,14 @@ pub const ENDS_WITHIN: u64 = 300_000_000_000
 pub fn of(path: str) -> Option<Holder> needs { std.sys.Fs } {
     let file = place.at_end(path) ?? { return .None }
     let pid = listed(std.sys.Fs.read_text("/proc/locks") ?? { return .None }, file.dev, file.inode)?
-    let (status, stat) = (std.sys.Fs.read_text("/proc/$pid/status") ?? "", std.sys.Fs.read_text("/proc/$pid/stat") ?? "")
+    let (status, stat) = (said_of(pid, "status"), said_of(pid, "stat"))
     // One that is gone closed its files. If the lock is still there, a program that it started has a copy, and nobody knows for how long.
     if status.is_empty() { return .None }
     .Some(Holder { pid, is_ending: is_reported(status) || is_leaving(stat) })
 }
+
+/// Its name is in both, which can have any bytes.
+priv fn said_of(pid: u64, what: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read("/proc/$pid/$what") ?? []) }
 
 /// What `/proc/locks` says: `1: FLOCK  ADVISORY  WRITE 812 00:2a:5512 0 EOF`. Who only waits has an arrow before `FLOCK`.
 priv fn listed(text: str, dev: u64, inode: u64) -> Option<u64> {
