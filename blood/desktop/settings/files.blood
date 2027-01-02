@@ -124,7 +124,10 @@ priv fn got_file(mut s: State, f: desk.base.Facts, w: Which, text: Option<str>, 
         return
     }
     if had.how is .Held && !body.is_empty() && body == had.text { return }
+    let was_wrong = !read_now(s).fault.is_empty()
     s.holds(w, body)
+    // A switch that failed for a wrong line can be tried again.
+    if was_wrong && read_now(s).fault.is_empty() { s.plugin_fault = "" }
     match w {
         .Config => mend_desktop(mut s, f, body, mut out),
         .Own => flush_moved(mut s, f, mut out),
