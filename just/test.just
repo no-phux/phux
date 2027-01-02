@@ -102,8 +102,9 @@ test-archive: worktree-claim
         if [[ -n "$feats" ]]; then features+=(--features "${pkg}/${feats//+/,${pkg}/}"); fi
         targets+=(--test "$bin")
       done
-      # The tests of phux start it, and it is of another package.
-      targets+=(--bin phux-edge)
+      # The tests of phux start it, and it is of another package. Named for the
+      # archive, it would be built as a test and not be there as a program.
+      cargo build --workspace ${features[@]+"${features[@]}"} --bin phux-edge
       if [[ "${PHUX_E2E:-true}" == "true" ]]; then
         selection="$(bun tools/main.ts e2e-select)"
         eval "$selection"
