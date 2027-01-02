@@ -72,7 +72,6 @@ priv fn Manifest.startup_json(m: Manifest, s: Startup) -> std.json.Value {
     o.finish()
 }
 
-/// The rows as the server has them in its report, to see whether both mean the same.
 /// What the server says it runs. A plugin that an older command line can't know stands apart in `newer`: with it among
 /// the others, that one would take all of them for another configuration, and know of none how it is.
 pub struct Listed { pub known: std.json.Value, pub newer: std.json.Value }
@@ -91,6 +90,7 @@ priv fn listed_with(rows: Vec<Row>, own: Option<str>) -> Listed {
     Listed { known: source_json(known), newer: source_json(newer) }
 }
 
+/// The rows as the server has them in its report, to see whether both mean the same.
 pub fn source_json(rows: Vec<Row>) -> std.json.Value {
     let (each, entries, manifests): (Vec<std.json.Value>, Vec<std.json.Value>, Vec<std.json.Value>) = ([], [], [])
     for r in rows {

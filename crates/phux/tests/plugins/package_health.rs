@@ -298,7 +298,10 @@ fn real_private_hello_observes_runtime_retries_not_another_clients_native_activi
                 .iter()
                 .any(|row| row["entry_id"] == entry && row["activation"]["value"] == state)
         };
-        if is("retry", "backoff") && is("stopped", "stopped") && value["health"]["server"]["value"]["reload"] == "reconciled" {
+        if is("retry", "backoff")
+            && is("stopped", "stopped")
+            && value["health"]["server"]["value"]["reload"] == "reconciled"
+        {
             break value;
         }
         assert!(
