@@ -12,7 +12,7 @@ pub fn words(text: str) -> str {
     for c in text.chars() {
         let n: u32 = c
         if is_space(n) || is_control(n) { is_apart = true; continue }
-        if is_unseen(n) { continue }
+        if wire.is_unseen(n) { continue }
         if is_apart && !out.is_empty() { out.push_byte(' ') }
         is_apart = false
         if is_mark(n) { out.push_byte('\\') }

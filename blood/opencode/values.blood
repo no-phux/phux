@@ -35,10 +35,13 @@ priv fn either(one: Option<str>, other: Option<str>) -> Option<str> { if one is 
 /// A name, or another text that is one line and short.
 priv fn name(text: str) -> str { agents.one_line(text, agents.MOST_NAME) }
 
-/// A character that shows nothing and may change what stands around it.
+/// A character that shows nothing or may change what stands around it. Who allows a command by its text has to know of
+/// each, so joiners, other ends of a line, soft hyphens, fillers and what picks a form of a letter count too. What picks the
+/// form of a picture (U+FE00 to U+FE0F) doesn't: many pictures have one.
 priv fn is_unseen(c: u32) -> bool {
-    c < 0x20 || (c >= 0x7f && c < 0xa0) || c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
+    agents.is_control(c) || wire.is_unseen(c) || HIDES.any { one => c >= one.0 && c <= one.1 }
 }
+priv const HIDES: [(u32, u32); 9] = [(0xad, 0xad), (0x34f, 0x34f), (0x115f, 0x1160), (0x180b, 0x180f), (0x200c, 0x200d), (0x2028, 0x2029), (0x3164, 0x3164), (0xffa0, 0xffa0), (0xe0080, 0xe0fff)]
 
 /// `text` with everything in it to be seen. Its own lines and tabs stay.
 priv fn plain(text: str) -> str {

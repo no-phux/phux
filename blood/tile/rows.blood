@@ -20,7 +20,7 @@ pub fn Rows.of(text: str) -> Rows {
         starts.push(start)
         for c in lines[i].chars() {
             let n: u32 = c
-            if is_unseen(n) || (is_control(n) && n != '\t') { continue }
+            if wire.is_unseen(n) || (is_control(n) && n != '\t') { continue }
             let bytes: u64 = if n < 0x80 { 1 } else if n < 0x800 { 2 } else if n < 0x10000 { 3 } else { 4 }
             if out.len() - start + bytes > ROW { start = out.len(); starts.push(start) }
             out.push_scalar(n)
