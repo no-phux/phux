@@ -315,7 +315,7 @@ final class ShowAgent {
         all.append("Screen \(Int(size.width)) × \(Int(size.height)) points at \(Int(traits.displayScale))x, "
             + "\(traits.horizontalSizeClass == .regular ? "regular" : "compact") width, "
             + "safe area top \(Int(safe.top)), left \(Int(safe.left)), bottom \(Int(safe.bottom)), right \(Int(safe.right))")
-        all.append("\(traits.userInterfaceStyle == .dark ? "Dark" : "Light") look, text size \(traits.preferredContentSizeCategory.rawValue)"
+        all.append("\(traits.userInterfaceStyle == .dark ? "Dark" : "Light") look, text size \(traits.preferredContentSizeCategory.rawValue.replacing("UICTContentSizeCategory", with: ""))"
             + (UIAccessibility.isReduceMotionEnabled ? ", Reduce Motion on" : ""))
         return all
     }

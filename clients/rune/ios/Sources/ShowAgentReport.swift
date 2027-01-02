@@ -145,8 +145,8 @@ struct ShowAgentReport: Sendable {
 
     func notes(_ all: [Shown]) -> String {
         var lines = ["# Shown on the phone", ""]
-        lines.append("Somebody used Phux on their phone for \(Self.clock(length)), talked, and drew on the screen in red. "
-            + "Their words say what they want.")
+        lines.append("Somebody showed you Phux on their phone for \(Self.clock(length)). What they drew is red"
+            + (words.isEmpty ? "." : ", and their words say what they want."))
         lines += ["", "The files were handed over in this order. Their names mean nothing, so go by the order and by the number on each picture.", ""]
         lines.append("1. The overview: every picture, small, with its number and time.")
         lines.append("2. These notes.")
