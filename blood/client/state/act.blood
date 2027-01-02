@@ -15,6 +15,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .FindPaths { root, query, host } => c.find_paths(root, query, host),
         .Browse { path } => c.browse(path),
         .FindAgents => c.find_agents(),
+        .AskMissed { id } => c.ask_missed(id),
         // Also when no session is here.
         .Approve { id, yes } => c.decide_approval(id, yes),
         // Plugins and Lua run beside this client, and phux knows itself what server this is.
@@ -50,7 +51,13 @@ pub fn Core.act(mut c: Core, a: Action) {
 /// The actions that change only what this client shows.
 priv fn Core.act_on_view(mut c: Core, a: Action) {
     match a {
-        .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
+        .Show { overlay } => {
+            c.client.overlay = .Some(overlay.clone())
+            if overlay is .Confirm { yes, .. } {
+                if yes is .KillSession { c.ask_missed(c.client.session.id) }
+                if yes is .KillSessionId { id } { c.ask_missed(id) }
+            }
+        },
         .Dismiss => { c.client.overlay = .None; c.declined() },
         .SetCopy { copy } => {
             if c.client.copy is .None { if c.pane_at(copy.pane) is .Some(i) { c.client.panes[i].replica.screen.decompress_all_scrollback() } }

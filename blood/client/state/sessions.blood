@@ -28,11 +28,14 @@ pub fn Core.show_sessions(mut c: Core, l: bphux.server.Link, v: bphux.server.Vie
     c.place_projects()
 }
 
+/// None for one that is no longer there.
+pub fn Core.key_of_session(c: Core, id: u32) -> Option<bphux.server.Key> {
+    if c.link is .Some(l) { for s in l.sessions.lines { if id_of_key(s.key) == id { return .Some(s.key) } } }
+    if id == c.client.session.id { c.session() } else { .None }
+}
+
 /// Ends a session with everything in it, or with `empty` only one that holds nothing.
 pub fn Core.end_session(mut c: Core, id: u32, empty: bool) {
-    let key: Option<bphux.server.Key> = .None
-    if c.link is .Some(l) { for s in l.sessions.lines { if id_of_key(s.key) == id { key = .Some(s.key) } } }
-    if key is .None { if id == c.client.session.id { key = c.session() } }
-    let .Some(k) = key else { c.say(.Warning, "that session no longer exists; nothing changed"); return }
+    let .Some(k) = c.key_of_session(id) else { c.say(.Warning, "that session no longer exists; nothing changed"); return }
     if id == c.client.session.id { c.send_away([p.id.clone() for p in c.client.panes], bphux.server.end_session(k, empty)) } else { c.ask_server(bphux.server.end_session(k, empty)) }
 }

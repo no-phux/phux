@@ -150,6 +150,11 @@ async function keeps(p: Person): Promise<void> {
   const asked = await p.phux(["kill", "kept"]);
   same("a kill that nobody agreed to", [asked.code, asked.out], [2, ""]);
   has("what goes with the session", asked.err, "and a page (The [31mBoard): ");
+  // The apps read from there what to ask the server for.
+  const listed = JSON.parse((await p.does("plugin", "list", "--json")).out) as { keeps?: unknown };
+  same("what the apps are told of it", listed.keeps, [
+    { plugin: "The \u001b[31mBoard", key, title: "a page", line: key },
+  ]);
   await p.does("kill", "--yes", "kept");
   await p.does("plugin", "unlink", "example.keeps");
 }

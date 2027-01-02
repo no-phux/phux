@@ -38,7 +38,7 @@ priv fn judged(socket: Option<str>) -> Seen needs { phux.Io } fails { config.Tro
     Seen { health: plugin.health(rows, store, server), rows, all: k.all, packages }
 }
 
-priv fn list(mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+priv fn list(mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
     let s = seen(out)?
     if out.json { out.answer(s.listed()); return }
     if s.health.plugins.is_empty() { out.line("No plugins configured. Install one with `phux plugin install SOURCE`.") }
@@ -79,7 +79,7 @@ priv const FIELDS: [str; 19] = [
     "startup", "actions", "events", "panes", "links", "profiles", "ui",
 ]
 
-priv fn Seen.listed(s: Seen) -> Listed {
+priv fn Seen.listed(s: Seen) -> Listed needs { phux.Io, plugin.Carried } {
     let plugins: Vec<std.json.Value> = []
     for p in s.health.plugins {
         let v: std.json.Value = .Null
@@ -98,10 +98,11 @@ priv fn Seen.listed(s: Seen) -> Listed {
         .Ok(store) => Observer { available: true, reason: "read-only package owner observed current intent", diagnostics: store.notes.clone() },
         .Err(e) => Observer { available: false, reason: e.text(), diagnostics: [] },
     }
-    Listed { plugins, health: s.health.json(), package_observer: observer }
+    let keeps = [Kept { plugin: k.plugin.clone(), key: k.keep.key.clone(), title: k.keep.title.clone(), line: k.keep.line.clone() } for k in plugin.keepers(s.all, phux.VERSION)]
+    Listed { plugins, keeps, health: s.health.json(), package_observer: observer }
 }
 
-priv fn inspect(name: Option<str>, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+priv fn inspect(name: Option<str>, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
     let s = seen(out)?
     if name is .Some(said) {
         s.health.plugins = [p.clone() for p in s.health.plugins if p.row.id == .Some(said.clone()) || p.row.at == said]
