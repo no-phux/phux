@@ -1,7 +1,8 @@
 //! A photo and two videos, attached as a person does it: the paperclip, the
-//! system's menu and its photo picker. Those run in other processes, which
+//! system's menu and its photo picker. And the settings, shown to an agent. Those run in other processes, which
 //! only an `XCUITest` can touch. What comes of it is read on the server.
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -41,8 +42,44 @@ impl Lane {
         let large = self.large(&video)?;
         let all = [&photo, &video, &large].map(|path| text(path));
         self.simctl_with(&["addmedia", &udid, &all[0], &all[1], &all[2]], 120, 1)?;
+        self.labs()?;
         self.pick()?;
+        self.shown()?;
         self.typed()
+    }
+
+    /// Show Agent is there for whoever turned it on.
+    fn labs(&self) -> Result<()> {
+        let documents = self.documents()?;
+        let home = documents.parent().context("no app container")?;
+        let folder = home.join(".config/phux");
+        fs::create_dir_all(&folder)?;
+        let mut file = fs::File::options()
+            .create(true)
+            .append(true)
+            .open(folder.join("config.toml"))?;
+        Ok(file.write_all(b"\n[labs]\nshow-agent = true\n")?)
+    }
+
+    /// Keeps what Show Agent brought to the server, for whoever looks at the run.
+    fn shown(&self) -> Result<()> {
+        let kept = self.out.join("show-agent");
+        fs::create_dir_all(&kept)?;
+        let mut folders = vec![self.scratch.join("data")];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder)? {
+                let path = entry?.path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let named = path.extension().is_some_and(|e| e == "md" || e == "jpg");
+                if named && path.components().any(|part| part.as_os_str() == "uploads") {
+                    fs::copy(&path, kept.join(path.file_name().context("no name")?))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// As an iPhone's camera writes one.
@@ -135,7 +172,7 @@ impl Lane {
         self.run(&strings(line), 900, Some(&env)).map(drop)
     }
 
-    /// The places of all three are in a pane, where the shell waits for the rest.
+    /// The places of all that was attached and shown are in a pane, where the shell waits for the rest.
     fn typed(&mut self) -> Result<()> {
         let phux = text(&self.phux);
         let socket = text(&self.scratch.join("phux2.sock"));
@@ -147,7 +184,8 @@ impl Lane {
             .split_whitespace()
             .collect();
         let places = screen.matches("phux-upload-").count();
-        ensure!(places >= 3, "{places} of 3 places were typed into the pane");
+        // Three files, and at least an overview, notes and a picture.
+        ensure!(places >= 6, "{places} of 6 places were typed into the pane");
         Ok(())
     }
 }
