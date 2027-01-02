@@ -20,6 +20,8 @@ pub struct Client {
     pub viewer: edge.Viewer,
     /// It was started in or for a block that it is not in, so nobody can say that a person asks.
     pub has_left: bool = false,
+    /// A program that makes blocks here asks by it, such as a board that looks how its tasks go.
+    pub is_of_a_maker: bool = false,
     /// The blocks that it may be in, as nobody can say whether it is.
     pub may_be_in: Vec<str> = [],
     /// What it hears of.
@@ -42,23 +44,6 @@ pub struct Client {
     pub guest: Option<Guest> = .None,
     /// How much it typed, for when it comes back on another connection.
     pub typing: Typing,
-}
-
-/// Who connects, as far as the system says it.
-pub struct Peer {
-    /// The first processes of the sessions that it runs in, the nearest first.
-    pub leaders: Vec<wire.ProcIdentity> = [],
-    /// Itself and the processes that it was started by, the nearest first.
-    pub above: Vec<wire.ProcIdentity> = [],
-    /// The numbers of such first processes that can not be told from later ones with the same number.
-    pub unread: Vec<i32> = [],
-    /// Whether all of its ancestors could be seen.
-    pub is_certain: bool = true,
-    pub has_left: bool = false,
-    /// This server started it for a block. In none that is known it is one whose block is gone, and nobody can say who asks.
-    pub is_of_a_run: bool = false,
-    /// Set if it comes from another computer. Then nothing else here is about it.
-    pub guest: Option<Guest> = .None,
 }
 
 pub struct Host {
@@ -249,7 +234,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
     let client = Client {
         id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left || block is .None && peer.is_of_a_run,
-        may_be_in: if block is .None { h.may_be_led_by(peer.unread) } else { [] },
+        is_of_a_maker: peer.is_of_a_maker, may_be_in: if block is .None { h.may_be_led_by(peer.unread) } else { [] },
         viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(), typing: move typing,
     }
     // Who can't say yes to a link does not count as someone to ask.

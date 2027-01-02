@@ -31,7 +31,12 @@ impl Board {
     }
 
     pub fn of(made: &Value) -> Tested<Self> {
-        assert_eq!(made["block"]["creator"], "phux.mission", "{made}");
+        // That of the plugin, or the one that phux in Rust has in it.
+        let creator = made["block"]["creator"].as_str();
+        assert!(
+            matches!(creator, Some("sh.phux.mission" | "phux.mission")),
+            "{made}"
+        );
         assert_eq!(made["session"], "work", "{made}");
         let block: BlockKey = serde_json::from_value(made["block"]["id"].clone())?;
         let at = format!("@{}", made["terminal_id"]);
@@ -144,6 +149,7 @@ fn who_has_only_the_board_does_not_change_the_session() -> Tested {
     let host = Host::new(&["/no/such/browser".to_owned()])?;
     let here = &host.here;
     turn_on(here.home.path());
+    here.does(&["config", "reload"])?;
     here.does(&["mission", "new", "Ship it", "-s", "work"])?;
     here.does(&["mission", "add", "a"])?;
     let open = ["mission", "board", "-s", "work", "--json"];

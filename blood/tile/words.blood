@@ -1,0 +1,31 @@
+/// What somebody else wrote, as part of a creator's own document.
+namespace tile
+
+/// `text` as plain words of a Markdown document. It is for a title, a name or a message that anybody chose: nothing in it is
+/// a mark, a link or the end of a line, so it can stand in a line, a table cell and the words of a link.
+///
+/// A document in `text/markdown;by=creator` can have buttons. Put everything in it through this that is not the creator's
+/// own; a quote is not enough.
+pub fn words(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let is_apart = false
+    for c in text.chars() {
+        let n: u32 = c
+        if is_space(n) || is_control(n) { is_apart = true; continue }
+        if is_unseen(n) { continue }
+        if is_apart && !out.is_empty() { out.push_byte(' ') }
+        is_apart = false
+        if is_mark(n) { out.push_byte('\\') }
+        out.push_scalar(n)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// What Markdown reads as more than itself. The last ones begin a list or a link that is written out.
+priv const MARKS: str = "\\`*_{}[]<>()#|~!&=$^+-.:@/"
+
+priv fn is_mark(c: u32) -> bool { for one in MARKS.chars() { let n: u32 = one; if n == c { return true } }; false }
+
+priv fn is_space(c: u32) -> bool {
+    c == ' ' || (c >= 9 && c <= 13) || c == 0x85 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}

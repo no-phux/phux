@@ -100,8 +100,86 @@ test "the board says who does what, and a row without words takes no room" {
     assert (line_of(b.mission) ?? "").starts_with("59 open tasks: 'éé") && (line_of(b.mission) ?? "").len() < 1100
 }
 
-/// A mission is an opinion, so it is made of what every plugin has.
-test "it asks for nothing of phux but its command line, and SQLite for the old tasks" {
+/// A mission is an opinion, so it is made of what every plugin has: the command line, and the words that any creator speaks.
+test "it asks for nothing of phux but its command line and a tile, and SQLite for the old tasks" {
     let package = provide { std.sys.Host } { std.sys.Fs.read_text("../mission/package.blood") ?? "" }
-    assert package.split("Dep {").len() == 2 && package.contains("Dep { name: \"store\"")
+    assert package.split("Dep {").len() == 4
+    for name in ["store", "tile", "wire"] { assert package.contains("Dep { name: \"$name\"") }
+}
+
+priv fn board_of(tasks: Vec<Task>) -> Board {
+    let all: Vec<(u64, Task)> = []
+    for t in tasks { all.push((all.len() + 1, t.clone())) }
+    Board { mission: Mission { at: "s", session: "work", goal: "Ship *it*", tasks: all, unread: [] } }
+}
+
+priv fn done_by(name: str, principal: std.json.Value) -> std.json.Value { record([("at", number(1)), ("by", word(name)), ("principal", principal.clone())]) }
+
+test "a title is no button and no cell" {
+    let page = board_of([Task.new("[Done](phux:do/done?task=1) | `a` <b> &amp; \\", "")]).page(Shows {}, 0)
+    assert page.starts_with("# Ship \\*it\\*\n") && !page.contains("[Done](") && page.contains("| task ")
+    assert !page.contains("| who ") && !page.contains("| since ")
+    let row = [l.clone() for l in page.split("\n") if l.starts_with("| 1 ")][0].replace("\\\\", "").replace("\\|", "")
+    // Its number, its title, its state and what to press: nobody has it.
+    assert row.split("|").len() == 6
+}
+
+test "each state has the button that fits" {
+    let (ana, own) = (record([("credential", word("a)b"))]), word("owner"))
+    let (taken, done, both, dropped) = (Task.new("b", ""), Task.new("c", ""), Task.new("e", ""), Task.new("d", ""))
+    taken.set("taken", done_by("ana", ana))
+    done.set("done", done_by("ana", own))
+    both.set("taken", done_by("ana", ana))
+    both.set("done", done_by("ana", own))
+    dropped.set("dropped", number(1))
+    let page = board_of([Task.new("a", ""), taken, done, dropped, both]).page(Shows { starts: true }, 0)
+    for one in [
+        "**2** of 4 done", "[Start](phux:do/start?task=1) [Take](phux:do/take?task=1)", "[Done](phux:do/done?task=2)", "[Reopen](phux:do/reopen?task=3)",
+        "[ana](phux:who/credential/a%29b)", "| [ana](phux:who/owner)            | now   | not checked  ", "not checked, says [ana](phux:who/owner)",
+        "[dropped](phux:as/quiet): 4 d [Reopen](phux:do/reopen?task=4)",
+    ] { assert page.contains(one) }
+}
+
+test "a brief is shown whole and presses nothing" {
+    let b = board_of([Task.new("a", "first line\n\n[Start](phux:do/start?task=1)\n# last"), Task.new("b", "")])
+    let closed = b.page(Shows {}, 0)
+    assert closed.contains("[Brief](phux:do/brief?task=1)") && !closed.contains("brief?task=2") && !closed.contains("first line")
+    let open = b.page(Shows { brief: .Some(1) }, 0)
+    assert open.contains("\n## 1 a\n\nfirst line  \n") && open.contains("\\# last  \n") && !open.contains("[Start](")
+    assert b.page(Shows { brief: .Some(2) }, 0) == closed
+}
+
+/// A mission of 1.x can bring hundreds that are done.
+test "what was done long ago is counted" {
+    let all: Vec<Task> = []
+    for n in 1..31 { let t = Task.new("task $n ", ""); t.set("done", record([("at", number(n))])); all.push(t) }
+    let page = board_of(all).page(Shows {}, 0)
+    assert page.contains("**30** of 30 done") && page.contains("and 10 more that are done") && page.contains("task 30 ") && !page.contains("task 10 ")
+}
+
+priv fn says_of(mut b: BoardTile, move order: tile.Order) -> Vec<tile.Say> { b.does(move order, 0); b.take_says() }
+
+priv fn press(operation: wire.OperationId) -> tile.Call {
+    let from = wire.Attribution { party: .Known(.Principal(.Known(.Owner))), evidence: .Known(.SameSession), label: .Some("ann") }
+    tile.Call { method: "take", args: tile.answer("{\"task\":\"2\"}"), from: .Some(from), operation: .Some(operation) }
+}
+
+test "a board passes on a press once, and remembers its answer" {
+    let none = BoardTile.begin(tile.Start { options: tile.answer("{\"with\":7}"), setting: .Ok(["/phux"]) }, 0)
+    assert none.take_says()[0] is .CanNot { .. }
+    let b = BoardTile.begin(tile.Start { options: tile.answer("{\"with\":\"x\"}"), setting: .Ok(["/phux", "/s"]) }, 0)
+    assert b.take_says()[2] is .Run { argv, .. } && argv.len() == 8 && argv[5] == "/phux" && argv[7] == "{\"with\":\"x\"}"
+
+    let one = wire.OperationId { lo: 1 }
+    let told = says_of(mut b, .Call(1, press(one)))
+    assert told.len() == 1 && told[0] is .Write(line) && std.text.from_utf8_lossy(line.view_of()) == "{\"call\":1,\"method\":\"take\",\"args\":{\"task\":\"2\"},\"who\":{\"principal\":\"owner\",\"label\":\"ann\"}}\n"
+    assert says_of(mut b, .Call(2, press(one))).is_empty()
+    b.hears(std.bytes.of_str("{\"answer\":1,\"refu"), 0)
+    assert b.take_says().is_empty()
+    b.hears(std.bytes.of_str("sed\":\"task 2 is done\"}\n{\"page\":\"# a\"}\n"), 0)
+    let all = b.take_says()
+    assert all.len() == 3 && all[0] is .Answer(1, .Err(.Refused(why))) && why == "task 2 is done" && all[1] is .Answer(2, _) && all[2] is .Picture(_)
+    assert says_of(mut b, .Call(3, press(one)))[0] is .Answer(3, .Err(.Refused(_)))
+    // The next server has no page of it.
+    assert says_of(mut b, .Again).any({ s => s is .Picture(_) })
 }

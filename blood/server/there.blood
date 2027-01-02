@@ -1,0 +1,24 @@
+/// Who connects, and for whom the server goes on.
+namespace phuxd
+
+/// Who connects, as far as the system says it.
+pub struct Peer {
+    /// The first processes of the sessions that it runs in, the nearest first.
+    pub leaders: Vec<wire.ProcIdentity> = [],
+    /// Itself and the processes that it was started by, the nearest first.
+    pub above: Vec<wire.ProcIdentity> = [],
+    /// The numbers of such first processes that can not be told from later ones with the same number.
+    pub unread: Vec<i32> = [],
+    /// Whether all of its ancestors could be seen.
+    pub is_certain: bool = true,
+    pub has_left: bool = false,
+    /// This server started it for a block. In none that is known it is one whose block is gone, and nobody can say who asks.
+    pub is_of_a_run: bool = false,
+    /// A program that makes blocks here started it, or is it.
+    pub is_of_a_maker: bool = false,
+    /// Set if it comes from another computer. Then nothing else here is about it.
+    pub guest: Option<Guest> = .None,
+}
+
+/// A program that makes blocks, such as a board that looks how its tasks go, is nobody, unless it shows a person something.
+pub fn Host.has_somebody(h: Host) -> bool { h.clients.any({ c => !c.is_of_a_maker || if c.shown.visible is .Some(all) { !all.is_empty() } else { false } }) }

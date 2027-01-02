@@ -1,0 +1,34 @@
+/// `phux mission board`: the board as a tile.
+namespace mission
+
+/// The integration that its buttons start: the named one, else the only one. Without one it has no such button.
+priv fn Phux.starter(p: Phux, named: Option<str>) -> Option<str> needs { Io } fails { No } {
+    // Programs here say nothing of another computer.
+    if !p.there.is_empty() { return named.clone() }
+    let ids = p.integrations() catch { why => if named is .None { return .None } else { fail why } }
+    let Option.Some(one) = named else { return if ids.len() == 1 { .Some(ids[0].clone()) } else { .None } }
+    if ids.contains(one) { return .Some(one.clone()) }
+    fail no("usage_error", "there is no integration ${quoted(one)}", "`phux launch --list` names them", 2)
+}
+
+/// Where it goes: beside the pane that this is typed in, if that is in the session, else into a tab of its own.
+priv fn Phux.place(p: Phux, w: World, m: Mission) -> (str, str) fails { No } {
+    if text(w.me.block, "session") == .Some(m.at.clone()) { return ("--target", p.target("^${text(w.me.block, "id") ?? ""}")) }
+    if p.there.is_empty() { return ("--session", m.session.clone()) }
+    // A session there can't be named, only what is in it.
+    for b in w.blocks { if text(b, "session") == .Some(m.at.clone()) && text(at(b, "place"), "kind") == .Some("tab") { return ("--target", p.target("^${text(b, "id") ?? ""}")) } }
+    fail no("no_such_target", "the session ${quoted(m.session)} has nothing that a board can stand beside", "run `phux mission board` there")
+}
+
+priv fn open_board(p: Phux, w: World, m: Mission, named: Option<str>, out: Out) -> u8 needs { Io } fails { No } {
+    let with = p.starter(named)?
+    let options = record([])
+    if with is .Some(one) { options = mission.with(options, "with", word(one)) }
+    if p.there.is_empty() { options = mission.with(options, "folder", word(p.folder)) }
+    let (flag, of) = p.place(w, m)?
+    let made = p.ask(["resource", "open", KIND.clone(), "--json", "--options", std.json.encode(options), flag, of])?
+    if out.json { out.answer(made); return 0 }
+    out.line("@${count(made, "terminal_id") ?? 0}")
+    if with is .None { out.hint("`--with INTEGRATION` gives it a button that starts an agent") }
+    0
+}

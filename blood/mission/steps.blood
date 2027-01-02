@@ -8,6 +8,8 @@ pub enum Step {
     Say { by: Option<str>, text: str },
     /// This block does it from now on.
     Take { block: std.json.Value },
+    /// A person does it, in no block.
+    TakeBy { by: str, principal: std.json.Value },
     /// Written before the agent is asked for. `doer` is the block that does it already, and `lost` the start that was seen
     /// without an answer.
     Begin { operation: str, at: u64, seen: Option<str>, doer: Option<str>, lost: Option<str> },
@@ -23,6 +25,12 @@ pub fn Task.takes(mut t: Task, n: u64, step: Step) needs { std.sys.Clock } fails
     match step {
         .Say { by, text } => t.say(by, text),
         .Take { block } => { t.is_to_do(n)?; t.is_done_by(block) },
+        .TakeBy { by, principal } => {
+            t.is_to_do(n)?
+            t.set("taken", record([("at", number(now())), ("by", word(by)), ("principal", principal.clone())]))
+            t.set("block", .Null)
+            t.set("starting", .Null)
+        },
         .Begin { operation, at, seen, doer, lost } => {
             t.is_to_do(n)?
             t.is_free(n, doer, lost)?

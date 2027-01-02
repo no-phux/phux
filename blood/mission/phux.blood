@@ -33,6 +33,9 @@ priv fn Phux.new(there: str, prefix: str) -> Phux needs { Io } {
     Phux { program: if program.is_empty() { "phux" } else { program }, there: there.clone(), prefix: prefix.clone(), folder: if typed.is_empty() { std.sys.cwd() ?? "/" } else { typed } }
 }
 
+/// For a program that the server runs, and nobody typed.
+pub fn Phux.behind(program: str) -> Phux { Phux { program: program.clone(), there: "", prefix: "", folder: "/" } }
+
 /// What it says, or why not, with its own code.
 pub fn Phux.run(p: Phux, words: [str], input: str = "") -> str needs { Io } fails { No } {
     let argv: Vec<str> = [p.program.clone()]
@@ -121,10 +124,14 @@ pub fn Phux.look(p: Phux) -> World needs { Io } fails { No } {
     let all: Vec<str> = ["ls", "--json"]
     if !p.there.is_empty() { for w in ["--remote", p.there.clone()] { me.push(w.clone()); all.push(w.clone()) } }
     let who = p.ask(me)?
-    let ls = p.ask(all)?
+    p.world(p.ask(all)?, Me { block: at(who, "block"), person: person(who, p.there.is_empty()) })
+}
+
+/// What `phux ls` said.
+pub fn Phux.world(p: Phux, ls: std.json.Value, move me: Me) -> World {
     let sessions = [(text(s, "key") ?? "", text(s, "name") ?? "") for s in items(at(ls, "sessions"))]
     let ephemeral = [text(s, "key") ?? "" for s in items(at(ls, "sessions")) if text(s, "lifetime") == .Some("ephemeral")]
-    World { prefix: p.prefix.clone(), ephemeral, me: Me { block: at(who, "block"), person: person(who, p.there.is_empty()) }, sessions, blocks: [p.as_here(b, "at") for b in items(at(ls, "blocks"))] }
+    World { prefix: p.prefix.clone(), ephemeral, me: move me, sessions, blocks: [p.as_here(b, "at") for b in items(at(ls, "blocks"))] }
 }
 
 priv fn person(who: std.json.Value, is_here: bool) -> Option<(str, std.json.Value)> needs { std.sys.Env } {

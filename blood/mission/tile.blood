@@ -1,0 +1,160 @@
+/// The board of a mission as a tile of the server.
+///
+/// It shows the mission of the session that it is in, so moving it is all there is to setting it up. It keeps nothing: a
+/// program of its own (`works`) looks and presses, and this passes on what both sides say.
+namespace mission
+
+/// What it is called on the command line of phux.
+pub const KIND: str = "sh.phux.mission/board"
+priv const PAGE: str = "page"
+/// All words in it are its own or were made plain, so its buttons work.
+priv const OWN: str = "text/markdown;by=creator"
+/// Presses whose answer is remembered, for whoever asks again.
+priv const ANSWERS: u64 = 64
+
+/// It acts for whoever presses, as the owner. So what a method needs is what the same change needs of a client, in the
+/// session and not only on the board: `organize`, and `create` to start an agent.
+priv const DECLARATION: str = r#"{"name":"sh.phux.mission","version":"1","contract":1,"flavors":[{"name":"board","title":"Mission board",
+"open_need":{"verbs":["create","observe","organize"]},"options_format":"application/json",
+"options_schema":"{\"type\":\"object\",\"properties\":{\"with\":{\"type\":\"string\"},\"folder\":{\"type\":\"string\"}},\"required\":[],\"additionalProperties\":false}",
+"outputs":[{"name":"page","delivery":"snapshot","formats":["text/markdown;by=creator","text/markdown"],"watch":{"verbs":["observe"]}}],
+"methods":[METHODS],
+"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":true,"controllable":false,"ends_with":"server","holds_server":false,"converses":false}}]}"#
+
+/// Each takes the number of a task, as a text, as a button says every value.
+priv const ARGS: str = r#"{\"type\":\"object\",\"properties\":{\"task\":{\"type\":\"string\"}},\"required\":[\"task\"]}"#
+
+priv fn method(name: str, needs: str) -> str {
+    "{\"name\":\"$name\",\"effect\":\"write\",\"need\":{\"verbs\":[$needs]},\"on_session\":true,\"args_schema\":\"$ARGS\",\"repeat\":\"once\",\"timeout_ms\":30000}"
+}
+
+priv fn declared() -> str {
+    let all: Vec<str> = [method("start", "\"create\",\"organize\"")]
+    for name in ["take", "done", "reopen", "brief"] { all.push(method(name, "\"organize\"")) }
+    std.text.join(DECLARATION.split("\n"), "").replace("METHODS", std.text.join(all, ","))
+}
+
+/// One press. Asked again under the same name it is the same one.
+priv struct Press { n: u64, operation: Option<wire.OperationId>, waits: Vec<u64>, answer: Option<std.json.Value> = .None }
+
+pub struct BoardTile {
+    priv presses: Vec<Press> = [],
+    priv last: u64 = 0,
+    /// What its program said, up to the end of a line.
+    priv held: std.bytes.Bytes,
+    priv page: Option<Vec<u8>> = .None,
+    /// The server has not taken the last page yet.
+    priv is_busy: bool = false,
+    /// The server does not have what is here.
+    priv is_new: bool = false,
+    priv says: Vec<tile.Say> = [],
+}
+
+priv fn options_of(given: wire.Opaque) -> std.json.Value fails { tile.NotRun } {
+    let v = tile.fields(given, ["with", "folder"])?
+    let _ = tile.text_of(v, "with")?
+    let _ = tile.text_of(v, "folder")?
+    v
+}
+
+impl tile.Tile for BoardTile {
+    fn folder() -> str { "missions" }
+    fn declaration() -> str { declared() }
+
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) { (saved.clone(), wire.StartSummary { argv: [] }) }
+
+    fn begin(start: tile.Start, now: u64) -> Self {
+        let b = BoardTile { held: std.bytes.Bytes.new() }
+        let options = match try options_of(start.options) { .Ok(v) => v, .Err(no) => { b.says.push(.CanNot { stage: "options", why: no.why }); return b } }
+        let setting = match start.setting { .Ok(all) => all.clone(), .Err(no) => { b.says.push(.CanNot { stage: "setting", why: no.why.clone() }); return b } }
+        b.says.push(.Started)
+        b.tells_status()
+        b.says.push(.Run { argv: [setting[0].clone(), "creator", "mission", "--", WORKS.clone(), setting[0].clone(), start.key.block.text(), std.json.encode(options)], files: [] })
+        b
+    }
+
+    fn does(mut t: Self, move order: tile.Order, now: u64) {
+        match move order {
+            .Call(number, call) => t.pressed(number, call),
+            .Watched(_, watched) => t.tells(record([("watched", flag(watched))])),
+            .Taken(_) => t.is_busy = false,
+            .Again => { t.is_busy = false; t.is_new = true; t.tells_status(); t.tells(record([("watched", flag(false))])) },
+            .Input(given) => if given.operation is .Some(operation) { t.says.push(.Taken { operation, no: .Some(.Refused("a mission board takes no keys")) }) },
+            .Stop(_) => { t.says.push(.Over(.Finished(wire.OutcomeFinished { ok: true }))); return },
+            .Ended { never, .. } => { t.says.push(.Note("a mission board ended: ${never ?? "its program did"}")); t.says.push(.Over(.Finished(wire.OutcomeFinished { ok: false }))); return },
+            _ => {},
+        }
+        t.show()
+    }
+
+    fn hears(mut t: Self, bytes: [u8], now: u64) {
+        t.held.push_bytes(bytes)
+        while t.held.view_of().find_index({ b => b == '\n' }) is .Some(end) {
+            let line = std.text.from_utf8_lossy(t.held.view_of()[..end])
+            t.held.consume(end + 1)
+            t.heard(std.json.Value.parse(line) ?? .Null)
+        }
+        t.show()
+    }
+
+    fn due(t: Self) -> u64 { tile.NEVER }
+    fn wakes(mut t: Self, now: u64) {}
+    fn take_says(mut t: Self) -> Vec<tile.Say> { std.mem.take(mut t.says) }
+}
+
+priv fn BoardTile.tells_status(mut b: BoardTile) { b.says.push(.Status(wire.Status { title: .Some("Mission board") })) }
+
+priv fn BoardTile.tells(mut b: BoardTile, v: std.json.Value) { b.says.push(.Write(std.bytes.Bytes.from_vec(std.bytes.of_str("${std.json.encode(v)}\n")))) }
+
+/// Who asks, as its program reads it. Empty when phux can't tell.
+priv fn asker_of(from: Option<wire.Attribution>) -> std.json.Value {
+    let .Some(a) = from else { return record([]) }
+    let who = match a.party.known() {
+        .Some(.Principal(p)) => match p.known() {
+            .Some(.Owner) => record([("principal", word("owner"))]),
+            .Some(.Credential(id)) => record([("principal", record([("credential", word(id.clone()))]))]),
+            _ => record([]),
+        },
+        .Some(.Block(b)) => record([("block", word(b.block.text()))]),
+        _ => record([]),
+    }
+    if a.label is .Some(label) { with(who, "label", word(label)) } else { who }
+}
+
+priv fn BoardTile.pressed(mut b: BoardTile, asked: u64, call: tile.Call) {
+    for i in 0..b.presses.len() {
+        if call.operation is .None || b.presses[i].operation != call.operation { continue }
+        if b.presses[i].answer is .Some(said) { b.says.push(.Answer(asked, answer_in(said))) } else { b.presses[i].waits.push(asked) }
+        return
+    }
+    b.last += 1
+    b.presses.push(Press { n: b.last, operation: call.operation, waits: [asked] })
+    let args = std.json.Value.parse(std.text.from_utf8_lossy(call.args.bytes)) ?? .Null
+    b.tells(record([("call", number(b.last)), ("method", word(call.method)), ("args", args), ("who", asker_of(call.from))]))
+}
+
+priv fn answer_in(said: std.json.Value) -> Result<wire.Opaque, tile.No> {
+    if text(said, "refused") is .Some(why) { return tile.refused(why) }
+    if text(said, "failed") is .Some(why) { return tile.failed(why) }
+    .Ok(tile.answer("{}"))
+}
+
+priv fn BoardTile.heard(mut b: BoardTile, said: std.json.Value) {
+    if text(said, "page") is .Some(page) { b.page = .Some(std.bytes.of_str(page)); b.is_new = true; return }
+    let n = count(said, "answer") ?? { return }
+    let i = b.presses.find_index({ p => p.n == n }) ?? { return }
+    for one in std.mem.take(mut b.presses[i].waits) { b.says.push(.Answer(one, answer_in(said))) }
+    b.presses[i].answer = .Some(said.clone())
+    // The oldest go. One that waits for its answer is among the newest.
+    let oldest = b.presses[0].n
+    if b.presses.len() > ANSWERS { b.presses.retain { p => p.n != oldest } }
+}
+
+/// Gives the server the newest, once it has the one before.
+priv fn BoardTile.show(mut b: BoardTile) {
+    if !b.is_new || b.is_busy { return }
+    let .Some(body) = b.page else { return }
+    b.is_new = false
+    b.is_busy = true
+    b.says.push(.Picture(tile.Picture { output: PAGE, format: OWN, body: body.clone() }))
+}

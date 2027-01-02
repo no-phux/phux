@@ -89,8 +89,8 @@ pub fn is_of(dir: str, label: str) -> bool needs { std.sys.Fs } {
 pub fn bring(root: str, files: Vec<File>, label: str, version: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
     let plugins = std.path.join(root, "plugins")
     if snapshot(root)? is .Some(now) {
-        // Another phux with the same number may bring fewer.
-        if is_of(now, label) && files.all({ f => std.sys.Fs.exists(std.path.join(now, f.name)) ?? false }) {
+        // Another phux with the same number may bring others: between two releases every build has it.
+        if is_of(now, label) && files.all({ f => (std.sys.Fs.read_text(std.path.join(now, f.name)) ?? "") == f.text }) {
             // The pointer was only written once all of it was on the disk.
             verify(now, std.path.file_name(now) ?? "")?
             return now

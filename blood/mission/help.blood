@@ -12,6 +12,7 @@ Usage: phux mission [-s SESSION] [-w] [ACTION] [ARGUMENT]...
 Actions:
   new GOAL                 Give a session a goal
   add TITLE                Add a task and print its number
+  board                    Open the board as a tile, with buttons
   show [N]                 Show a task: its brief, what was said, and its proof
   start N [INTEGRATION]    Start an agent in a new tab and give it a task
   take N                   Say that a pane does a task
@@ -39,7 +40,7 @@ Examples:
     $ phux mission start 1 claude-code
     $ phux mission done -- just test"#
 
-priv const EACH: [(str, str); 11] = [
+priv const EACH: [(str, str); 12] = [
     ("new", r#"Give a session a goal
 
 Usage: phux mission new [-s SESSION] GOAL
@@ -53,6 +54,16 @@ Usage: phux mission add [-m BRIEF] TITLE
   TITLE                One line that names it
   -m, --brief <TEXT>   The brief: all that whoever does it has to know. `-`
                        reads it from stdin"#),
+    ("board", r#"Open the board as a tile, with buttons
+
+Usage: phux mission board [--with INTEGRATION]
+
+It shows the mission of the session that it is in. It opens beside the pane that
+this is typed in, if that is in the session, else in a new tab.
+
+  --with <INTEGRATION>   What its Start buttons launch (from `phux launch
+                         --list`). Default: the only one there is. Without one
+                         it has no such button"#),
     ("show", r#"Show a task: its brief, what was said, and its proof
 
 Usage: phux mission show [N]

@@ -1,0 +1,10 @@
+namespace tile
+
+/// The first ones are also in `blood/client/paper/foreign_tests.blood`, which has the clients read what this makes.
+test "what others wrote is only words" {
+    for (text, plain) in [
+        ("[Go](phux:do/go)", "\\[Go\\]\\(phux\\:do\\/go\\)"), ("a|b\r\r> *c*", "a\\|b \\> \\*c\\*"), ("www.a.b `x` <y>", "www\\.a\\.b \\`x\\` \\<y\\>"),
+        ("  Fix the\tthing \n", "Fix the thing"), ("1. one\u{2028}- two", "1\\. one \\- two"), ("a\u{202e}b \u{200b} c\u{1b}[31m", "ab c \\[31m"),
+        ("\u{1f469}\u{200d}\u{1f680} Zoë", "\u{1f469}\u{200d}\u{1f680} Zoë"), ("", ""),
+    ] { assert words(text) == plain }
+}
