@@ -20,7 +20,7 @@ pub fn Host.looks_for_keys(mut h: Host) needs { std.os.Libc } {
 
 /// Whether they are looked at also in a round that has nothing but output: it is long ago, or the host goes on by itself
 /// with something that may depend on them.
-pub fn Host.keys_are_due(h: Host) -> bool { h.now >= h.keys_at || h.timers.any({ one => one.at <= h.now }) }
+pub fn Host.keys_are_due(h: Host) -> bool { h.now >= h.keys_at || (h.timers.next_at() ?? NEVER) <= h.now }
 
 /// Only where none of them is there is it sure that nobody has a key. What can't be looked at may be there.
 pub fn is_there_a_key(files: Vec<str>) -> bool needs { std.os.Libc } {

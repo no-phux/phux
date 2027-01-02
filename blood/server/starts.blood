@@ -125,7 +125,7 @@ priv fn Host.has_come(h: Host, name: wire.CreatorName) -> bool { h.makers.any { 
 pub fn Host.program_returns(h: Host, name: wire.CreatorName) -> bool {
     if h.is_ready(name) || !h.can_start(name) { return false }
     let rests = h.starts.failures.any { one => one.0 == name && one.2 > h.now }
-    h.is_running(name) || h.has_one(name) || rests || h.timers.any { t => t.due == .ComeBack }
+    h.is_running(name) || h.has_one(name) || rests || !h.timers.of(.ComeBack).is_empty()
 }
 
 /// What the process before this one had started.

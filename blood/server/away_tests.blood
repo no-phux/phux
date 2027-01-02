@@ -65,7 +65,7 @@ test "a phone that is away hears counts until its record goes" {
     assert b.ticks().is_empty()
     assert b.h.phones.left.is_empty()
     // And then nothing is compared any more.
-    assert b.ticks().is_empty() && !b.h.timers.any({ one => one.due is .Counts })
+    assert b.ticks().is_empty() && b.h.timers.of(.Counts).is_empty()
 }
 
 test "the owner's device by its name on the tailnet hears them while it is let in" {

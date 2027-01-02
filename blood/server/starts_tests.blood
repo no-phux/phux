@@ -89,7 +89,7 @@ test "what ended with a server runs again with the next one, if nobody had stopp
 /// Processes by their numbers, the nearest first. All began at the same time.
 priv fn by(pids: [i32]) -> Peer { Peer { above: [proc(pid, 5) for pid in pids] } }
 priv fn chats_declared() -> str { "{\"name\":\"phux.chat\",\"version\":\"1\",\"contract\":1,\"flavors\":[]}" }
-priv fn waits(h: Host) -> Vec<u64> { [(t.at - h.now) / 1_000_000_000 for t in h.timers if t.due == .OwnAgain] }
+priv fn waits(h: Host) -> Vec<u64> { [(at - h.now) / 1_000_000_000 for at in h.timers.of(.OwnAgain)] }
 
 test "only the process that the server started for it has a name of phux" {
     provide { std.sys.Host } {

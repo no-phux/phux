@@ -26,7 +26,7 @@ priv enum What {
 }
 
 /// A question that a creator did not answer yet.
-priv struct Call { number: u32, what: What, maker: u64 = 0, named: Option<Named> = .None }
+priv struct Call { number: u32, what: What, timer: (u64, u64), maker: u64 = 0, named: Option<Named> = .None }
 
 /// The other block that the arguments of a method name, where it declares one.
 @derive(Copy)
@@ -52,8 +52,8 @@ pub fn Calls.owes_nothing(c: Calls) -> bool { c.all.all { one => if one.what is 
 pub fn Host.waits(mut h: Host, move what: What, for_ms: u64) -> u32 {
     h.calls.last += 1
     let number = h.calls.last
-    h.calls.all.push(Call { number, what })
-    h.timer(for_ms * 1_000_000, .Call(number))
+    let timer = h.timer_to_stop(for_ms * 1_000_000, .Call(number))
+    h.calls.all.push(Call { number, what, timer })
     number
 }
 
@@ -224,6 +224,7 @@ pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long"
 pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No>) {
     let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
     let call = h.calls.all.remove(i) ?? { return }
+    h.stops_timer(call.timer)
     match call.what {
         .Review(review) => if said is .Err(no) { h.not_reviewed(review, no) },
         .Text(search) => h.text_came(search, said),

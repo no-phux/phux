@@ -125,7 +125,7 @@ pub struct Host {
     pub agents_told: std.BTreeMap<wire.BlockKey, ToldAgent> = std.BTreeMap.new(),
     /// The newest session in a block, for those that talk with its agent.
     pub newest_told: Vec<(wire.BlockKey, Option<wire.BlockKey>)> = [],
-    pub timers: Vec<Timer> = [],
+    pub timers: Timers,
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,
     pub places: Places,
@@ -185,7 +185,7 @@ pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: s
     let ears = Ears.new(m)
     Host {
         ears, live: edge.Live.of(m), m, server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
-        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), saved: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
+        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), timers: Timers.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), saved: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
 

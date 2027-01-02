@@ -93,7 +93,7 @@ test "what waits for a client that does not read is bounded" {
 /// What the connection has keeps its order, so it gets no more before it wrote most of that.
 test "the connection has little of what waits" {
     let o = Out.new()
-    for n in 1..=40 { o.put(1, n, 50_000) }
+    for n in 1..=100 { o.put(1, n, 5000) }
     let to = std.bytes.Bytes.new()
     for _ in 0..40 { o.on_way = to.len(); o.take(mut to, 0) }
     assert to.len() >= AT_A_TIME && to.len() < 2 * AT_A_TIME

@@ -51,10 +51,34 @@ pub enum Due {
     Logged,
 }
 
-@derive(Copy)
-pub struct Timer { pub at: u64, pub due: Due }
+/// In order of when they are due, and then of their number. There can be thousands, and every round of the loop asks for the next.
+pub struct Timers { priv all: std.BTreeMap<(u64, u64), Due>, priv last: u64 = 0 }
 
-pub fn Host.timer(mut h: Host, after_ns: u64, due: Due) { h.timers.push(Timer { at: h.now + after_ns, due }) }
+pub fn Timers.new() -> Timers { Timers { all: std.BTreeMap.new() } }
+pub fn Timers.next_at(t: Timers) -> Option<u64> { if t.all.first_key_value_cloned() is .Some(first) { .Some(first.0.0) } else { .None } }
+/// When all that wait for this are due.
+pub fn Timers.of(t: Timers, due: Due) -> Vec<u64> { [one.0.0 for one in t.all.entries_cloned() if one.1 == due] }
+
+pub fn Timers.take_due(mut t: Timers, now: u64) -> Vec<Due> {
+    let due: Vec<Due> = []
+    while t.next_at() is .Some(at) {
+        if at > now { break }
+        due.push((t.all.pop_first() ?? { break }).1)
+    }
+    due
+}
+
+pub fn Host.timer(mut h: Host, after_ns: u64, due: Due) { let _ = h.timer_to_stop(after_ns, due) }
+
+/// With what it is stopped.
+pub fn Host.timer_to_stop(mut h: Host, after_ns: u64, due: Due) -> (u64, u64) {
+    h.timers.last += 1
+    let key = (h.now + after_ns, h.timers.last)
+    h.timers.all.insert(key, due)
+    key
+}
+
+pub fn Host.stops_timer(mut h: Host, key: (u64, u64)) { let _ = h.timers.all.remove(key) }
 
 priv const MS: u64 = 1_000_000
 /// Nothing is waited for longer than that in one go.
@@ -62,8 +86,7 @@ priv const DAY_MS: u64 = 86_400_000
 
 /// When something is due next.
 pub fn Host.until(h: Host) -> Option<u64> {
-    let next: Option<u64> = .None
-    for one in h.timers { next = .Some(std.num.min(next ?? one.at, one.at)) }
+    let next = h.timers.next_at()
     if h.guests_until() is .Some(at) { next = .Some(std.num.min(next ?? at, at)) }
     // Programs say that time, so it may be any number.
     if h.live.asks_end is .Some(end) { let at = h.now + std.num.min(end.n.saturating_sub(h.at.n), DAY_MS) * MS; next = .Some(std.num.min(next ?? at, at)) }
@@ -82,10 +105,8 @@ pub fn Host.prunes(mut h: Host) { h.m.prune(h.at); h.timer(PRUNE_EVERY_NS, .Prun
 
 /// Does what is due now.
 pub fn Host.step(mut h: Host) {
-    let (now, due): (u64, Vec<Due>) = (h.now, [])
-    let rest: Vec<Timer> = []
-    for one in h.timers { if one.at <= now { due.push(one.due) } else { rest.push(one) } }
-    h.timers = rest
+    let now = h.now
+    let due = h.timers.take_due(now)
     h.sends_away()
     h.judges_who_left()
     h.settles_clipboards()

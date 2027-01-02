@@ -15,8 +15,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   back that one time: the log names the folder and the command, and after that command there is one.
 - While this phux takes over, every pane stands still and takes no key, as a rule for a second. Old programs that don't answer
   have 30 s for that, all of them together, and then the try with the copy of the store has 30 s. Seen only in a test.
-- Over a slow link (150 ms, 1 Mbit): somebody types beside a program that writes without end, with this phux and with 2.0.4. A
-  relay in the test that delays will do. Letters go first so far only in tests without a real connection.
 - On a Mac: a window goes on drawing over the upgrade to this phux.
 - On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
   it off, so that was only tried with a stand-in that hides them.
