@@ -53,7 +53,7 @@ pub fn answered(root: phux.Node, w: phux.old.Words, mut out: phux.Out) -> Option
     let here = configured()
     let all = [s.clone() for s in plugin.speakers(here, phux.VERSION) if s.word == line.word]
     if all.is_empty() {
-        let off = plugin.silent(here, line.word)
+        let off = plugin.silent(here, line.word, phux.VERSION)
         return if off.is_empty() { .None } else { .Some(out.refuse(is_off(line.word, off[0]))) }
     }
     if all.len() > 1 { return .Some(out.refuse(phux.refused("registry", two(all[0], all[1]), "`phux plugin disable ID` turns one of them off", 2))) }

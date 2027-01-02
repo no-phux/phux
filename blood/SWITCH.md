@@ -61,6 +61,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   which no CI runs on Blood yet.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
 - Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
+- The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
+  the whole plugin for them, unless it says `manifest = 2`.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 
