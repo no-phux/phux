@@ -26,6 +26,7 @@ public class BloodView extends android.view.View {
             case 5: box = new String(data, UTF_8); boxes.add(box); break;
             case 6: shell += "<" + data[0] + ">"; break;
             case 7: backs++; break;
+            case 8: shell += "[" + new String(data, UTF_8) + "]"; break;
             default: throw new AssertionError("event " + code);
         }
         return true;
