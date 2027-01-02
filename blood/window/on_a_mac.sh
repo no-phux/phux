@@ -1,6 +1,7 @@
 #!/bin/sh
-# What only a Mac can show of its windows: sh blood/window/on_a_mac.sh [--throwaway] PHUX. It wants a
-# PHUX_PROFILE of its own, and opens TextEdit on the screen. macOS gives Screen Recording and Accessibility to the program that is
+# What only a Mac can show of its windows: sh blood/window/on_a_mac.sh [--throwaway] PHUX [NEXT]. It wants a
+# PHUX_PROFILE of its own, and opens TextEdit on the screen. With NEXT, a release if PHUX is one, its
+# server is upgraded to that, and else to itself. macOS gives Screen Recording and Accessibility to the program that is
 # responsible for a process, and that has to be phux Server.app, as it is today, or everybody is asked again.
 set -u
 umask 022
@@ -88,8 +89,18 @@ if [ "$throwaway" = 1 ]; then
 fi
 
 echo "what is in this file" >"$here/notes.txt"
-at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
-said $? "TextEdit is a tile ($at)"
+opens() { "$phux" spawn --app TextEdit -- "$here/notes.txt" 2>"$here/refused"; }
+at=$(opens)
+opened=$?
+# The server in Rust asks macOS only once, and has to start again to hear that it may.
+if [ "$opened" != 0 ] && [ -n "${2:-}" ] && grep -q "see its screen" "$here/refused"; then
+    launchctl kickstart -k "$job"
+    check "the server answers once it was started again" answers
+    at=$(opens)
+    opened=$?
+fi
+cat "$here/refused"
+said "$opened" "TextEdit is a tile ($at)"
 one=$(helper)
 [ -n "$one" ] && echo "its helper is $one" && counted "$one"
 counted "$one" >"$here/counted"
@@ -107,6 +118,36 @@ said $? "it takes what is typed"
 check "and shows it" has "Typed from phux" "$phux" agent tree snapshot "$at"
 helper_runs
 said $? "the helper goes on"
+
+# A window that is open goes on over an upgrade.
+edits() { pgrep -x TextEdit; }
+is_still() { [ -n "$1" ] && [ "$1" = "$2" ]; }
+served() { launchctl print "$job" | awk '$1 == "pid" { print $3; exit }'; }
+if [ -n "${2:-}" ]; then
+    mkdir "$here/next"
+    bash "$root/packaging/make-server-app.sh" "$2" "$here/next" 2.0.1 || exit 1
+    mv "$app" "$here/was.app" && mv "$here/next/phux Server.app" "$app"
+fi
+before=$(edits) server=$(served)
+check "a picture before the upgrade" pictured
+cp "$here/picture" "$here/old"
+"$phux" upgrade
+said $? "an upgrade${2:+ to the other phux}"
+check "the server answers after it" answers
+is_still "$server" "$(served)"
+said $? "it is the same process for launchd"
+is_still "$before" "$(edits)"
+said $? "TextEdit is the one that was open"
+types() { "$phux" agent page type "$at" "and after the upgrade "; }
+check "it takes what is typed after the upgrade" types
+check "and shows it" has "Typed from phux.*and after the upgrade" "$phux" agent tree snapshot "$at"
+drawn() { pictured && ! cmp -s "$here/picture" "$here/old"; }
+check "and it is drawn again" drawn
+check "a helper runs after it" helper_runs
+one=$(helper)
+counted "$one" >"$here/counted"
+grep -q "phux Server.app" "$here/counted"
+said $? "which macOS counts as phux Server.app too"
 "$phux" agent page key "$at" Meta+a
 "$phux" agent page key "$at" Meta+c
 copied() { has "Typed from phux" "$phux" agent page copy "$at"; }
@@ -122,7 +163,6 @@ fi
 cat "$(ps -o args= -p "$one" | sed 's/.* --holds //')/log"
 front
 
-edits() { pgrep -x TextEdit; }
 check "TextEdit runs" edits
 kill -9 "$one"
 said $? "the helper is killed"
@@ -146,6 +186,42 @@ said $? "who started the helper is killed while the helper stands still"
 gone() { ! kill -0 "$1" 2>/dev/null; }
 check "and the helper ends too" gone "$one"
 check "with its TextEdit" none edits
+
+# A program that has no window for long after it was started. Its tile waits for it.
+mkdir -p "$here/Late.app/Contents/MacOS"
+cat >"$here/late.swift" <<'SWIFT'
+import AppKit
+sleep(30)
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+window.title = "Late"
+let text = NSTextField(labelWithString: "here at last")
+text.frame = NSRect(x: 20, y: 120, width: 400, height: 40)
+window.contentView!.addSubview(text)
+window.makeKeyAndOrderFront(nil)
+app.run()
+SWIFT
+/usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string late" -c "Add :CFBundleIdentifier string sh.phux.late" \
+    -c "Add :CFBundleName string Late" -c "Add :CFBundlePackageType string APPL" "$here/Late.app/Contents/Info.plist" >/dev/null
+if xcrun swiftc -o "$here/Late.app/Contents/MacOS/late" "$here/late.swift" 2>"$here/out"; then
+    "$phux" spawn --app "$here/Late.app" >"$here/at" 2>"$here/refused" &
+    sleep 20
+    helper_runs
+    said $? "the tile of a program without a window yet is there after 20 s"
+    wait $!
+    said $? "a program that starts late is a tile"
+    at=$(cat "$here/at")
+    cat "$here/refused"
+    check "its window comes when it has one" has "here at last" "$phux" agent tree snapshot "$at"
+    check "and its picture" pictured
+    "$phux" kill --yes "$at" >/dev/null
+    late() { pgrep -f "$here/Late.app"; }
+    check "and it ends with its tile" none late
+else
+    echo "not tried: a program that starts late, as nothing here compiles one"
+    cat "$here/out"
+fi
 
 screen=$("$phux" spawn --window screen)
 said $? "the screen is a tile ($screen)"

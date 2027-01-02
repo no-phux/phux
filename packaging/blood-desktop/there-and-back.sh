@@ -65,10 +65,14 @@ phux workload add-key --file "$work/phone/request" --cert-out "$work/phone/certi
 printf '\n[[remote]]\nname = "mine"\nendpoint = "quic://%s"\nclient-cert = "%s"\nclient-key = "%s"\ntoken-file = "%s"\ncert-fingerprint = "%s"\n' \
   "$at" "$work/phone/certificate" "$work/phone/key" "$work/phone/token" "$(jq -r .cert_fingerprint "$work/pair.json")" >>"$work/phone/.config/phux/config.toml"
 mkfifo "$work/keys"
-if [ "$mac" -eq 1 ]; then on_phone script -q /dev/null /bin/sh -c "stty rows 24 cols 80; exec '$work/phone/phux' attach mine" <"$work/keys" >"$work/screen" 2>&1 &
-else on_phone script -qec "stty rows 24 cols 80; exec '$work/phone/phux' attach mine" /dev/null <"$work/keys" >"$work/screen" 2>&1 & fi
+bun="$(command -v bun)"
+on_phone "$bun" "$here/in-a-terminal.ts" "$work/phone/phux" attach mine <"$work/keys" >"$work/screen" 2>&1 &
 looks=$!
 exec 9>"$work/keys"
+bad=0
+sees() { ( "$@" ) || { echo "NOT   $*"; bad=1; }; } # One run shows all that is wrong.
+same() { cmp "$work/phone/phux" "$bin/phux" || fail "phux is not the published one again"; }
+serves_from() { until_ok is_from "$1" || fail "$2, the server runs $(runs)"; }
 came() { { phux snapshot proof; phux snapshot first; phux snapshot counts; } | grep -q "$1"; } # It shows one of them.
 reaches() { # WHEN WORD: what is typed on the device that stayed connected arrives, and it also gets in anew
   kill -0 "$looks" 2>/dev/null || fail "$1, the paired device that was connected has ended: $(tail -c 600 "$work/screen")"
@@ -83,27 +87,28 @@ all_there() { # WHEN
   for name in first proof plan counts; do phux ls | grep -q "^$name " || fail "$1, the session $name is gone: $(phux ls)"; done
 }
 
-is_from "v$stable" || fail "the server runs $(runs)"
-goes_on "before" before
+sees serves_from "v$stable" before
+sees goes_on "before" before
 sleep 2
-reaches "before" phone-before
-echo "ok    the published $stable runs, with sessions, a program, a chat, a question, a linked computer and a paired device"
+sees reaches "before" phone-before
+[ "$bad" -ne 0 ] || echo "ok    the published $stable runs, with sessions, a program, a chat, a question, a linked computer and a paired device"
 
 PATH="$work/tools:$PATH" ends_well update --channel next
 cmp -s "$work/next" "$bin/phux" || fail "phux is $(phux --version), not the build of next"
-until_ok is_from "$next" || fail "after phux update --channel next the server runs $(runs)"
-goes_on "on next" there
-reaches "on next" phone-there
-all_there "on next"
-says there
-echo "ok    phux update --channel next brought $next, and everything went on"
+sees serves_from "$next" "after phux update --channel next"
+sees goes_on "on next" there
+sees reaches "on next" phone-there
+sees all_there "on next"
+sees says there
+[ "$bad" -ne 0 ] || echo "ok    phux update --channel next brought $next, and everything went on"
 
 ends_well update --channel stable
 [ "$(phux --version)" = "phux $stable" ] || fail "after phux update --channel stable it is $(phux --version)"
-until_ok is_from "v$stable" || fail "after the way back the server runs $(runs)"
-cmp "$work/phone/phux" "$bin/phux" || fail "phux is not the published one again"
-goes_on "back on stable" back
-reaches "back on stable" phone-back
-all_there "back on stable"
-says back
-echo "ok    phux update --channel stable brought the published $stable back, and everything went on"
+sees serves_from "v$stable" "after the way back"
+sees same
+sees goes_on "back on stable" back
+sees reaches "back on stable" phone-back
+sees all_there "back on stable"
+sees says back
+[ "$bad" -ne 0 ] || echo "ok    phux update --channel stable brought the published $stable back, and everything went on"
+exit "$bad"
