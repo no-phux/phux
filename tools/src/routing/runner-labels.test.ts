@@ -25,6 +25,17 @@ test("matrix values cannot hide dynamic runner labels from the Apple budget", ()
   expect(legs("macos-26")).toHaveLength(1);
 });
 
+test("looking inside dynamic matrix values still requires runner review", () => {
+  const target = ["${{ fromJSON(needs.plan.outputs.target) }}"];
+  const strategy = { matrix: { target, shard: [1, 2] } };
+  const legs = (runner: string) => appleLegs("build", { "runs-on": runner, strategy });
+  for (const runner of ["${{ matrix.target.os }}", "${{ matrix.target[0] }}-26"]) {
+    expect(() => legs(runner)).toThrow("Review Apple budget for dynamic runner");
+  }
+  expect(legs("macos-26")).toHaveLength(2);
+  expect(legs("ubuntu-24.04")).toEqual([]);
+});
+
 test("spaces between matrix path tokens preserve Apple shards and quoted keys", () => {
   const target = [{ "build os": ["macos-26"] }, { "build os": ["ubuntu-24.04"] }];
   const strategy = { matrix: { target, shard: [1, 2] } };
