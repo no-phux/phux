@@ -14,6 +14,7 @@ const BUNDLED_UNITS: &[&str] = &[
     "plugins/browser",
     "plugins/continuum",
     "plugins/host-stats",
+    "plugins/teleport",
     "plugins/usage",
 ];
 
