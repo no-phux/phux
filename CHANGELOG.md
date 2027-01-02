@@ -28,7 +28,6 @@ from the conventional-commit log on every release. Do not edit it by hand.
 * **android:** paste several lines from the keyboard's clipboard ([ebe0ef5](https://github.com/no-phux/phux/commit/ebe0ef535379e76ceb7f7a32322b1f2bef3b47a0)), closes [#4483](https://github.com/no-phux/phux/issues/4483)
 * **blood:** a held press stays with the card that it began on ([d85a1ae](https://github.com/no-phux/phux/commit/d85a1aeedc62ad1785da5f7602f2e99be71088de)), closes [#4499](https://github.com/no-phux/phux/issues/4499)
 * **blood:** a held press stays with the row that it began on ([9ce57e3](https://github.com/no-phux/phux/commit/9ce57e353088ff2853be38bd14794b08db698496))
-* **ci:** flag nested dynamic runners in the macOS budget ([82315c4](https://github.com/no-phux/phux/commit/82315c4d79c57e283f7cdaa0e230cd690ee074a0))
 * **claude:** skip lifecycle and mail hooks when Grok loads the plugin ([7d0a6c3](https://github.com/no-phux/phux/commit/7d0a6c3ec5546df760c7e3d64c0b85e2cf83b429))
 * **cli:** end a run on a linked computer when a restart there ended its command ([873eb33](https://github.com/no-phux/phux/commit/873eb333756ca789554b3e96cce746810cb31fa0)), closes [#4348](https://github.com/no-phux/phux/issues/4348)
 * **client:** name no pairing token where a credential is refused ([251f127](https://github.com/no-phux/phux/commit/251f127628b922ca97423dca3f8056194a983a10)), closes [#2168](https://github.com/no-phux/phux/issues/2168)
@@ -50,9 +49,7 @@ from the conventional-commit log on every release. Do not edit it by hand.
 * **desktop:** move the names of a list's rows instead of copying them ([#4545](https://github.com/no-phux/phux/issues/4545)) ([6cae7a3](https://github.com/no-phux/phux/commit/6cae7a34053d7e57c28ba06d6c1ff40c87cbd8c4))
 * **desktop:** offer LTS only to who follows it ([d6a3ec7](https://github.com/no-phux/phux/commit/d6a3ec7407861abcda1f0da1c11525275ec3bd4f))
 * **desktop:** tell a session that is shown again that it has the focus ([022eb4f](https://github.com/no-phux/phux/commit/022eb4fe3860bd4ae125a89fe2af8ce591f8474d))
-* **edge:** take the port back half a minute after 1.x was stopped ([11eb63c](https://github.com/no-phux/phux/commit/11eb63c202a44803a3ec3917c0965e3765d907cf))
 * **install:** say how a newer server gets back to the phux that was installed ([6c1cbe1](https://github.com/no-phux/phux/commit/6c1cbe1c5c043f6afbd54f67873d895b5a43302d))
-* **mail:** keep a joined computer's mail wait over its hub's upgrade ([36ee27d](https://github.com/no-phux/phux/commit/36ee27d665501f097dc34e4d57485f0d2df0e896))
 * **mail:** keep a joined computer's mail wait over its hub's upgrade ([55ec4cd](https://github.com/no-phux/phux/commit/55ec4cd53ab677cd3cdb732ce51c25351ec88ae3)), closes [#4267](https://github.com/no-phux/phux/issues/4267)
 * **mail:** wait for a silent hub no longer than PHUX_TIMEOUT says ([634c80e](https://github.com/no-phux/phux/commit/634c80e5974c66d3571ff29268eaab7f32d119e9))
 * **mission:** let the next agent start when one was killed ([67cf432](https://github.com/no-phux/phux/commit/67cf432bb86a1ecbac848e290f0176b26acc7496))
@@ -66,10 +63,8 @@ from the conventional-commit log on every release. Do not edit it by hand.
 * **phone:** list the keys of a hardware keyboard under Shortcuts ([0cc9ba2](https://github.com/no-phux/phux/commit/0cc9ba2744b9cdb19683538e3390c9790179eb44)), closes [#4312](https://github.com/no-phux/phux/issues/4312)
 * **phone:** show the whole paperclip above the keys on every phone ([#4469](https://github.com/no-phux/phux/issues/4469)) ([41060c5](https://github.com/no-phux/phux/commit/41060c529b6faec03b00a6df8502bcadb053b1ba))
 * **plugins:** keep the continuum archive when nothing is left to save ([#4548](https://github.com/no-phux/phux/issues/4548)) ([c777afd](https://github.com/no-phux/phux/commit/c777afdbb99f24a0e6dc8e6a4d59778bfe5ee25d))
-* **server:** pack the history of terminals in Blood ([2c415ff](https://github.com/no-phux/phux/commit/2c415ffd83a05169f89d6a52a40176909f069d42))
 * **server:** start no command at home when its folder is gone ([83929bb](https://github.com/no-phux/phux/commit/83929bb4afc9a0eb42a68979399ff2053cfb05de))
 * **server:** write the open questions anew after an upgrade ([f37e9b3](https://github.com/no-phux/phux/commit/f37e9b3bf2e558d24dab685d39cc597c8c176df2))
-* **terminal:** begin a full picture in Blood with the colours that a program set ([9fed331](https://github.com/no-phux/phux/commit/9fed33162e03df69853da9f52b92e01ce62a6e24))
 * **terminal:** keep an agent's report when phux looked before its exec ([f8444fc](https://github.com/no-phux/phux/commit/f8444fc151f834d129e2dba6e2a523d8389bde6b)), closes [#4465](https://github.com/no-phux/phux/issues/4465)
 * **update:** a dry run keeps the old name of the channel ([f6aec06](https://github.com/no-phux/phux/commit/f6aec06e7158339c68b0eecf6603872545ffa3af))
 * **update:** a dry run leaves the desktop app as it is ([2af926e](https://github.com/no-phux/phux/commit/2af926ebde2c9c2b0c151ac01286c5f529bb7f04))
@@ -80,30 +75,12 @@ from the conventional-commit log on every release. Do not edit it by hand.
 
 ### Documentation
 
-* **blood:** a Mac brought what a program copied to who is attached ([a6e79b8](https://github.com/no-phux/phux/commit/a6e79b8c98a33c77337361f665467bf5ca06e56d))
-* **blood:** a real server was stopped at its writes, and two were started at once ([e96caf5](https://github.com/no-phux/phux/commit/e96caf569f9899993e302e7104c53f49124b4410))
-* **blood:** another user of the computer gets no answer, and CI saw it ([978c077](https://github.com/no-phux/phux/commit/978c077ddf376abfbdab0058754121dd946f3c63))
-* **blood:** list what holds the switch to phux in Blood ([2c9fcf1](https://github.com/no-phux/phux/commit/2c9fcf13cfffea78f7fdb2353df03904abcaac98))
-* **blood:** missions become a plugin before the switch ([187c165](https://github.com/no-phux/phux/commit/187c165c5b42d27383e1a45fc7d2a0311f7386ab))
-* **blood:** name blood.yml as what tries a build of next and gives it out ([86f3f87](https://github.com/no-phux/phux/commit/86f3f87efb7edb72fcd18cce2c19a40d6a0cf120))
-* **blood:** name the test of a full disk ([919440e](https://github.com/no-phux/phux/commit/919440e0e2089afe0212b591a058638a03585bbd))
-* **blood:** name where a late refusal was not tried yet ([64e0562](https://github.com/no-phux/phux/commit/64e0562fe270d3920aa70d8304f7025dcc955431))
-* **blood:** say how next goes back to the phux in Rust ([e9aa20b](https://github.com/no-phux/phux/commit/e9aa20b6c65211e7a6afc971b1dde3a548c34273))
-* **blood:** say how one sees beforehand what comes from phux 1.x ([76f2cd7](https://github.com/no-phux/phux/commit/76f2cd7f77a2363615f0c916507e42ba7a9ee338))
-* **blood:** say shorter what a Mac goes back to ([1662dee](https://github.com/no-phux/phux/commit/1662dee3b116fc53a5a7dce9f03bf1461d8e8028))
-* **blood:** say that no CI takes a device's access away yet ([7e9c936](https://github.com/no-phux/phux/commit/7e9c9365b4a031a59879ed7481cf6f9c01e28177))
-* **blood:** say what comes from 1.x in fewer words ([dd66217](https://github.com/no-phux/phux/commit/dd662176e346b017ff61833c622bddc088614de2))
-* **blood:** say what is still to be seen of the way back ([7867a18](https://github.com/no-phux/phux/commit/7867a18d9464a01ff36ee9004ffc1aeeacff043d))
-* **blood:** say why a group may write beside the program and not in the app ([db8067f](https://github.com/no-phux/phux/commit/db8067f61110e302500dfa9a0fd32f6822250e4d))
-* **blood:** say why the judge of the server holds no chats ([32b85fe](https://github.com/no-phux/phux/commit/32b85fed1d193450354b356f8a34ff2ec92a959f))
-* **blood:** try the way from a saved blood to next before the switch ([e0c0549](https://github.com/no-phux/phux/commit/e0c0549a11acf7b2ac03f9e240bff315fe4da590))
 * say that an installed local build is its person's ([3189384](https://github.com/no-phux/phux/commit/31893842d003af487f1549d89bd0872002687218))
 * say what /etc/environment changes for phux in a pane ([1f58fb1](https://github.com/no-phux/phux/commit/1f58fb1f61c93d9f8c1c1229abffd2be8783bea1))
 
 
 ### Build System
 
-* **nix:** build phux in Blood too, as .#phux-blood ([8c4445e](https://github.com/no-phux/phux/commit/8c4445ee820b18dce2d458e6af1047ad5b5a4d84))
 * publish next with each push, and no blood any more ([127fc54](https://github.com/no-phux/phux/commit/127fc54a7ccbfd3b4f6a9a59d31e26452f99b44c))
 
 ## [2.1.0](https://github.com/no-phux/phux/compare/v2.0.4...v2.1.0) (2027-01-01)
