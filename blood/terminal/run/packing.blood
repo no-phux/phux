@@ -1,0 +1,51 @@
+/// Packs the history of terminals, which nobody reads most of the time: 50,000 lines take 80 MB, and 3 MB packed. Who
+/// reads packed rows opens them first (`engine.open_rows`). All terminals take turns, a page each time, so a key waits
+/// for one page at most.
+namespace terminal
+
+/// From what a program writes to packing. What it writes then does not put that off, so the history of one that never
+/// stops is packed too.
+priv const SETTLES_NS: u64 = 2_000 * MS
+/// Between two pages of one terminal. A flood replaces its history faster than that, and is not worth packing.
+priv const PACE_NS: u64 = 20 * MS
+/// Between two pages of any.
+priv const APART_NS: u64 = 2 * MS
+
+/// Packs a page of history. Whether there is another.
+pub fn Screen.packs(mut s: Screen) -> bool {
+    let done = s.term.vt.compress_cold_scrollback(1)
+    s.term.freed = s.term.freed || done.pages_compressed > 0
+    done.has_more
+}
+
+/// What the program wrote is left alone for a while.
+priv fn Screen.settles(mut s: Screen, now: u64) {
+    if std.mem.replace(mut s.may_pack, false) && s.packs_at is .None { s.packs_at = .Some(now + SETTLES_NS) }
+}
+
+priv fn Screen.packs_in_turn(mut s: Screen, now: u64) {
+    s.packs_at = if s.packs() { .Some(now + PACE_NS) } else { .None }
+    // The allocator keeps what that freed until it is told.
+    if s.packs_at is .None && std.mem.replace(mut s.term.freed, false) { let _ = std.mem.trim_heap() }
+}
+
+/// Packs a page of the terminal whose turn it is, if any. Also of one whose program ended.
+pub fn Terminals.packs_one(mut ts: Terminals, now: u64) {
+    for i in 0..ts.all.len() { ts.all[i].t.screen.settles(now) }
+    for i in 0..ts.left.len() { ts.left[i].screen.settles(now) }
+    if !(ts.packs_at() is .Some(at) && at <= now) { return }
+    ts.packs_from = now + APART_NS
+    let first = ts.first_due()
+    for i in 0..ts.all.len() { if ts.all[i].t.screen.packs_at == first { ts.all[i].t.screen.packs_in_turn(now); return } }
+    for i in 0..ts.left.len() { if ts.left[i].screen.packs_at == first { ts.left[i].screen.packs_in_turn(now); return } }
+}
+
+priv fn Terminals.first_due(ts: Terminals) -> Option<u64> {
+    let first: Option<u64> = .None
+    for w in ts.all { if w.t.screen.packs_at is .Some(at) { first = sooner(first, at) } }
+    for one in ts.left { if one.screen.packs_at is .Some(at) { first = sooner(first, at) } }
+    first
+}
+
+/// When the next page is packed. None once all is.
+pub fn Terminals.packs_at(ts: Terminals) -> Option<u64> { .Some(std.num.max(ts.first_due()?, ts.packs_from)) }

@@ -223,7 +223,10 @@ pub fn Terminal.resize(mut t: Terminal, size: Size, now: u64, mut news: Vec<News
 /// Takes in the rest of the screen that it goes on from.
 pub fn Terminal.fill(mut t: Terminal) { if std.mem.take(mut t.filling) is .Some(rest) { t.screen.fill(mut rest) } }
 
-priv fn Terminal.fill_some(mut t: Terminal) {
+/// A part of that, or a page of what is there already is packed. After an upgrade all terminals take in their history at
+/// the same time, and unpacked it is many times as large. Nothing is written faster than this packs it.
+pub fn Terminal.fill_some(mut t: Terminal) {
+    if t.filling is .None || t.screen.packs() { return }
     let .Some(rest) = std.mem.take(mut t.filling) else { return }
     if t.screen.fill_some(mut rest) { t.filling = .Some(move rest) }
 }
