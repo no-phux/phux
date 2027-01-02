@@ -3,7 +3,8 @@
 use super::Check;
 use crate::commands::pair::{CertificateState, certificate_state};
 
-pub(super) fn check_browser_cert() -> Option<Check> {
+#[must_use]
+pub fn check_browser_cert() -> Option<Check> {
     // A file that does not load has a check of its own.
     let path = phux_config::loader::config_path();
     let config = phux_config::loader::load_from(&path).ok()?;

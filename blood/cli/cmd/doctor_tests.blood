@@ -29,10 +29,11 @@ test "names of checks in words" {
     }
 }
 
-test "what can not be seen yet is no pass" {
-    let not_yet = unseen("server-version", "whether it runs this phux")
-    // A line that has `phux: ` in it is one for stderr.
-    assert not_yet.status == "warn" && !not_yet.detail.contains("phux: ")
+test "what the edge did not check is no pass" {
+    let all = unchecked("it did not start", true)
+    assert all.len() == 4 && all.all({ c => c.status == "warn" }) && !loads(all)
+    assert of(all, ["token-store", "remote-cert-chain", "remote-cert"]).len() == 2
+    assert loads([pass("token-store", "fine")]) && !loads([pass("remote-cert", "fine")])
 }
 
 test "a variable that nothing reads is named" {
