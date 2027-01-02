@@ -228,10 +228,10 @@ priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Co
     tile.secret = p.password && a.mac && a.manner.secure
     tile.wants = wants(core, p.id)
     let end = ending(p.ended, p.down, p.id.host)
-    tile.over = end.0
+    tile.over = if was_cut(core, p.id) { .Some("ended in a restart") } else { end.0 }
     tile.well = end.1
     tile.ended = p.ended is .Some(_)
-    tile.again = tile.ended && p.is_content && core.can_start(p.id)
+    tile.again = tile.ended && starts_as_it_was(core, p)
     terminal_state(mut tile, p)
     if a.panes.of(tile.pane) is .Some(g) { tile.found = g.found(p.replica); tile.copying = g.has_all(p.replica); if a.hand is .Some(_) { tile.picked = desk.pane.picked_in(g, p.replica.screen, p.replica.screen.rows()) } }
     tile.finds = may_find(core, tile)
