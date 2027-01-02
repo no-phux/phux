@@ -48,7 +48,7 @@ pub struct Row {
 /// Every session has a heading and every tab has one row, however many splits it holds.
 pub fn rows(f: desk.base.Facts) -> Vec<Row> { tree_rows(f, "") }
 
-priv fn tree_rows(f: desk.base.Facts, query: str, expanded: Option<(str, str)> = .None) -> Vec<Row> {
+priv fn tree_rows(f: desk.base.Facts, query: str, shut: [(str, str)] = []) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers {
         out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(f, c) })
@@ -56,7 +56,7 @@ priv fn tree_rows(f: desk.base.Facts, query: str, expanded: Option<(str, str)> =
         let folded = false
         for s in c.sessions {
             if s.intake { push_intake(f, s, query, mut out); folded = false; continue }
-            folded = push_session(f, c, s, query, expanded, folded, mut out)
+            folded = push_session(f, c, s, query, shut, folded, mut out)
         }
         // Of a computer that is away nobody knows what still works or asks.
         if !c.up { for i in from..out.len() { out[i].dim = true; out[i].lasts = ""; if !(out[i].mark is .Hidden) { out[i].mark = .Quiet } } }
@@ -64,12 +64,12 @@ priv fn tree_rows(f: desk.base.Facts, query: str, expanded: Option<(str, str)> =
     out
 }
 
-priv fn push_session(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Session, query: str, expanded: Option<(str, str)>, was: bool, mut out: Vec<Row>) -> bool {
+priv fn push_session(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Session, query: str, shut: [(str, str)], was: bool, mut out: Vec<Row>) -> bool {
     let empty = s.tabs.is_empty() && s.hidden.is_empty()
     let head = Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), session_id: s.id, drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }
     if !empty && s.key is .Some(_) { head.folded = .Some(s.folded) }
     if query.is_empty() {
-        if f.compact() { summarize_session(f, s, expanded, mut head) }
+        if f.compact() { summarize_session(f, s, shut, mut head) }
         else if head.folded == .Some(true) { sum_up(f, s, mut head) }
         if head.folded == .Some(true) { head.apart = !was; out.push(head); return true }
     }
@@ -100,11 +100,11 @@ priv fn push_splits(s: desk.base.Session, t: desk.base.Tab, mut out: Vec<Row>) {
     }
 }
 
-/// Opening details on a phone never edits the desktop's saved folds.
-priv fn summarize_session(f: desk.base.Facts, s: desk.base.Session, expanded: Option<(str, str)>, mut head: Row) {
+/// On a phone every session shows its tabs until a person folds it there. That never edits the desktop's saved folds.
+priv fn summarize_session(f: desk.base.Facts, s: desk.base.Session, shut: [(str, str)], mut head: Row) {
     let .Some(key) = s.key else { return }
     if head.folded is .None { return }
-    let open = expanded is .Some(pair) && pair.0 == head.computer && pair.1 == key
+    let open = !shut.any({ x => x.0 == head.computer && x.1 == key })
     head.folded = .Some(!open)
     head.summary = true
     head.plan = s.plan.clone()
