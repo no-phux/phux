@@ -72,7 +72,10 @@ priv fn a_typed_core() -> Core {
 pub fn Core.has_tabs(mut c: Core, name: str, tabs: [Vec<u64>]) { c.has_panes(name, tabs, []) }
 
 /// The same, and these panes run without being shown.
-pub fn Core.has_panes(mut c: Core, name: str, tabs: [Vec<u64>], hidden: [u64]) {
+pub fn Core.has_panes(mut c: Core, name: str, tabs: [Vec<u64>], hidden: [u64]) { c.has_rows(name, tabs, hidden, "") }
+
+/// `more`: what else the session has, after its blocks.
+priv fn Core.has_rows(mut c: Core, name: str, tabs: [Vec<u64>], hidden: [u64], more: str) {
     let shown: Vec<(bphux.server.Key, str)> = []
     let blocks: Vec<u64> = hidden.to_vec()
     for i in 0..tabs.len() {
@@ -81,7 +84,7 @@ pub fn Core.has_panes(mut c: Core, name: str, tabs: [Vec<u64>], hidden: [u64]) {
         shown.push((bphux.server.Key { hi: 1, lo: 90 + i }, row))
     }
     let view = if c.link is .Some(l) { if l.mirror.view is .Some(v) { v.view + 1 } else { 1 } } else { 1 }
-    let all = scene_json(view, shown, blocks).replace("\"work\"", "\"${name}\"")
+    let all = scene_json(view, shown, blocks).replace("\"work\"", "\"${name}\"").replace("],\"closes\"", "${more}],\"closes\"")
     for n in hidden { let row = block_json(block(n), n); all = all.replace(row, row.replace("\"home\":", "\"detached\":{\"why\":\"hidden\"},\"home\":")) }
     told(mut c, bphux.server.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))
     c.out.clear()
@@ -92,6 +95,26 @@ pub fn Core.serves(mut c: Core, name: str, panes: [u32]) {
     if c.link is .None { greeted(mut c) ?? { assert false } }
     c.has_tabs(name, [[n.to_u64() for n in panes]])
     opens_views(mut c, panes)
+    let _ = gone_out(mut c)
+}
+
+/// The same, and the person reads the conversation of an agent in pane 1. Nothing was said in it yet, and the agent rests.
+pub fn Core.serves_talk(mut c: Core, name: str, panes: [u32]) {
+    c.serves(name, panes)
+    // Its terminal has its first picture, as any pane that was seen.
+    let size = std.bytes.Bytes.new()
+    for n in [40u32, 11, 0] { size.push_u32_be(n) }
+    size.push_str("cells")
+    told(mut c, bphux.server.CUT_BEGIN, frame([(2, num(101, 8)), (4, num(0, 4)), (5, num(0, 8)), (6, size.view_of().to_vec())]))
+    told(mut c, bphux.server.CUT_CHUNK, frame([(2, num(101, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, b"$ ".to_vec())]))
+    told(mut c, bphux.server.CUT_READY, frame([(2, num(101, 8)), (4, num(0, 4))]))
+    c.has_rows(name, [[n.to_u64() for n in panes]], [], ",${agent_json(G, 5, TALKS, "")}")
+    c.act(.ShowTalk { pane: at(1), on: true })
+    c.settle()
+    let asked = asked_views(gone_out(mut c))
+    assert asked.len() == 1
+    opens(mut c, asked[0].0, STREAM) ?? { assert false }
+    cuts(mut c, STREAM, 0, 0, b"{\"older\":false,\"state\":{\"phase\":\"live\",\"busy\":false},\"entries\":[]}") ?? { assert false }
     let _ = gone_out(mut c)
 }
 

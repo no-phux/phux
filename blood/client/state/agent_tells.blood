@@ -56,23 +56,29 @@ priv fn Core.edits_to_agent(mut c: Core, k: u64, e: bphux.input.Edit) {
         if text.is_empty() { return }
         if c.kind is .App { c.content_copy = .Some(text) } else { c.act(.CopyText { text }) }
     }
+    let was = c.agent_talks[k].draft.line.clone()
     c.agent_talks[k].draft.does(e)
+    // No server answers a key there, so nothing else has the line drawn again.
+    if c.agent_talks[k].draft.line != was { c.touched = true }
 }
 
 /// Sends what is typed. While the agent is not reached it stays on the line.
 pub fn Core.says_to_agent(mut c: Core, k: u64) {
     if c.agent_talks[k].draft.line.text.trim().is_empty() { return }
     let stands = c.agent_talks[k].stands()
-    if !stands.is_empty() { c.agent_talks[k].keeps(stands); return }
+    if !stands.is_empty() { if c.agent_talks[k].keeps(stands) { c.touched = true }; return }
     let fresh = bphux.server.operation(c.seed, c.number())
     c.agent_talks[k].sends_draft(fresh)
     c.touched = true
 }
 
-/// Nothing went out, and it is said why until that is over.
-priv fn AgentTalk.keeps(mut t: AgentTalk, stands: str) {
-    t.says = "Not sent. ${stands}"
+/// Nothing went out, and it is said why until that is over. True when that was not said already.
+priv fn AgentTalk.keeps(mut t: AgentTalk, stands: str) -> bool {
+    let says = "Not sent. ${stands}"
+    let anew = t.says != says
+    t.says = move says
     t.waits = true
+    anew
 }
 
 /// The same text after one of which nobody can say whether it arrived is that one again.
@@ -115,7 +121,7 @@ pub fn AgentTalk.takes_back(mut t: AgentTalk, stands: str) -> bool {
     if waiting.is_empty() { return false }
     t.sends.retain { s => s.to is .Some(_) }
     for r in waiting { t.puts_back(r) }
-    t.keeps(stands)
+    let _ = t.keeps(stands)
     true
 }
 
