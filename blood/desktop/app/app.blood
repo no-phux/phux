@@ -205,7 +205,6 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.windows[w].facts.window = info
             if info.focused { a.keyed_win = a.windows[w].id }
             a.quick_focus(w)
-            for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
         .TuiInput { input } => if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {

@@ -1,0 +1,14 @@
+# A program hears that somebody looks at it again when its session comes back to the window.
+focus
+size 1000 640
+wait $
+sh phux new -s other --json
+wait ended 0
+wait other, text
+type printf '\033[?1004h'; cat -v
+key enter
+run show session=other
+gone cat -v
+wait $
+run show session=work
+wait ^[[O^[[I
