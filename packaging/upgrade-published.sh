@@ -25,7 +25,8 @@ earlier() {
     return
   fi
   git cat-file -e "$commit^{commit}" || { echo "::error::the history here does not reach back to $1"; exit 1; }
-  git merge-base --is-ancestor "$commit" HEAD~1
+  # By any parent: a merge has its branch first, and what is out on the other side.
+  [ "$(git rev-parse "$commit^{commit}")" != "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor "$commit" HEAD
 }
 for channel; do
   home="$PWD/.people-$channel"
