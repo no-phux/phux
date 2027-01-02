@@ -106,7 +106,14 @@ pub fn Finder.goes_on(mut f: Finder, does: Option<Does>, now: u64) {
 pub fn Finder.every(f: Finder) -> u64 { if f.who is .None { UNKNOWN_NS } else if f.idle is .Some(_) { SETTLES_NS } else { KNOWN_NS } }
 
 /// Whether who is in front has to be read now. That costs more than to ask which group it is.
-pub fn Finder.wants_group(f: Finder, pgid: Option<i32>, now: u64) -> bool { now >= f.reads_at || (pgid is .Some(_) && pgid != f.last_pgid) }
+/// An `exec` keeps the group, so while a hook waits to hear whose it is, each look reads it.
+pub fn Finder.wants_group(f: Finder, pgid: Option<i32>, now: u64) -> bool { now >= f.reads_at || (pgid is .Some(_) && pgid != f.last_pgid) || f.hook_waits(now) }
+
+/// Whether a hook spoke so lately for somebody not found yet that `take_early` would still believe it. One whom another
+/// process knew is not looked for more often: after two looks without it, it counts as gone.
+priv fn Finder.hook_waits(f: Finder, now: u64) -> bool {
+    if f.early is .Some((_, at)) { f.who is .None && !f.expects && now - at <= HOOK_NS } else { false }
+}
 
 /// Whether the screen has to be read, which may have changed.
 pub fn Finder.wants_screen(f: Finder, is_new: bool) -> bool { f.who is .Some(_) && (f.idle is .Some(_) || is_new || f.now is .None) }
