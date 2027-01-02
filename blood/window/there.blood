@@ -4,7 +4,7 @@ namespace window
 
 /// How long a tile waits for its program, and how long the one that starts it does. macOS may start one late: it looks through
 /// the whole of a large one before that runs for the first time.
-priv const WAITS: u64 = 120_000 * tile.MS
+pub const WAITS: u64 = 120_000 * tile.MS
 priv const STARTS_LATE_S: i32 = 300
 /// A program that is asked to quit is looked at so often.
 pub const ENDS_EVERY: u64 = 50 * tile.MS
@@ -125,9 +125,7 @@ pub fn joins_mac(home: str, told: Told, a: Around) -> Holder needs { Io } fails 
     let o = Options.read(given) catch { no => fail gone(no.why) }
     if !o.argv.is_empty() { may_see()? }
     let one = starts_there(o.argv, if o.cwd is .Some(at) { .Some(at.clone()) } else { told.directory.clone() }, home)?
-    let name = last_of(o.argv[0].split("/"))
-    if name.ends_with(".app") { name = name[..name.len() - 4].clone() }
-    let v = Found { target: .Program(one.pid), name }.view(told.size, a)
+    let v = Found { target: .Program(one.pid), name: called(o.argv[0]) }.view(told.size, a)
     let started: Vec<Started> = []
     started.push(move one)
     Holder { v: move v, started: move started }

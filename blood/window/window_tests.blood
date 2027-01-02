@@ -1,0 +1,60 @@
+namespace window
+
+priv fn opens(argv: str) -> Window {
+    let options = wire.Opaque { format: FORMAT, bytes: std.bytes.of_str("{\"argv\":$argv}") }
+    let w = Window.begin(tile.Start { flavor: APP, options, setting: .Ok(["/phux", "/s"]) }, 0)
+    let _ = w.take_says()
+    w
+}
+
+/// What it says of itself, as `title: note`, and what becomes of it.
+priv fn said(mut w: Window) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in w.take_says() {
+        match one {
+            .Status(s) => out.push("${s.title ?? ""}: ${s.note ?? ""}"),
+            .Started => out.push("started"),
+            .CanNot { why, .. } => out.push("can not: $why"),
+            .Kill(_) => out.push("killed"),
+            _ => {},
+        }
+    }
+    out
+}
+
+priv fn hears(mut w: Window, what: u8, now: u64) {
+    let bytes = std.bytes.Bytes.new()
+    put(mut bytes, what, [])
+    w.hears(bytes.view_of(), now)
+}
+
+/// macOS looks through the whole of a large one before it runs for the first time.
+test "a program that starts late is waited for, and its tile says so" {
+    let w = opens("[\"/Applications/Xcode.app\"]")
+    assert w.due() == 2000 * tile.MS
+    w.wakes(w.due())
+    assert said(mut w) == ["Xcode: Starting Xcode…"]
+    assert w.due() > WAITS
+    w.wakes(WAITS)
+    assert said(mut w).is_empty()
+    hears(mut w, STARTED, WAITS)
+    assert said(mut w) == ["Xcode: ", "started"]
+    assert w.due() == tile.NEVER
+}
+
+test "one that starts at once says nothing of it" {
+    let w = opens("[\"foot\"]")
+    hears(mut w, STARTED, 1)
+    assert said(mut w) == ["started"]
+    assert w.due() == tile.NEVER
+}
+
+test "one that never starts does not go on starting" {
+    let w = opens("[\"foot\"]")
+    w.wakes(2000 * tile.MS)
+    let _ = w.take_says()
+    w.wakes(w.due())
+    assert said(mut w) == ["killed"]
+    w.does(.Ended { never: .None, log: "", code: .None }, WAITS)
+    assert said(mut w) == ["foot: ", "can not: its screen does not start"]
+}
