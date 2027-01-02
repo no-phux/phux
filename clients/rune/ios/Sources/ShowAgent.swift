@@ -37,6 +37,7 @@ final class ShowAgent {
     }
 
     /// One showing, from its start until its files are there.
+    @MainActor
     private final class Take {
         let job: Job
         let film: ShowAgentFilm
@@ -91,7 +92,7 @@ final class ShowAgent {
             return job.done(.fault("The phone could not start to show its screen. Try again."))
         }
         let take = Take(job: job, film: ShowAgentFilm(scene: scene, surface: surface, folder: folder), folder: folder)
-        let fingers = ShowAgentTouches(name: { Self.name(at: $0, in: job.places()) }, seen: { [weak take] down, up, from, to, on in
+        let fingers = ShowAgentTouches(named: { Self.name(at: $0, in: job.places()) }, seen: { [weak take] down, up, from, to, on in
             guard let take else { return }
             take.touches.append(ShownTouch(at: max(0, down - take.began), from: from, to: to, on: on))
             take.settling = up - take.began

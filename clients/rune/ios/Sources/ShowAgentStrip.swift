@@ -68,8 +68,8 @@ struct ShowAgentStrip: View {
         var holdChanged: @MainActor (Bool) -> Void = { _ in }
     }
 
-    static let width: CGFloat = 42
-    static let expandedHeight: CGFloat = Metrics.dotRow + Metrics.row * 3 + Metrics.divider
+    nonisolated static let width: CGFloat = 42
+    nonisolated static let expandedHeight: CGFloat = Metrics.dotRow + Metrics.row * 3 + Metrics.divider
     /// How far the dot moves before a hold becomes a drag.
     static let dragThreshold: CGFloat = 8
 

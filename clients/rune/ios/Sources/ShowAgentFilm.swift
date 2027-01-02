@@ -41,7 +41,7 @@ final class ShowAgentFilm {
 
     /// The screen now. Nil when there is nothing to draw it from.
     func shoot() -> UIImage? {
-        let space = scene.coordinateSpace.bounds
+        let space = scene.effectiveGeometry.coordinateSpace.bounds
         let windows = scene.windows.filter {
             !($0 is ShowAgentWindow) && !$0.isHidden && $0.alpha > 0.01 && !$0.frame.isEmpty
                 && !NSStringFromClass(type(of: $0)).contains("Keyboard")
@@ -128,13 +128,13 @@ final class ShowAgentTouches: UIGestureRecognizer, UIGestureRecognizerDelegate {
     /// How many fingers are down.
     private(set) var down = 0
     private var origin: (touch: UITouch, at: TimeInterval, place: CGPoint, name: String?)?
-    private let name: (CGRect) -> String?
+    private let named: (CGRect) -> String?
     private let seen: (TimeInterval, TimeInterval, CGPoint, CGPoint, String?) -> Void
 
-    /// `name` says what the app has at a place, asked before the touch changes it. `seen` gets when the finger came
+    /// `named` says what the app has at a place, asked before the touch changes it. `seen` gets when the finger came
     /// down and lifted, from where to where, and that name.
-    init(name: @escaping (CGRect) -> String?, seen: @escaping (TimeInterval, TimeInterval, CGPoint, CGPoint, String?) -> Void) {
-        self.name = name
+    init(named: @escaping (CGRect) -> String?, seen: @escaping (TimeInterval, TimeInterval, CGPoint, CGPoint, String?) -> Void) {
+        self.named = named
         self.seen = seen
         super.init(target: nil, action: nil)
         cancelsTouchesInView = false
@@ -147,7 +147,7 @@ final class ShowAgentTouches: UIGestureRecognizer, UIGestureRecognizerDelegate {
         down += touches.count
         guard origin == nil, let touch = touches.first else { return }
         let place = touch.location(in: view)
-        origin = (touch, touch.timestamp, place, name(CGRect(origin: place, size: .zero)))
+        origin = (touch, touch.timestamp, place, named(CGRect(origin: place, size: .zero)))
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }

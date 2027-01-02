@@ -10,7 +10,7 @@ import UIKit
 /// curve. Finished stretches go into layers that never change, and only the live tip, through the touches that iOS
 /// predicts, is drawn again on each touch. Predicted points are never kept.
 final class InkView: UIView {
-    static let red = UIColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1)
+    nonisolated static let red = UIColor(red: 1.0, green: 0.231, blue: 0.188, alpha: 1)
 
     private final class Stroke {
         let container = CALayer()
