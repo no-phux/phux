@@ -13,8 +13,35 @@ pub struct Target {
 }
 
 pub fn Calls.resolve(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
-    let wrong = "kinds and queries must be lists of strings"
-    let (kinds, queries) = (words(args, "kinds", wrong)?, words(args, "queries", wrong)?)
+    let queries = words(args, "queries", LISTS)?
+    let all = c.targets(args)?
+    lua.object([("results", lua.list([answer(query, all) for query in queries]))])
+}
+
+/// `target.complete`: the names and ids that begin with `prefix`, whatever case they are in.
+pub fn Calls.complete(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let prefix = text(args, "prefix")? ?? ""
+    lua.object([("completions", lua.list(completions(prefix, c.targets(args)?)))])
+}
+
+pub fn completions(prefix: str, all: Vec<Target>) -> Vec<std.json.Value> {
+    let (start, found): (str, Vec<std.json.Value>) = (prefix.lower(), [])
+    for t in all {
+        let name = lua.text_in(t.doc, "label") ?? ""
+        let said: (str, str) = if !name.is_empty() && name.lower().starts_with(start) { ("label", name) }
+            else if t.at is .Some(n) && "$n".starts_with(start) { ("ordinal", "$n") }
+            else if t.names[0].starts_with(prefix) { ("id", t.names[0].clone()) }
+            else { continue }
+        found.push(lua.object([("form", lua.text(said.0)), ("value", lua.text(said.1)), ("target", t.doc.clone())]))
+    }
+    found
+}
+
+priv const LISTS: str = "kinds and queries must be lists of strings"
+
+/// All that `kinds` has, where `scope` says.
+priv fn Calls.targets(mut c: Calls, args: std.json.Value) -> Vec<Target> needs { Io } fails { Wrong } {
+    let kinds = words(args, "kinds", LISTS)?
     let host = c.host()?
     let only: Option<wire.SessionKey> = .None
     if scope(args) is .Some(query) { only = .Some(find(host, query)?.key) }
@@ -27,9 +54,9 @@ pub fn Calls.resolve(mut c: Calls, args: std.json.Value) -> std.json.Value needs
         all.append_move(c.whole()?.targets())
     }
     let id = client_id(c.links[0].hello().client)
-    all.push(Target { kind: "client", names: [id.clone()], doc: lua.object([("kind", lua.text("client")), ("client_id", lua.text(id)), ("label", lua.text(NAME))]) })
+    all.push(Target { kind: "client", names: [id.clone()], doc: lua.object([("kind", lua.text("client")), ("client_id", lua.text(id)), ("label", lua.text(c.name))]) })
     if !kinds.is_empty() { all.retain { t => kinds.contains(t.kind) } }
-    lua.object([("results", lua.list([answer(query, all) for query in queries]))])
+    all
 }
 
 /// The session that `scope.session` or `context.session_id` names.

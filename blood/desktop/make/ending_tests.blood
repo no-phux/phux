@@ -13,6 +13,8 @@ test "ending a session names what goes with it, and Return by itself ends nothin
     let _ = run(mut s, mut f, "end-session")
     assert ending_title(s) == "Close work?"
     std.test.assert_eq("text", ending_text(s, f), "All 3 panes close, stopping vim. This cannot be undone.")
+    f.computers[0].sessions[0].missed = "The session also has a board (Board): 3 open."
+    std.test.assert_eq("with a board", ending_text(s, f), "All 3 panes close, stopping vim. The session also has a board (Board): 3 open. This cannot be undone.")
     let kept = say(mut s, f, .Answer { ends: .None })
     assert kept.asks.len() == 1 && kept.asks[0] is .Close
     let ended = say(mut s, f, .Answer { ends: .Some(true) })
@@ -28,7 +30,7 @@ test "closing an inactive session targets its host and cannot close a replacemen
         desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "work", id: 4, line, key: .Some("one") }] },
     ]
     let opened = run(mut s, mut f, "end-session computer=box session=work")
-    assert opened.asks.len() == 1 && opened.asks[0] is .Open { .. }
+    assert opened.asks.len() == 2 && opened.asks[0] is .Input { line: on, act: .AskMissed { id: 4 } } && on == line && opened.asks[1] is .Open { .. }
     assert ending_title(s) == "Close work on box?"
     let ended = say(mut s, f, .Answer { ends: .Some(true) })
     assert ended.asks[1] is .Input { line: at, act: .KillSessionId { id: 4 } } && at == line

@@ -8,8 +8,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## To be built
 
-- Before `next`: who types `phux mission`, or has a board open, hears that missions come back as a plugin, and that the tasks are
-  kept. They are: the goal and the tasks stay with their sessions, untouched.
 - Before `stable`: missions as a plugin that is off by default and uses only what any plugin can. The tests of `server::mission`,
   `mission_board` and `mission_auto` hold it then.
 
@@ -27,6 +25,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: a window goes on drawing over the upgrade to this phux.
 - On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
   it off, so that was only tried with a stand-in that hides them.
+- From a phux in Rust whose saved channel still says `blood` to the build of `next` with this phux, by one `phux update`: phux,
+  its server and the desktop app, with the sessions going on, on Linux and on a Mac. Before `next` switches.
 - From a build of `next` with this phux back to the `stable` that people have, on Linux and on a Mac.
 - On a Mac that a person uses: a dialog that saves, in a tile, gets what is typed there. With another program in front, that one
   gets none of it, and the tile goes on afterwards.
@@ -61,8 +61,28 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   which no CI runs on Blood yet.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
 - Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
+- The docs of the new command `data`, which keeps values for scripts.
+- Before `stable`: the server tells clients what its plugins keep with a session. The question before one closes names it on a
+  computer, which asks its own `phux plugin list`. A phone has none, and one for another computer names only the plugins of this one.
+- The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
+  the whole plugin for them, unless it says `manifest = 2`.
+- `phux skill` no longer tells every agent to keep a mission.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
+
+## If `next` has to go back
+
+The switch of `next` lands as one commit, so that one commit takes it back:
+
+1. Revert that commit on main, and nothing else. Mends to `blood/` stay. The push builds `next` in Rust and gives it out as ever,
+   when its checks are green. One of them goes from the `next` that is out, then in Blood, to the new one.
+2. Everybody on `next` gets it by a plain `phux update`, on the same channel: the server in Rust goes on with what the one in Blood
+   left. Seen once on Linux, with a chat, an open question and a linked computer (`next` of b2f67308dd); still to be seen on a Mac.
+3. Who can't wait for it goes back at once: `phux update --channel stable`, or `phux update --rollback` to the phux before the last update.
+
+Never give out an old build again: `phux update` takes no commit that it knows to be older. And until `stable` has switched too, the
+server in Rust stays on main whole, builds, and reads what the one in Blood leaves. The judge tries that only with the release in
+`.config/released-phux.json`, so whoever changes the hand-over in Rust tries the way back from Blood with that build.
 
 ## Decided by the owner, not by a commit
 

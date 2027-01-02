@@ -24,8 +24,7 @@ test("whoever publishes asks for what was tried before anything is signed", () =
   expect(leaves).toBeGreaterThan(tries);
   expect(all[leaves]?.["if"]).toBeUndefined();
   for (const [file, name, id] of [
-    ["next.yml", "publish", "next.$SHA"],
-    ["blood-publish.yml", "publish", "blood.$GITHUB_SHA"],
+    ["blood-publish.yml", "publish", "next.$GITHUB_SHA"],
     ["release.yml", "cli", "$TAG"],
   ] as const) {
     const signs = steps(job(workflow(file), name))

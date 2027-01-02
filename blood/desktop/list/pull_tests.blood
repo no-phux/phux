@@ -16,7 +16,11 @@ priv fn three() -> desk.base.Facts {
 }
 
 priv fn hand(kind: ui.DragKind, y: f32) -> ui.DragEvent {
-    ui.DragEvent { kind, x: 40.0, y, start_x: 40.0, start_y: 0.0, dx: 0.0, dy: y, rect: ui.Rect.new(0.0, 0.0, 200.0, 24.0) }
+    hand_at(kind, 40.0, y)
+}
+
+priv fn hand_at(kind: ui.DragKind, x: f32, y: f32) -> ui.DragEvent {
+    ui.DragEvent { kind, x, y, start_x: 40.0, start_y: 0.0, dx: x - 40.0, dy: y, rect: ui.Rect.new(0.0, 0.0, 200.0, 24.0) }
 }
 
 /// Where in the window the middle of that row is.
@@ -31,7 +35,14 @@ priv fn held_over(mut s: State, f: desk.base.Facts, key: str, y: f32) -> str {
     let out = desk.base.Out {}
     update(mut s, f, .Pull { computer: "", key: key.clone(), drag: hand(.Move, y) }, mut out)
     let all = rows(f)
-    match landing(s, f, all, heights(all, f), 0) { .Some(l) => if l.to is .Some(to) { to.1 } else { "stays" }, .None => "nothing" }
+    match landing(s, f, all, heights(all, f), 0) {
+        .Some(l) => match l.to {
+            .Some(.Reorder { onto, .. }) => onto,
+            .Some(.Computer { computer, .. }) => "drop:${computer}",
+            .None => "stays",
+        },
+        .None => "nothing",
+    }
 }
 
 test "while a session is dragged, a line shows between which others it lands" {
@@ -93,6 +104,116 @@ test "a session goes only among those of its own computer" {
     f.computers.push(desk.base.Computer { name: "box", up: true, stands: .Here, sessions: [desk.base.Session { name: "z", key: .Some("z"), line: far, known: true }] })
     let s = State {}
     std.test.assert_eq("last of this one", held_over(mut s, f, "a", 590.0), "c")
+}
+
+test "a session dropped onto another reachable computer asks for a session drop" {
+    let f = three()
+    f.can_drop_session = true
+    let far = desk.base.LineId { n: 2, gen: 0 }
+    f.computers.push(desk.base.Computer { name: "box", up: true, stands: .Here, sessions: [desk.base.Session { name: "z", key: .Some("z"), line: far, known: true }] })
+    let all = rows(f)
+    let tall = heights(all, f)
+    // Row 7 is "box" heading, row 8 is session "z", row 9 is its "no panes" child.
+    let s = State {}
+    std.test.assert_eq("over remote header", held_over(mut s, f, "a", middle_of(f, 7)), "drop:box")
+    std.test.assert_eq("over remote child", held_over(mut s, f, "a", middle_of(f, 9)), "drop:box")
+    // Landing highlights the remote computer heading row with full row height.
+    let head_top = top_of(tall, 0, 7) + space_above(all[7])
+    assert landing(s, f, all, tall, 0) is .Some(l) && l.to is .Some(.Computer { computer, top, high }) && computer == "box" && top == head_top && high == row_h(f)
+    let out = desk.base.Out {}
+    update(mut s, f, .Pull { computer: "", key: "a", drag: hand(.End, middle_of(f, 9)) }, mut out)
+    assert s.pull is .None && out.asks.len() == 1
+    assert out.asks[0] is .DropSession { from_computer, from_line, session, session_key, to_computer }
+        && from_computer == "" && from_line == HERE && session == "a" && session_key == "a" && to_computer == "box"
+}
+
+test "an offline computer does not accept a dropped session or reorder" {
+    let f = three()
+    f.can_drop_session = true
+    let far = desk.base.LineId { n: 2, gen: 0 }
+    f.computers.push(desk.base.Computer { name: "down", up: false, stands: .Lost, sessions: [desk.base.Session { name: "z", key: .Some("z"), line: far, known: true }] })
+    let s = State {}
+    std.test.assert_eq("no drop or reorder", held_over(mut s, f, "a", middle_of(f, 7)), "stays")
+    let out = desk.base.Out {}
+    update(mut s, f, .Pull { computer: "", key: "a", drag: hand(.End, middle_of(f, 7)) }, mut out)
+    assert s.pull is .None
+    assert !out.asks.any({ a => a is .DropSession { .. } })
+    assert !out.asks.any({ a => a is .MoveSession { .. } })
+}
+
+test "dropping with x outside the sidebar list produces no DropSession" {
+    let f = three()
+    f.can_drop_session = true
+    let far = desk.base.LineId { n: 2, gen: 0 }
+    f.computers.push(desk.base.Computer { name: "box", up: true, stands: .Here, sessions: [desk.base.Session { name: "z", key: .Some("z"), line: far, known: true }] })
+    let y = middle_of(f, 7)
+    for x in [260.0f32, -10.0] {
+        let s = State {}
+        let out = desk.base.Out {}
+        update(mut s, f, .Pull { computer: "", key: "a", drag: hand_at(.Move, x, y) }, mut out)
+        let all = rows(f)
+        assert !(landing(s, f, all, heights(all, f), 0) is .Some(l) && l.to is .Some(.Computer { .. }))
+        update(mut s, f, .Pull { computer: "", key: "a", drag: hand_at(.End, x, y) }, mut out)
+        assert !out.asks.any({ a => a is .DropSession { .. } })
+    }
+}
+
+test "dropping above the list header or below the visible list bottom produces no DropSession" {
+    let f = three()
+    f.can_drop_session = true
+    let far = desk.base.LineId { n: 2, gen: 0 }
+    // Put a reachable computer before the local one so scrolling can place it above the header,
+    // and another one at the end so a short list places it below the visible tree bottom.
+    f.computers.insert(0, desk.base.Computer { name: "top", up: true, stands: .Here, sessions: [desk.base.Session { name: "t", key: .Some("t"), line: far, known: true }] })?
+    f.computers.push(desk.base.Computer { name: "bot", up: true, stands: .Here, sessions: [desk.base.Session { name: "z", key: .Some("z"), line: far, known: true }] })
+    // Short list height so "bot" lies below the visible tree viewport.
+    f.list = .Some(ui.Rect.new(0.0, 0.0, 220.0, 240.0))
+    let all = rows(f)
+    let tall = heights(all, f)
+    let room = tree_h(f, 240.0)
+    // 1) Scrolled down so "top" (rows 0..3) sits above the header (down < 0).
+    let s1 = State { anchor: 3, seen: f.focus.clone() }
+    let out1 = desk.base.Out {}
+    let above_y = tree_top(f) - 10.0
+    update(mut s1, f, .Pull { computer: "", key: "a", drag: hand(.Move, above_y) }, mut out1)
+    assert !(landing(s1, f, all, tall, start_of(s1, f, tall, room)) is .Some(l) && l.to is .Some(.Computer { .. }))
+    update(mut s1, f, .Pull { computer: "", key: "a", drag: hand(.End, above_y) }, mut out1)
+    assert !out1.asks.any({ a => a is .DropSession { .. } })
+    // 2) Unscrolled (or scrolled at top) so "bot" sits past the visible tree bottom (down >= room).
+    let s2 = State { anchor: 0, seen: f.focus.clone() }
+    let out2 = desk.base.Out {}
+    let bot_row = all.find_index({ r => r.depth == 0 && r.computer == "bot" }) ?? 0
+    let bot_y = tree_top(f) + top_of(tall, 0, bot_row) + space_above(all[bot_row]) + 5.0
+    assert bot_y - tree_top(f) >= room
+    update(mut s2, f, .Pull { computer: "", key: "a", drag: hand(.Move, bot_y) }, mut out2)
+    assert !(landing(s2, f, all, tall, start_of(s2, f, tall, room)) is .Some(l) && l.to is .Some(.Computer { .. }))
+    update(mut s2, f, .Pull { computer: "", key: "a", drag: hand(.End, bot_y) }, mut out2)
+    assert !out2.asks.any({ a => a is .DropSession { .. } })
+}
+
+test "a reachable computer with no sessions accepts a dropped session" {
+    let f = three()
+    f.can_drop_session = true
+    f.computers.push(desk.base.Computer { name: "empty", up: true, stands: .Empty, sessions: [] })
+    let s = State {}
+    // Row 7 is the sole depth-0 heading of "empty".
+    std.test.assert_eq("over empty computer", held_over(mut s, f, "a", middle_of(f, 7)), "drop:empty")
+    let out = desk.base.Out {}
+    update(mut s, f, .Pull { computer: "", key: "a", drag: hand(.End, middle_of(f, 7)) }, mut out)
+    assert s.pull is .None && out.asks.len() == 1
+    assert out.asks[0] is .DropSession { from_computer, from_line, session, session_key, to_computer }
+        && from_computer == "" && from_line == HERE && session == "a" && session_key == "a" && to_computer == "empty"
+}
+
+test "same-computer reorder still works when session drop is enabled" {
+    let f = three()
+    f.can_drop_session = true
+    f.computers.push(desk.base.Computer { name: "box", up: true, stands: .Empty, sessions: [] })
+    let s = State {}
+    std.test.assert_eq("below b", held_over(mut s, f, "a", middle_of(f, 4)), "b")
+    let out = desk.base.Out {}
+    update(mut s, f, .Pull { computer: "", key: "a", drag: hand(.End, middle_of(f, 4)) }, mut out)
+    assert out.asks[0] is .MoveSession { key, onto, .. } && key == "a" && onto == "b"
 }
 
 test "a folded session is one row that says what its loudest pane does, and leads to one that needs a person" {

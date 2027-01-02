@@ -5,6 +5,7 @@ namespace phux.update
 /// Where every file of a release and every manifest is.
 pub const RELEASES: str = "https://github.com/no-phux/phux/releases/download"
 
+/// `Blood` is what next was called while phux 2.0 was made. It names builds that are out; whoever has one follows next.
 @derive(Copy, Eq, Show)
 pub enum Channel { Stable, Next, Blood, Lts }
 
@@ -14,8 +15,11 @@ pub fn Channel.name(c: Channel) -> str {
     match c { .Stable => "stable", .Next => "next", .Blood => "blood", .Lts => "lts" }
 }
 
-/// `latest` is another word for stable.
-pub fn channel_called(text: str) -> Option<Channel> {
+/// The channel that has the updates for this one.
+pub fn Channel.follows(c: Channel) -> Channel { if c is .Blood { .Next } else { c } }
+
+/// The one of exactly that name, as a build or a saved file has it. `latest` is another word for stable.
+pub fn channel_named(text: str) -> Option<Channel> {
     if text == "latest" { return .Some(.Stable) }
     for (name, c) in CHANNELS { if name == text { return .Some(c) } }
     .None

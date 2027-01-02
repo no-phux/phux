@@ -63,6 +63,17 @@ test "a block hears what its newest session says, and when there is none any mor
     assert b.heard(owner)?.results.len() == 5
 }
 
+test "a session that is closed is over in its creator too, and no stop is left" {
+    let (b, s) = (with_logs()?, Sessions.new(1 << 20))
+    let host = b.block(b.ours)?
+    let (first, second) = (b.opens_session(mut s, host)?, b.opens_session(mut s, host)?)
+    b.does(closes(.Block(first)))?
+    assert b.h.m.stops.len() == 1
+    b.goes_round(mut s)
+    assert b.h.m.stops.is_empty() && !b.h.m.blocks.contains(first)
+    assert [one.block for one in s.all] == [second]
+}
+
 test "who may not bind a block adds nothing to its session, and no program speaks for another block" {
     let (b, s) = (with_logs()?, Sessions.new(1 << 20))
     let (host, other) = (b.block(b.ours)?, b.block(b.theirs)?)

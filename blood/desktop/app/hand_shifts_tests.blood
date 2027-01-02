@@ -1,0 +1,140 @@
+/// Somebody types an answer on a phone, and the list changes by itself: what they still do with the keyboard in mind.
+namespace desk.app
+
+/// What the keyboard of a phone takes at the bottom.
+priv const BOARD: f32 = 336.0
+priv const HIGH: f32 = 852.0
+
+priv fn Desk.field_up(d: Desk) -> bool { ui.engine.current_field(d.scene, d.scene.focused()) is .Some(_) }
+
+/// Goes on as the phone does: the focus follows what is open, and the keyboard what has the focus.
+priv fn Desk.follows(mut d: Desk) {
+    for _ in 0..2u64 {
+        d.scene.invalidate()
+        d.shows()
+        if std.mem.take(mut d.app.opened) is .Some(_) && d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o, d.app.windows[0].facts) }) }
+        let keys = d.field_up()
+        d.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: if keys { BOARD } else { 34.0 }, ..BARS }, keys })
+        let _ = d.app.catch_up(true)
+    }
+    d.scene.invalidate()
+    d.shows()
+}
+
+/// A tap there, which is for a key where the keyboard is.
+priv fn Desk.taps(mut d: Desk, x: f32, y: f32) {
+    if d.field_up() && y > HIGH - BOARD { d.put(.Commit { text: "a" }) } else { d.put(.Down { x, y }); d.put(.Up { x, y }) }
+    d.follows()
+}
+
+/// So long after the last change.
+priv fn Desk.waits(mut d: Desk, ms: u64) {
+    d.app.quiet_for(ms)
+    d.follows()
+}
+
+/// The list of a phone with the keyboard up for the first question, in which that was typed. Then that one is replaced,
+/// worded anew, or taken back with the second below it.
+priv fn typing(two: bool, typed: str, then: Then) -> Desk fails { std.Malformed } {
+    let s = list_open(true, two, true)?
+    let live = s.live
+    let d = desk_of(move s.app)
+    if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o, d.app.windows[0].facts) }) }
+    d.follows()
+    assert d.field_up()
+    if !typed.is_empty() { d.put(.Commit { text: typed.clone() }) }
+    d.waits(1000)
+    let _ = answers_sent(mut d.app.lines[0].core)
+    let s = Fake { app: move d.app, live }
+    s.becomes(then)?
+    let _ = s.turn(6)?
+    d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
+    d.follows()
+    d
+}
+
+/// The question that is there after the change.
+priv fn Desk.left_over(d: Desk) -> str { d.app.windows[0].facts.waiting[0].id.clone() ?? "" }
+
+/// The middle of a button of that card.
+priv fn Desk.middle(d: Desk, id: str, path: str) -> (f32, f32) needs { std.test.Asserts } {
+    let r = in_card(d, id, path) ?? { std.test.assert_eq("no button", path, ""); return (0.0, 0.0) }
+    (r.x + 0.5 * r.w, r.y + 0.5 * r.h)
+}
+
+test "a tap that was for a key does nothing when the question is replaced, however long after" {
+    for typed in ["", "Ye"] { for (then, two) in [(Then.Anew, false), (.Reworded, false), (.Gone, true)] { for ms in [100u64, 300, 600, 1000] {
+        let what = "typed ${typed} ${then} ${ms} ms"
+        let hit: u64 = 0
+        for row in 0..9u64 { for x in [60.0f32, 196.0, 330.0] {
+            let d = typing(two, typed, then)?
+            d.waits(ms)
+            d.taps(x, HIGH - BOARD + 20.0 + 32.0 * row.to_f32())
+            let w: view desk.waiting.State = d.app.windows[0].areas.waiting
+            if !answers_sent(mut d.app.lines[0].core).is_empty() || d.app.windows[0].top() is .None || !desk.waiting.draft_for(w, d.left_over()).is_empty() { hit += 1 }
+        } }
+        std.test.assert_eq(what, hit, 0)
+    } } }
+}
+
+test "a button that came under the finger by itself does nothing at first, and then what it says" {
+    for (then, two) in [(Then.Anew, false), (.Reworded, false), (.Gone, true)] { for ms in [100u64, 300, 600, 1000] { for path in ["pick", "aside/Show the Pane", "OK"] {
+        // With a few letters typed, what is said of those comes first, with a button of its own.
+        let d = typing(two, if path == "OK" { "Ye" } else { "" }, then)?
+        let was = d.app.windows[0].areas.waiting.chosen.clone()
+        let id = if path == "OK" { was } else { d.left_over() }
+        let (x, y) = d.middle(id, if path == "pick" { "${desk.talk.answers_key(id, ["Yes", "No"])}/pick0" } else { path })
+        d.waits(ms)
+        d.taps(x, y)
+        let did = !answers_sent(mut d.app.lines[0].core).is_empty() || d.app.windows[0].top() is .None || path == "OK" && d.app.windows[0].areas.waiting.moved.is_empty()
+        std.test.assert_eq("${then} ${path} ${ms} ms", did, ms >= 500)
+    } } }
+}
+
+test "what is typed on for a question that went is for nobody, and the person goes on with the next one" {
+    for typed in ["", "Ye"] { for (then, two) in [(Then.Anew, false), (.Reworded, false), (.Gone, true), (.Gone, false)] {
+        let d = typing(two, typed, then)?
+        let what = "typed ${typed} ${then} two ${two}"
+        for letter in ["Y", "e", "s"] { d.put(.Commit { text: letter.clone() }); d.follows() }
+        d.press(.Enter, ui.Mods {})
+        d.follows()
+        let w: view desk.waiting.State = d.app.windows[0].areas.waiting
+        std.test.assert_eq(what, answers_sent(mut d.app.lines[0].core), [])
+        std.test.assert_eq(what, (d.field_up(), d.app.windows[0].top() is .Some(_), w.drafts.len(), w.moved.len()), (true, true, 0, if typed.is_empty() { 0 } else { 1 }))
+        if d.app.windows[0].facts.waiting.is_empty() { continue }
+        d.waits(600)
+        // The field of the next one, or OK to what is said of the letters.
+        let (x, y) = if typed.is_empty() { d.middle(d.left_over(), "field") } else { d.middle(d.app.windows[0].areas.waiting.chosen, "OK") }
+        d.taps(x, y)
+        d.put(.Commit { text: "Yes" })
+        d.press(.Enter, ui.Mods {})
+        std.test.assert_eq(what, answers_sent(mut d.app.lines[0].core).len(), 1)
+    } }
+}
+
+test "a tap beside the list just after it changed does not close it" {
+    for ms in [100u64, 600] {
+        let d = typing(false, "Ye", .Anew)?
+        d.waits(ms)
+        d.taps(196.0, 100.0)
+        std.test.assert_eq("${ms}", d.app.windows[0].top() is .Some(_), ms < 500)
+    }
+}
+
+test "an answer counts at once in a list that has just been opened, and after one that the person gave" {
+    let s = list_open(true, true, true)?
+    let (first, second) = (s.id_of("Delete the cache?"), s.id_of("Drop the database?"))
+    s.app.told(0, .Waiting(.Close))
+    let _ = s.app.settle()
+    s.app.command("waiting")
+    let _ = s.app.settle()
+    std.test.assert_eq("first", s.says_yes(first), [2])
+    std.test.assert_eq("second", s.says_yes(second), [7])
+}
+
+test "a computer has no keyboard that could close, so an answer counts there at once" {
+    let s = list_open(false, false, true)?
+    s.becomes(.Anew)?
+    let _ = s.turn(5)?
+    assert s.says_yes(s.id_of("Delete everything?")) == [3]
+}

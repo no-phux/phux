@@ -159,7 +159,7 @@ test "one answer at a time is on its way, and the next run may ask the same" {
     let (one, two) = (wire.RunId { n: 1 }, wire.RunId { n: 2 })
     let waiter = Waiter { client: 1, request: 1 }
     assert a.ask(id(2), of, waiter) is .New
-    assert a.give(id(2), of, .Some(one), waiter)
+    assert a.give(id(2), of, .Some(one), 1, waiter)
     assert a.ask(id(2), of, Waiter { client: 2, request: 5 }) is .OnItsWay
     assert a.ask(id(2), Of { revision: 2, ..of.clone() }, waiter) is .Other
     assert a.late(id(2)).len() == 2

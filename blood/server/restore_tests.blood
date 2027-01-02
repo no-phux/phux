@@ -20,7 +20,7 @@ test "the day of a copy is one that a person reads" {
 }
 
 test "the store of the phux in use stays, whatever is to take its place" {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd, inside.Place, inside.Own } { provide { std.sys.Env.Test } {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd, inside.Place, inside.Own } { provide { std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/nowhere/home")
         for with in [With.Nothing, .Old, .Backup { copy: "/nowhere/copy.sqlite3", is_named: true }] {
             let no = match try put("/nowhere/home/.local/state/phux/two/v2.sqlite3", with) { .Ok(_) => "", .Err(no) => no.why.clone() }
@@ -38,7 +38,7 @@ priv fn lets_go(move b: Begun) needs { Io } {
 }
 
 test "a build of no release starts no server and makes no store in the place of the phux in use" {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd, inside.Place, inside.Own } { provide { std.sys.Env.Test } {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd, inside.Place, inside.Own } { provide { std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/nowhere/home")
         std.sys.Env.Test.set("XDG_STATE_HOME", "/nowhere/home/.local/state")
         let files = Files.new()

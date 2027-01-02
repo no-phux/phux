@@ -42,7 +42,7 @@ chmod 755 "$TMP/bin/curl"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() { PATH="$TMP/bin:${TEST_PATH:-/usr/bin:/bin}" "$SH" "$ROOT/scripts/install.sh" "$@"; }
-serve_golden() { cp "$GOLDEN/stable.json" "$GOLDEN/next.json" "$GOLDEN/blood.json" "$GOLDEN/lts.json" "$SERVED/"; }
+serve_golden() { cp "$GOLDEN/stable.json" "$GOLDEN/next.json" "$GOLDEN/lts.json" "$SERVED/"; }
 # Rewrite a served manifest with a jq filter.
 mutate() {
   jq --indent 2 "$2" "$SERVED/$1.json" >"$SERVED/$1.json.new"

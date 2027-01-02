@@ -50,7 +50,7 @@ test "a lost connection is said on the screen, and the next one greets again" {
     let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
     take(tab, 1, mut cells)
     assert letters(cells).contains("the connection is gone")
-    again(tab, b"ba9876543210", 3 * SECOND)
+    again(tab, b"ba9876543210", false, 3 * SECOND)
     let _ = step(tab, 3 * SECOND, 0)
     let sent = Vec.filled<u8>(size(tab, 0).to_u64(), 0)
     take(tab, 0, mut sent)
@@ -110,15 +110,15 @@ test "a link gives what the server says, and with an older one only a look" {
     assert hear(tab, greets(.Some("observe input")), SECOND)
     assert step(tab, SECOND, 0) & (GREETED | WATCHES | ELSEWHERE) == GREETED
     // The next connection may be another matter.
-    again(tab, SEED, SECOND)
+    again(tab, SEED, false, SECOND)
     assert step(tab, SECOND, 0) & GREETED == 0
     assert hear(tab, greets(.Some("observe")), SECOND)
     assert step(tab, SECOND, 0) & (GREETED | WATCHES | ELSEWHERE) == GREETED | WATCHES
     // An older one: it is dialed once more, and told that this only looks.
-    again(tab, SEED, SECOND)
+    again(tab, SEED, false, SECOND)
     assert hear(tab, greets(.None), SECOND)
     assert step(tab, SECOND, 0) & (GREETED | ELSEWHERE) == ELSEWHERE
-    again(tab, SEED, SECOND)
+    again(tab, SEED, false, SECOND)
     assert hear(tab, greets(.None), SECOND)
     assert step(tab, SECOND, 0) & (GREETED | WATCHES | ELSEWHERE) == GREETED | WATCHES
 }
@@ -156,4 +156,163 @@ test "a page and a server of other versions part, and say who is behind" {
         take(tab, 4, mut why)
         assert std.text.from_utf8_lossy(why).contains(behind)
     }
+}
+
+priv fn key(n: u64) -> bphux.server.Key { bphux.server.Key { hi: 1, lo: n } }
+
+/// The greeting of a server. `came` is how many keys it had from the connection before, if it knows that one.
+priv fn welcome(came: Option<u64>) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 5, key(4).bytes())
+    if came is .Some(n) { bphux.put_field(mut body, 11, bphux.be(n, 8)) }
+    bphux.put_field(mut body, 12, key(4).bytes())
+    bphux.put_field(mut body, 13, [0, 0, 0, 4])
+    framed(bphux.HELLO_OK, body)
+}
+
+/// What this tab is told when it asks for its session, which it did and has not sent yet: one pane, in which the
+/// program number `run` runs.
+priv fn shown(tab: u64, run: u64) -> Vec<u8> {
+    let (session, at, pane, host) = (key(1).text(), key(2).text(), key(3).text(), key(4).text())
+    let layout = "{\"leaf\":{\"blocks\":[\"${pane}\"],\"front\":0}}"
+    let block = "{\"block\":{\"key\":\"${pane}\",\"alias\":1,\"session\":\"${session}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"sh\",\"run\":{\"id\":${run},\"state\":\"running\"}}}"
+    let all = "{\"host\":\"${host}\",\"server\":\"${host}\",\"view\":4,\"live\":0,\"session\":{\"key\":\"${session}\",\"name\":\"work\",\"tabs\":[\"${at}\"]},\"tabs\":[{\"key\":\"${at}\",\"session\":\"${session}\",\"locked\":false,\"layout\":${layout}}],\"blocks\":[${block}],\"closes\":[],\"left\":[]}"
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(asked_for(tab), 4))
+    bphux.put_field(mut body, 4, std.bytes.of_str(all))
+    framed(bphux.server.SESSION_VIEW, body)
+}
+
+/// The number of the question for the session.
+priv fn asked_for(tab: u64) -> u64 {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    let (at, found) = (0u64, 0u64)
+    while (bphux.frame_len(t.core.out, at) ?? .None) is .Some(n) {
+        if t.core.out.view_of()[at + 4] == bphux.server.SESSION_READ { found = bphux.uint(t.core.out.view_of()[at + 5..at + 4 + n], 1) }
+        at += 4 + n
+    }
+    found
+}
+
+/// How many keys wait for the view of the pane, whose program would get them. None waits after this.
+priv fn kept(tab: u64) -> u64 {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    t.core.drop_typed()
+}
+
+/// So many keys are for a view that is open, and leave at the next step.
+priv fn leave(tab: u64, keys: u64) {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    for n in 0..keys { bphux.server.input(mut t.core.out, 1, n + 1, bphux.server.TYPED, 0, [0]) }
+}
+
+priv fn says_lost(tab: u64) -> bool {
+    let t = std.hot.box_take<Tab>(tab)
+    defer std.hot.box_put<Tab>(tab, move t)
+    t.core.client.notices.any { n => n.text == bphux.state.LEFT_OUT }
+}
+
+test "the end of a line whose start was lost with the server goes nowhere, and that is said" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND)
+    assert hear(tab, shown(tab, 1), SECOND)
+    typed(tab, b"rm -r ", SECOND)
+    assert step(tab, SECOND, 0) & PLACED != 0
+    lost(tab, 1)
+    typed(tab, b"./bui", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 0)
+    again(tab, SEED, false, 3 * SECOND)
+    typed(tab, b"ld", 3 * SECOND)
+    assert hear(tab, welcome(.None), 3 * SECOND) && hear(tab, shown(tab, 2), 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 0)
+    typed(tab, b"/old\r", 3 * SECOND + SECOND / 2)
+    let _ = step(tab, 3 * SECOND + SECOND / 2, 0)
+    assert kept(tab) == 0 && says_lost(tab)
+    // The first key after a pause counts again.
+    typed(tab, b"ls", 5 * SECOND)
+    let _ = step(tab, 5 * SECOND, 0)
+    assert kept(tab) == 2
+}
+
+test "a line that was lost whole is told of" {
+    // Sent, and nobody knows whether it came, or typed while there was no server.
+    for sent in [true, false] {
+        let tab = open(80, 24, SEED, b"work", 0, SECOND)
+        defer close(tab)
+        assert hear(tab, welcome(.None), SECOND)
+        assert hear(tab, shown(tab, 1), SECOND)
+        if sent { leave(tab, 3) }
+        let _ = step(tab, SECOND, 0)
+        lost(tab, 1)
+        if !sent { typed(tab, b"ls\r", 2 * SECOND) }
+        let _ = step(tab, 2 * SECOND, 0)
+        again(tab, SEED, false, 3 * SECOND)
+        assert !says_lost(tab) && hear(tab, welcome(.None), 3 * SECOND) && hear(tab, shown(tab, 2), 3 * SECOND)
+        let _ = step(tab, 3 * SECOND, 0)
+        assert kept(tab) == 0 && says_lost(tab)
+    }
+}
+
+test "an upgrade in place loses nothing of a line" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND)
+    assert hear(tab, shown(tab, 1), SECOND)
+    leave(tab, 3)
+    let _ = step(tab, SECOND, 0)
+    lost(tab, 1)
+    typed(tab, b"ab", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 0)
+    again(tab, SEED, false, 3 * SECOND)
+    typed(tab, b"cd", 3 * SECOND)
+    assert hear(tab, welcome(.Some(3)), 3 * SECOND) && hear(tab, shown(tab, 1), 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 0)
+    assert kept(tab) == 4 && !says_lost(tab)
+}
+
+test "keys that an upgrade swallowed take the rest of their line with them" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND)
+    assert hear(tab, shown(tab, 1), SECOND)
+    leave(tab, 3)
+    let _ = step(tab, SECOND, 0)
+    lost(tab, 1)
+    typed(tab, b"ab", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 0)
+    again(tab, SEED, false, 3 * SECOND)
+    assert hear(tab, welcome(.Some(2)), 3 * SECOND) && hear(tab, shown(tab, 1), 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 0)
+    assert kept(tab) == 0 && says_lost(tab)
+}
+
+test "what is typed once the person asked for the connection is a line of its own" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND)
+    assert hear(tab, shown(tab, 1), SECOND)
+    typed(tab, b"rm -r ", SECOND)
+    let _ = step(tab, SECOND, 0)
+    // The page is over, and its person wants it back.
+    again(tab, SEED, true, 3 * SECOND)
+    typed(tab, b"ls", 3 * SECOND)
+    assert hear(tab, welcome(.None), 3 * SECOND) && hear(tab, shown(tab, 2), 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 0)
+    assert kept(tab) == 2 && says_lost(tab)
+    // Also right after keys that were left out.
+    lost(tab, 1)
+    typed(tab, b"x", 4 * SECOND)
+    let _ = step(tab, 4 * SECOND, 0)
+    again(tab, SEED, false, 4 * SECOND)
+    assert hear(tab, welcome(.None), 4 * SECOND) && hear(tab, shown(tab, 3), 4 * SECOND)
+    let _ = step(tab, 4 * SECOND, 0)
+    again(tab, SEED, true, 4 * SECOND)
+    typed(tab, b"ls", 4 * SECOND)
+    assert hear(tab, welcome(.None), 4 * SECOND) && hear(tab, shown(tab, 4), 4 * SECOND)
+    let _ = step(tab, 4 * SECOND, 0)
+    assert kept(tab) == 2
 }

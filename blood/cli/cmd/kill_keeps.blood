@@ -1,0 +1,44 @@
+/// What goes with a session and is no block: the values that a plugin says it keeps there.
+namespace phux.kill
+
+priv const MOST: u64 = 200
+
+/// For the question before `session` ends. What can't be read keeps no session alive, so then it is left out.
+priv fn kept(mut l: phux.link.Link, session: wire.SessionKey) -> str needs { phux.Io, plugin.Carried } {
+    let out = ""
+    for k in plugin.keepers(phux.words.configured(), phux.VERSION) {
+        if (l.data_read(.Session(session), k.keep.key) ?? .None) is .None { continue }
+        let line: Option<Vec<u8>> = if k.keep.line is .Some(key) { l.data_read(.Session(session), key) ?? .None } else { .None }
+        out.push(also(k, line))
+    }
+    out
+}
+
+/// Anybody who may write to the session may have written that line, so it has the plugin's name and is cut.
+priv fn also(k: plugin.Keeper, line: Option<Vec<u8>>) -> str {
+    let said = if line is .Some(bytes) { one_line(std.text.from_utf8_lossy(bytes)) } else { "" }
+    " and ${one_line(k.keep.title)} (${one_line(k.plugin)})${if said.is_empty() { said } else { ": ${said}" }}"
+}
+
+priv fn one_line(text: str) -> str {
+    let plain = phux.printable(text.replace("\n", " ").replace("\t", " ")).trim().clone()
+    let out = ""
+    let n: u64 = 0
+    for c in plain.chars() {
+        if n == MOST { return "${out}…" }
+        out.push_char(c)
+        n += 1
+    }
+    out
+}
+
+test "what a plugin keeps with a session is named in one plain line" {
+    let k = plugin.Keeper { plugin: "Board", keep: plugin.Keep { key: "b", title: "a board", line: .Some("b.line") } }
+    assert also(k, .None) == " and a board (Board)"
+    assert also(k, .Some(std.bytes.of_str("3 open:\n\u{1b}[31mfix it"))).starts_with(" and a board (Board): 3 open: ")
+    assert !also(k, .Some([0x1b, '[', 'm', 0xff])).contains("\u{1b}")
+    // What turns the direction of text would show another line than the one that is there.
+    for c in ["\u{202a}", "\u{202e}", "\u{2066}", "\u{2069}", "\u{200f}"] { assert also(k, .Some(std.bytes.of_str("a${c}b"))) == " and a board (Board): ab" }
+    let long = also(k, .Some(std.bytes.of_str("é".repeat(300))))
+    assert long == " and a board (Board): ${"é".repeat(200)}…"
+}

@@ -145,7 +145,7 @@ pub fn look_at_app(here: Here, p: Plan) -> Option<Desktop> needs { std.sys.Fs } 
     let .Some(app) = here.desktop.clone() else { return .None }
     match without_change(app, p) {
         .Err(said) => said,
-        .Ok(build) => .Some(if is_known_older(app, p, build) { .Failed(older_app(build).message) } else { .Available(in_short(build.tag())) }),
+        .Ok(build) => .Some(if order_of(app, p, build) is .Some(.Less) { .Failed(older_app(build).message) } else { .Available(in_short(build.tag())) }),
     }
 }
 
@@ -160,17 +160,18 @@ pub fn follow_app(here: Here, p: Plan) -> Option<Desktop> needs { Outside, phux.
 priv fn older_app(b: Build) -> phux.Refusal { refusal(.Older, "the channel names an older app (${b.tag()}); keeping the installed one") }
 
 /// By the commits that this phux knows, as for the program itself.
-priv fn is_known_older(app: str, p: Plan, build: Build) -> bool needs { std.sys.Fs } {
+priv fn order_of(app: str, p: Plan, build: Build) -> Option<std.Ordering> needs { std.sys.Fs } {
     let parts = tag_in(app).split(".")
-    let .Some(own) = p.installed.commit() else { return false }
-    let .Some(target) = build.commit() else { return false }
-    known_older(own, own_name().ancestors, parts[parts.len() - 1], target)
+    let .Some(own) = p.installed.commit() else { return .None }
+    let .Some(target) = build.commit() else { return .None }
+    known_order(own, own_name().ancestors, parts[parts.len() - 1], target)
 }
 
-/// Whoever changes the channel wants the app of the new one, which can be older.
-priv fn is_of_channel(app: str, build: Build) -> bool needs { std.sys.Fs } {
+/// Whether both are numbered releases, or both are commits. Whoever goes from one to the other wants the app that is there,
+/// which can be older.
+priv fn is_of_line(app: str, build: Build) -> bool needs { std.sys.Fs } {
     let tag = tag_in(app)
-    match build { .Numbered(_) => tag.starts_with("v"), .Commit { of, .. } => tag.starts_with("${of.name()}.") }
+    match build { .Numbered(_) => tag.starts_with("v"), .Commit { .. } => channel_named(tag.split(".")[0]) is .Some(c) && c.has_commits() }
 }
 
 /// When it was built, in seconds: the signed archive says so for the file that names the build. This also finds one that is
@@ -181,14 +182,15 @@ pub fn built_at(app: str) -> Option<i64> needs { std.sys.Fs } {
 }
 
 priv fn replace_app(here: Here, p: Plan, build: Build, app: str) needs { Outside, phux.Io } fails { phux.Refusal } {
-    if is_known_older(app, p, build) { fail older_app(build) }
+    let order = order_of(app, p, build)
+    if order is .Some(.Less) { fail older_app(build) }
     let place = place.folder(app)
     // Beside the app, so that it gets to its place in one step.
     let dir = staging(place)?
     defer swept(dir)
     let kept = "${place}/${PREVIOUS}/app"
     let fresh = if holds(kept, build) { kept } else { get_app(here, p.computer, build, dir)? }
-    if is_of_channel(app, build) && (built_at(fresh) ?? -1) < (built_at(app) ?? -1) { fail older_app(build) }
+    if order is .None && is_of_line(app, build) && (built_at(fresh) ?? -1) < (built_at(app) ?? -1) { fail older_app(build) }
     swap(app, fresh, dir, p.target)?
 }
 

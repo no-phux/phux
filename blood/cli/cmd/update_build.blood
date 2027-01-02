@@ -33,8 +33,8 @@ pub fn name_in(text: str) -> Name {
     Name { channel: lines[0].clone(), sha: lines[1].clone(), ancestors: lines.slice(2, lines.len()) }
 }
 
-/// The channel that this program was built for.
-pub fn built_for() -> Channel { channel_called(own_name().channel) ?? .Stable }
+/// The channel that this program was published on.
+pub fn built_for() -> Channel { channel_named(own_name().channel) ?? .Stable }
 
 pub fn current_version() -> Version fails { phux.Refusal } {
     version_of(phux.VERSION) ?? { fail refusal(.Install, "this build's version (`${phux.VERSION}`) is not a release version") }

@@ -11,8 +11,10 @@ test "a version is three numbers and nothing else" {
 }
 
 test "the channels, and where everything of a release is" {
-    for (word, c) in [("latest", Channel.Stable), ("stable", .Stable), ("next", .Next), ("blood", .Blood), ("lts", .Lts)] { assert channel_called(word) == .Some(c) }
-    assert channel_called("nightly") is .None
+    for (word, c) in [("latest", Channel.Stable), ("stable", .Stable), ("next", .Next), ("blood", .Blood), ("lts", .Lts)] { assert channel_named(word) == .Some(c) }
+    // Whoever chose blood has next, and a build keeps its name.
+    assert Channel.Blood.follows() is .Next && Channel.Next.follows() is .Next && Channel.Lts.follows() is .Lts
+    assert channel_named("nightly") is .None
     assert manifest_url(.Next) == "https://github.com/no-phux/phux/releases/download/channels/next.json"
     let a = asset(.Numbered(v("1.2.3")), LINUX)
     assert a.url == "${RELEASES}/v1.2.3/phux-v1.2.3-${LINUX}.tar.gz" && a.stem == "phux-v1.2.3-${LINUX}"
@@ -44,6 +46,11 @@ test "another channel, another commit and a higher number are newer" {
     assert Build.Commit { of: .Blood, sha: "0123456789abcdef" }.label(v("0.32.0")) == "0.32.0+blood.0123456"
 }
 
+test "the last builds called blood go on to a newer next, and to no older one" {
+    let has = Build.Commit { of: .Blood, sha: "has" }
+    for (sha, change) in [("before", Change.Other), ("has", .Upgrade), ("unseen", .Upgrade)] { assert change_of(has, .Commit { of: .Next, sha: sha.clone() }, ["before"]) == change }
+}
+
 test "an older commit is known by its place on the branch" {
     let before: Vec<str> = ["app", "before", "first"]
     for (present, target) in [("cli", "app"), ("app", "before"), ("app", "first")] { assert known_older("cli", before, present, target) }
@@ -54,7 +61,7 @@ test "an older commit is known by its place on the branch" {
 
 test "the manifests that are published are read, each for its own channel" {
     provide { std.sys.Host } {
-        for (c, built_for) in [(Channel.Stable, Channel.Stable), (.Next, .Next), (.Blood, .Blood), (.Lts, .Stable)] {
+        for (c, built_for) in [(Channel.Stable, Channel.Stable), (.Next, .Next), (.Lts, .Stable)] {
             let body = example(c.name())
             let e = published(body, c, LINUX)?
             assert e.version == v("9.8.7") && e.protocol == "0.9" && e.sha256 == "2".repeat(64) && e.build.channel() == built_for

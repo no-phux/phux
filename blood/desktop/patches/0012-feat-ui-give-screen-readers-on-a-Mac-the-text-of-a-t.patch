@@ -162,7 +162,7 @@ index 688fbf224171c8c337af1354e3b6536bac4ecbf1..ae9ad9114e079b6ac22e8961aadcf8ec
 +/// Has the keys while `ui` gives no node its focus, such as a terminal that reads `HostEvent`s itself.
 +pub const FOCUSED: u8 = 64u8
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index b00cfd86f2a3dc428fc219fefcda49902943cafb..004f5d90814486a8adbcb1ca2b2bf7aa6c920896 100644
+index af8360a203cc886e42e28e7cd75b889aacf373ba..c3bde6a90b379ab0a85d50269f269e7a949d6847 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -5,6 +5,8 @@
@@ -174,36 +174,7 @@ index b00cfd86f2a3dc428fc219fefcda49902943cafb..004f5d90814486a8adbcb1ca2b2bf7aa
  priv const rn_CANVAS_KEY_BASE: u64 = 100_000u64
  priv const rn_CURSOR_KEY_BASE: u64 = 200_000u64
  priv const rn_IME_KEY_BASE: u64 = 300_000u64
-@@ -1567,6 +1569,28 @@ pub fn a11y_paste_desc(prompt: SafePastePrompt) -> str {
-     std.text.concat("Confirm paste: ", rn_format_paste_detail(prompt))
- }
- 
-+/// What a screen reader says of a row: at most `budget` bytes of its text, without the blanks at the end.
-+priv fn rn_row_text(row: vt.RowSnapshot, budget: u64) -> str {
-+    let out: str = std.text.with_capacity(80u64)
-+    let col: u64 = 0u64
-+    for run in row.runs {
-+        while col < run.start_col && out.len() < budget {
-+            out.push(" ")
-+            col += 1u64
-+        }
-+        col = run.end_col
-+        if run.style.has_attr(vt.ATTR_HIDDEN) { continue }
-+        let left: u64 = budget - out.len()
-+        let end: u64 = if run.text.len() <= left { run.text.len() } else { std.text.floor_char_boundary(run.text, left) }
-+        out.push(run.text[0u64..end])
-+    }
-+    let len: u64 = out.len()
-+    while len > 0u64 && out.byte(len - 1u64) == 32u8 {
-+        len -= 1u64
-+    }
-+    out[0u64..len].clone()
-+}
-+
- priv fn rn_a11y_root_desc(state: PaneState) -> str {
-     let title: str = state.published_title()
-     let out: str = std.text.with_capacity(96u64 + title.len())
-@@ -1587,32 +1611,10 @@ priv fn rn_a11y_root_desc(state: PaneState) -> str {
+@@ -847,32 +849,10 @@ priv fn rn_a11y_root_desc(state: PaneState) -> str {
              out.push(", col ")
              std.text.push_u64(mut out, col + 1u64)
              if row < state.snap.rows.len() {
@@ -240,7 +211,53 @@ index b00cfd86f2a3dc428fc219fefcda49902943cafb..004f5d90814486a8adbcb1ca2b2bf7aa
                  }
              }
          }
-@@ -1667,11 +1669,14 @@ priv fn rn_emit_row<Msg>(
+@@ -1015,7 +995,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         clip_children: true,
+     })
+     v.stack("term_root", ui.Box.fill().with_style(root_st)) { mut v =>
+-        v.describe(0u8, rn_a11y_root_desc(state))
++        v.describe(if state.focused { ui.FOCUSED } else { 0u8 }, rn_a11y_root_desc(state))
+ 
+         let grid_w: f32 = cols.to_f32() * cw
+         let grid_h: f32 = rows.to_f32() * ch
+diff --git a/pkg/ui/terminal/render/overlays.blood b/pkg/ui/terminal/render/overlays.blood
+index 77703327f378da59318dd9898db561f6e318d413..72c5740b46023134b2f06352c9d4cb5af73ee05b 100644
+--- a/pkg/ui/terminal/render/overlays.blood
++++ b/pkg/ui/terminal/render/overlays.blood
+@@ -55,6 +55,28 @@ pub fn a11y_paste_desc(prompt: SafePastePrompt) -> str {
+     std.text.concat("Confirm paste: ", rn_format_paste_detail(prompt))
+ }
+ 
++/// What a screen reader says of a row: at most `budget` bytes of its text, without the blanks at the end.
++priv fn rn_row_text(row: vt.RowSnapshot, budget: u64) -> str {
++    let out: str = std.text.with_capacity(80u64)
++    let col: u64 = 0u64
++    for run in row.runs {
++        while col < run.start_col && out.len() < budget {
++            out.push(" ")
++            col += 1u64
++        }
++        col = run.end_col
++        if run.style.has_attr(vt.ATTR_HIDDEN) { continue }
++        let left: u64 = budget - out.len()
++        let end: u64 = if run.text.len() <= left { run.text.len() } else { std.text.floor_char_boundary(run.text, left) }
++        out.push(run.text[0u64..end])
++    }
++    let len: u64 = out.len()
++    while len > 0u64 && out.byte(len - 1u64) == 32u8 {
++        len -= 1u64
++    }
++    out[0u64..len].clone()
++}
++
+ priv const SCROLLBAR_WIDTH_PT: f32 = 5.0
+ priv const SCROLLBAR_ACTIVE_WIDTH_PT: f32 = 7.0
+ priv const SCROLLBAR_INSET_PT: f32 = 3.0
+diff --git a/pkg/ui/terminal/render/row.blood b/pkg/ui/terminal/render/row.blood
+index ddbff312079cc8790a6e577ef24501f730fbe5cb..003bdcafdce7c18378737b12f8120017593c4df0 100644
+--- a/pkg/ui/terminal/render/row.blood
++++ b/pkg/ui/terminal/render/row.blood
+@@ -549,11 +549,14 @@ priv fn rn_emit_row<Msg>(
          w: .Fixed { pt: row_w },
          h: .Fixed { pt: ch },
      }) { mut v =>
@@ -255,17 +272,8 @@ index b00cfd86f2a3dc428fc219fefcda49902943cafb..004f5d90814486a8adbcb1ca2b2bf7aa
  
              // 1. Background RLE spans.
              for span in row.bg_spans {
-@@ -3305,7 +3310,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-         clip_children: true,
-     })
-     v.stack("term_root", ui.Box.fill().with_style(root_st)) { mut v =>
--        v.describe(0u8, rn_a11y_root_desc(state))
-+        v.describe(if state.focused { ui.FOCUSED } else { 0u8 }, rn_a11y_root_desc(state))
- 
-         let grid_w: f32 = cols.to_f32() * cw
-         let grid_h: f32 = rows.to_f32() * ch
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index af680de4b8a42b0d57be31abda476a803107b284..713c72baea13f2d7679ab943c56b1f708b24c625 100644
+index 7e6aaf4b678ba9c9bf56afa89f19fd93cdca32b5..06192c3b89e4d2335ac154b0e690832ea5614e22 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
 @@ -167,13 +167,14 @@ static inline uint64_t ui_clamp_scale_milli(uint64_t scale_milli, bool is_panel)
@@ -285,10 +293,10 @@ index af680de4b8a42b0d57be31abda476a803107b284..713c72baea13f2d7679ab943c56b1f70
  // Modifier bits blood_ui_register_hotkey and HostEvent.mods share (bits 0..3).
  // EV_RESIZE (kind == 2) carries logical client width/height in 1/16 pt in a/b (width = a / 16.0,
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index 2d9f7dc73a5a3b772eac7292245aaea00ecacf78..8aa6c6e7bb9908f788f394a83a84355a0dd0db42 100644
+index cc9ad9886e5a3bfea3561e110545b67a37acece5..6bfe11da764c7c5ee92b2cfd0120cb2425bf7e05 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
-@@ -3529,7 +3529,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
+@@ -3567,7 +3567,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
  }
  
  /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,

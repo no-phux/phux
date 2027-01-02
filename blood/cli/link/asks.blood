@@ -79,11 +79,9 @@ pub fn Link.stops_waiting(mut l: Link, of: Found, ask: AskRef) -> Option<AskStat
 /// The last that is asked of it, which takes no long time.
 priv fn Link.soon(mut l: Link, asks: |mut Link| -> Result<AskState, phux.Refusal> from {}) -> Option<AskState> needs { phux.Io } {
     let until = std.sys.Clock.now() + TAKEN_BACK_WITHIN
-    l.ends_at = .Some(until)
     let had = l.hurry(.Some(until))
     let state = asks(mut l)
     l.calm(had)
-    l.ends_at = .None
     if state is .Ok(said) { .Some(said.clone()) } else { .None }
 }
 

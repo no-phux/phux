@@ -44,6 +44,7 @@ pub struct State {
     pub pressed: bool = false,
     /// How far the person is in what is asked.
     pub reads: desk.talk.Reads = desk.talk.Reads.new(),
+    pub shifts: Shifts = Shifts {},
 }
 
 priv const QUIET_MS: u64 = 500
@@ -70,7 +71,8 @@ pub enum Msg {
     Pick { id: str },
     /// A choice on that card, which answers it as a choice in a notice does.
     Choice { id: str, text: str },
-    Send,
+    /// Return, for the card that had the keyboard.
+    Send { id: str },
     /// Approve or deny the approval that was shown, if `shown` is still the held list.
     Decide { id: str, yes: bool, shown: Vec<str> },
     Dismiss { id: str },
@@ -78,8 +80,8 @@ pub enum Msg {
     Visit { id: str },
     /// Escape. Closes the list and keeps the draft.
     Close,
-    /// Writes the next suggested answer into the field, or the one before it.
-    Suggest { by: i64 },
+    /// Writes the next suggested answer into the field of that card, or the one before it.
+    Suggest { id: str, by: i64 },
     /// Shift+Return. Stays in the field and makes no line.
     Hold,
     Reads(desk.talk.Turns),
@@ -128,19 +130,26 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         if msg is .Rest { s.alone = false; ensure(mut s, cards(s, f)); place(s, f, mut out); wait_quiet(mut s, mut out) }
         return
     }
-    ensure(mut s, cards(s, f))
+    if too_soon(s, f, msg) || typed_late(s, f, msg) { return }
+    // A key for a question that is gone is for no other, and the keyboard goes to none by it.
+    if msg is .Send { id } | .Suggest { id, .. } {
+        if card_of(cards(s, f), id) is .None { return }
+        choose(mut s, id.clone())
+    }
+    let all = cards(s, f)
+    if !keeps_field(s, f, all) { ensure(mut s, all) }
     match move msg {
         .Typed { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = "" },
         .Edited { id, change } => { edit_draft(mut s, f, id, change); s.chosen = id; s.fault = "" },
         .Step { by } => { let next = step_id(cards(s, f), s.chosen, by); choose(mut s, move next); place(s, f, mut out) },
         .Pick { id } => { choose(mut s, move id); place(s, f, mut out) },
         .Choice { id, text } => { put_draft(mut s, f, id, text); choose(mut s, move id); s.fault = ""; if s.fresh { s.pressed = true } else { send(mut s, f, mut out) } },
-        .Send => if s.fresh { s.pressed = true } else { send(mut s, f, mut out) },
+        .Send { .. } => if s.fresh { s.pressed = true } else { send(mut s, f, mut out) },
         .Decide { id, yes, shown } => decide(mut s, id, yes, shown, mut out),
         .Dismiss { id } => dismiss(mut s, f, id, mut out),
         .Visit { id } => for w in f.waiting { if card_id(w) == id && w.place.pane is .Some(_) { out.asks.push(.Close); out.asks.push(.Show { place: w.place.clone(), put: .Here }); return } },
         .Close => { out.asks.push(.Close) },
-        .Suggest { by } => suggest_next(mut s, f, by),
+        .Suggest { by, .. } => suggest_next(mut s, f, by),
         .Hold | .Rest => {},
         .Reads(turns) => s.reads.turn(move turns),
     }
@@ -155,9 +164,10 @@ priv fn place(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 pub fn field_keys(s: State, f: desk.base.Facts) -> str {
     if s.alone { return "keys" }
     let all = cards(s, f)
+    if keeps_field(s, f, all) { return FOOT.clone() }
     let i = all.find_index({ c => c.id == s.chosen }) ?? { return "keys" }
     if !takes_words(all[i]) { return "keys" }
-    if field_below(f, all[i]) { "keys/box/answer" } else { "keys/box/rows/c${i}/answer" }
+    if field_below(f, all[i]) { FOOT.clone() } else { "keys/box/rows/${card_key(all[i])}/answer" }
 }
 
 /// Records a question the first time it is seen. Tells the system once, and only when that pane is
@@ -196,6 +206,7 @@ priv fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     if news is .Due { what } {
         if what == shown_for(s.trouble_count) && open(f) { s.troubles_seen = true }
+        if what == shift_named(s.shifts.n) { s.shifts.over = s.shifts.n }
         if what != "quiet" { return }
         if s.pressed { s.fresh = false; wait_quiet(mut s, mut out) } else { s.fresh = false }
         return
@@ -208,7 +219,11 @@ pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: des
     let before = held_now(s)
     s.held = move all
     if held_now(s) == before { return }
-    if open(f) && !s.held.is_empty() { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
+    if open(f) && !s.held.is_empty() {
+        let rows = cards(s, f)
+        if !keeps_field(s, f, rows) { ensure(mut s, rows) }
+        wait_quiet(mut s, mut out)
+    }
     for h in s.held {
         if s.told.any({ x => x == h.id }) { continue }
         s.told.push(h.id.clone())
@@ -344,66 +359,6 @@ priv fn card_of(all: [Card], id: str) -> Option<Card> {
     .Some(all[i].clone())
 }
 
-priv fn named(f: desk.base.Facts, id: str) -> (str, str) {
-    if f.waiting.find_index({ w => w.is(id) }) is .Some(i) { (f.waiting[i].name.clone(), f.waiting[i].text.clone() ?? "") } else { ("", "") }
-}
-
-priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
-    let (name, ask) = named(f, id)
-    put_text(mut s, Brought { id: id.clone(), name, ask, text: text.clone() })
-}
-
-priv fn put_text(mut s: State, b: Brought) {
-    if s.drafts.find_index({ d => d.id == b.id }) is .Some(i) {
-        if !b.name.is_empty() { s.drafts[i].name = b.name.clone(); s.drafts[i].ask = b.ask.clone() }
-        s.drafts[i].field.set(b.text)
-        return
-    }
-    let field = ui.TextField {}
-    field.set(b.text)
-    s.drafts.push(Draft { id: b.id.clone(), field, name: b.name.clone(), ask: b.ask.clone() })
-}
-
-priv fn left_of(b: Brought) -> Left { Left { id: b.id.clone(), name: if b.name.is_empty() { "Question" } else { b.name.clone() }, text: b.ask.clone() } }
-
-/// These computers have said what they ask. A question of theirs that is not there was answered or taken back.
-pub fn came_too_late(mut s: State, waiting: [desk.base.Waiting], computers: [str]) {
-    settle(mut s, waiting)
-    let rest: Vec<Brought> = []
-    for b in std.mem.take(mut s.brought) {
-        if computers.any({ c => b.id.starts_with("ask:${c}\n") }) { s.moved.push(left_of(b)) } else { rest.push(b.clone()) }
-    }
-    s.brought = move rest
-}
-
-/// What a restart of the app must not lose.
-pub fn typed_so_far(s: State) -> Vec<Brought> {
-    let out = [Brought { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.field.value.clone() } for d in s.drafts if !d.field.value.is_empty()]
-    for b in s.brought { out.push(b.clone()) }
-    out
-}
-
-priv fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange) {
-    if s.drafts.find_index({ d => d.id == id }) is .None {
-        let (name, ask) = named(f, id)
-        s.drafts.push(Draft { id: id.clone(), field: ui.TextField {}, name, ask })
-    }
-    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { let _ = s.drafts[i].field.apply_change(change) }
-}
-
-priv fn draft_text(s: State, id: str) -> str {
-    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.value.clone() } else { "" }
-}
-
-/// The field of that question, or an empty one. Drawing does not store it.
-pub fn field_of(s: State, id: str) -> ui.TextField {
-    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.clone() } else { ui.TextField {} }
-}
-
-priv fn clear_draft(mut s: State, id: str) {
-    s.drafts.retain { d => d.id != id }
-}
-
 priv fn wait_quiet(mut s: State, mut out: desk.base.Out) {
     if s.fresh { s.pressed = true; return }
     s.pressed = false
@@ -421,7 +376,6 @@ pub fn held_ids(s: State) -> Vec<str> {
 pub fn held_now(s: State) -> Vec<(str, bool)> { [(h.id.clone(), h.away) for h in s.held] }
 
 pub fn chosen(s: State) -> str { s.chosen.clone() }
-pub fn draft_for(s: State, id: str) -> str { draft_text(s, id) }
 pub fn fault(s: State) -> str {
     let all: Vec<str> = if s.fault.is_empty() { [] } else { [s.fault.clone()] }
     for t in s.troubles { all.push("${t.title}: ${t.why}") }

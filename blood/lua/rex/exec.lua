@@ -47,6 +47,7 @@ local function words_of(argv)
     out[i] = tostring(word)
   end
   if not out[1] then return nil, "argv is empty" end
+  own_rex(out)
   return out
 end
 

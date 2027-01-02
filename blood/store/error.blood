@@ -133,6 +133,16 @@ pub fn Error.is_damage(e: Error) -> bool {
     }
 }
 
+/// Whether the same may succeed later: when the disk has room or works again, or another connection is out of the way.
+/// Nothing else mends itself.
+pub fn Error.may_pass(e: Error) -> bool {
+    match e {
+        .Full(_) | .Io { .. } => true,
+        .Sqlite(f) => match f.kind() { SQLITE_IOERR | SQLITE_BUSY | SQLITE_LOCKED => true, _ => false },
+        _ => false,
+    }
+}
+
 /// What it means for the store at `path`: a full disk, or damage, for which the backups are offered.
 pub fn Error.at(move e: Error, path: str) -> Error needs { std.os.Libc, std.sys.Clock, Disk } {
     if e.is_full(space_left(path)) { return .Full(path.clone()) }

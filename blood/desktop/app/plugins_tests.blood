@@ -28,7 +28,7 @@ test "what a plugin may do to a pane is asked once, and before it runs" {
     let a = with_plugins()
     a.command("plugin:ex.pick:file")
     std.test.assert_eq("nothing runs yet", runs(mut a), "")
-    assert a.windows[0].facts.plugin_card == .Some(.May { name: "Picker", wants: ["type into the pane that you run it from"] })
+    assert a.windows[0].facts.plugin_card == .Some(.May { of: "ex.pick file", name: "Picker", wants: ["type into the pane that you run it from"] })
     a.command("refuse-plugin")
     std.test.assert_eq("no is no", runs(mut a), "")
     a.command("plugin:ex.pick:file")
@@ -61,7 +61,7 @@ test "the page of a plugin turns it on and off, and lets it do a thing or no mor
     let rows = desk.plugins.page_rows(a.windows[0].facts, "plugin ex.pick")
     std.test.assert_eq("rows", [r.label.clone() for r in rows], ["Turn Off", "It may type into the pane that you run it from"])
     a.effects.clear()
-    a.told(0, .Plugins(.Take { row: .Some(0) }))
+    a.told(0, .Plugins(.Take { row: .Some(rows[0].name.clone()) }))
     assert a.effects.any({ e => e is .Exec { args, .. } && std.text.join(args, " ") == "phux plugin disable --json -- ex.pick" })
 }
 
@@ -93,4 +93,129 @@ test "what failed waits while a question is open" {
     a.command("refuse-plugin")
     let _ = a.settle()
     assert a.windows[0].facts.plugin_card is .Some(.Failed { name: "Two", .. })
+}
+
+priv const DROPPER: str = "{\"plugins\":[{\"id\":\"ex.move\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/m\",\"name\":\"Mover\",\"actions\":[{\"id\":\"teleport\",\"title\":\"Teleport Session\",\"command\":[\"sh\",\"move.sh\"],\"protocol\":\"stdio-v1\",\"capabilities\":[\"client.notify\"],\"contexts\":[\"session-drop\"]}]}]}"
+priv const DROPPER_ASK: str = "{\"plugins\":[{\"id\":\"ex.move\",\"enabled\":true,\"catalog_status\":\"ready\",\"plugin_root\":\"/m\",\"name\":\"Mover\",\"actions\":[{\"id\":\"teleport\",\"title\":\"Teleport Session\",\"command\":[\"sh\",\"move.sh\"],\"protocol\":\"stdio-v1\",\"capabilities\":[\"panes.read\"],\"contexts\":[\"session-drop\"]}]}]}"
+
+test "can_drop_session reflects whether an enabled plugin handles session-drop" {
+    let a = with_plugins()
+    assert !a.windows[0].facts.can_drop_session && a.plugins.drop_handler() is .None
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: DROPPER, err: "" })
+    let _ = a.settle()
+    assert a.windows[0].facts.can_drop_session && a.plugins.drop_handler() == .Some(("ex.move", "teleport"))
+}
+
+priv fn last_act(mut a: App) -> Option<bphux.state.PluginRun> {
+    let _ = a.settle()
+    let act: Option<bphux.state.PluginRun> = .None
+    for e in std.mem.take(mut a.effects) { if e is .Act { run, .. } { act = .Some(run.clone()) } }
+    act
+}
+
+test "DropSession runs the session-drop action with structured context and unanchored dialogue" {
+    let a = typing_app()
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: DROPPER, err: "" })
+    let _ = a.settle()
+    a.effects.clear()
+    let line = a.lines[0].id
+    let out = desk.base.Out {}
+    out.asks.push(.DropSession { from_computer: "", from_line: line, session: "work", session_key: "k-work", to_computer: "box" })
+    a.carry_out(0, mut out)
+    let .Some(run) = last_act(mut a) else { assert false; return }
+    assert run.plugin == "ex.move" && run.action == "teleport" && run.talk == .Some(1) && run.on is .None && run.host_access
+    assert a.lines[0].core.talking.number == 1 && a.lines[0].core.talking.anchor is .None
+    let v = std.json.decode<std.json.Value>(run.context) ?? { assert false; return }
+    let t = v.get_view("target") ?? { assert false; return }
+    let inp = v.get_view("input") ?? { assert false; return }
+    assert text_of(v, "source") == "rune_plugin"
+    assert t.get_view("host") is .None && text_of(t, "session") == "k-work" && text_of(t, "session_name") == "work"
+    assert text_of(inp, "event") == "session-drop" && text_of(inp, "source_host") == "" && text_of(inp, "target_host") == "box"
+    assert inp.get_view("source_local") is .Some(sl) && sl.as_bool() == .Some(true)
+    assert inp.get_view("target_local") is .Some(tl) && tl.as_bool() == .Some(false)
+    assert text_of(inp, "source_session") == "work" && text_of(inp, "source_session_key") == "k-work"
+    // Remote-to-local includes target.host and sets source_local=false, target_local=true.
+    a.lines[0].core.end_talk()
+    let out2 = desk.base.Out {}
+    out2.asks.push(.DropSession { from_computer: "box", from_line: line, session: "dev", session_key: "k-dev", to_computer: "" })
+    a.carry_out(0, mut out2)
+    let .Some(run2) = last_act(mut a) else { assert false; return }
+    let v2 = std.json.decode<std.json.Value>(run2.context) ?? { assert false; return }
+    let t2 = v2.get_view("target") ?? { assert false; return }
+    let inp2 = v2.get_view("input") ?? { assert false; return }
+    assert text_of(t2, "host") == "box" && text_of(inp2, "source_host") == "box" && text_of(inp2, "target_host") == ""
+    assert inp2.get_view("source_local") is .Some(sl2) && sl2.as_bool() == .Some(false)
+    assert inp2.get_view("target_local") is .Some(tl2) && tl2.as_bool() == .Some(true)
+    assert run2.host_access
+}
+
+test "DropSession gates non-harmless capabilities through the permission card" {
+    let a = typing_app()
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: DROPPER_ASK, err: "" })
+    let _ = a.settle()
+    a.effects.clear()
+    let out = desk.base.Out {}
+    out.asks.push(.DropSession { from_computer: "", from_line: a.lines[0].id, session: "work", session_key: "k-work", to_computer: "box" })
+    a.carry_out(0, mut out)
+    std.test.assert_eq("waits for permission", runs(mut a), "")
+    assert a.windows[0].facts.plugin_card == .Some(.May { of: "ex.move teleport", name: "Mover", wants: ["read what is on your panes"] })
+    // Even if another action supersedes the talk before approval, approving replays the exact drop context.
+    let _ = a.lines[0].core.begin_talk("ex.other")
+    a.command("allow-plugin")
+    let .Some(run) = last_act(mut a) else { assert false; return }
+    assert run.action == "teleport" && run.on is .None && run.host_access && a.lines[0].core.talking.anchor is .None
+    assert run.context.contains("\"event\":\"session-drop\"") && run.context.contains("\"target_host\":\"box\"") && run.context.contains("\"source_session\":\"work\"")
+}
+
+test "Run Again after a failed DropSession replays exact context, unanchored talk and host_access" {
+    let a = typing_app()
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: DROPPER, err: "" })
+    let _ = a.settle()
+    a.effects.clear()
+    let out = desk.base.Out {}
+    out.asks.push(.DropSession { from_computer: "", from_line: a.lines[0].id, session: "work", session_key: "k-work", to_computer: "box" })
+    a.carry_out(0, mut out)
+    let .Some(first) = last_act(mut a) else { assert false; return }
+    a.lines[0].core.end_talk()
+    a.lines[0].acting.failed.push(bphux.net.Failed { run: first.clone(), how: "exit code 1", said: ["ssh failed"] })
+    let _ = a.settle()
+    assert a.windows[0].facts.plugin_card is .Some(.Failed { again: "Run Again", .. })
+    a.command("run-plugin-again")
+    let .Some(again) = last_act(mut a) else { assert false; return }
+    std.test.assert_eq("exact context preserved", again.context, first.context)
+    assert again.context.contains("\"target_host\":\"box\"") && again.context.contains("\"source_session\":\"work\"")
+    assert again.on is .None && again.host_access && again.talk == .Some(2)
+    assert a.lines[0].core.talking.number == 2 && a.lines[0].core.talking.anchor is .None
+}
+
+test "DropSession refuses cleanly with a notice while another talk is active on that line" {
+    let a = typing_app()
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: DROPPER, err: "" })
+    let _ = a.settle()
+    a.effects.clear()
+    let line = a.lines[0].id
+    let out = desk.base.Out {}
+    out.asks.push(.DropSession { from_computer: "", from_line: line, session: "work", session_key: "k-work", to_computer: "box" })
+    a.carry_out(0, mut out)
+    let .Some(first) = last_act(mut a) else { assert false; return }
+    assert first.talk == .Some(1) && a.lines[0].core.is_talking()
+    let out2 = desk.base.Out {}
+    out2.asks.push(.DropSession { from_computer: "", from_line: line, session: "other", session_key: "k-other", to_computer: "box" })
+    a.carry_out(0, mut out2)
+    assert last_act(mut a) is .None
+    assert a.lines[0].core.talking.number == 1
+    assert a.lines[0].note().contains("A plugin action is already running on this computer.")
+}
+
+test "DropSession with a missing from_line does not fall back to line 0" {
+    let a = typing_app()
+    a.heard_plugins(.Ran { what: "", status: .Some(0), out: DROPPER, err: "" })
+    let _ = a.settle()
+    a.effects.clear()
+    let missing = desk.base.LineId { n: 99, gen: 0 }
+    assert a.line(missing) is .None
+    let out = desk.base.Out {}
+    out.asks.push(.DropSession { from_computer: "", from_line: missing, session: "work", session_key: "k-work", to_computer: "box" })
+    a.carry_out(0, mut out)
+    assert last_act(mut a) is .None && !a.lines[0].core.is_talking()
 }

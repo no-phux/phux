@@ -218,7 +218,7 @@ test "a commit that comes back has its channel, its number and its whole sha" {
             let o = went(root, Wish { rollback: true, no_restart: true }, here_at(root))?
             let r = o.report(.None)
             let label = "0.9.0+${c.name()}.0123456"
-            assert r.target_label == label && r.to == label && r.target_version == "${c.name()}.${NEXT_SHA}" && channel_in(bin) == .Some(c)
+            assert r.target_label == label && r.to == label && r.target_version == "${c.name()}.${NEXT_SHA}" && text_of("${bin}/${CHANNEL_FILE}") == "${c.name()}\n"
             assert o.action_lines() == ["rolled back ${r.from} -> ${label}: phux"]
         }
     }

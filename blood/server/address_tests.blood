@@ -1,6 +1,6 @@
 namespace phuxd
 
-pub fn why_not(path: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } {
+pub fn why_not(path: str) -> str needs { Claims } {
     match try Address.claim(path) {
         .Ok(a) => { a.leave(); "" },
         .Err(no) => no.why,
@@ -11,7 +11,7 @@ pub fn why_not(path: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock,
 pub fn short_dir() -> std.r#test.TempDir needs { std.sys.Fs } fails { std.sys.IoError } { std.r#test.TempDir.new_in("/tmp", "phux")? }
 
 /// Claims `path` and listens there, looks at it, and leaves.
-priv fn mode_while_held(path: str) -> u16 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { Refused, std.sys.IoError } {
+priv fn mode_while_held(path: str) -> u16 needs { Claims } fails { Refused, std.sys.IoError } {
     let a = Address.claim(path)?
     defer { a.leave() }
     std.os.close_quiet(a.listen()?)

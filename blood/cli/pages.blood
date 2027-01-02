@@ -229,6 +229,8 @@ pub const EXIT_CODES: str = """
       0     Success.
       1     Failure: no server, no such target, or the verb itself failed.
       2     Usage error, or the server refused the request.
+      3     Somebody else was there first: `phux data` was given a
+            revision, and the value is another by now. Read it again.
       4     Unreachable: the server did not answer within PHUX_TIMEOUT
             (default 10s), or a remote host never answered the dial.
             Unlike 1, this is no answer: retry once the server responds.

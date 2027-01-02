@@ -19,6 +19,8 @@ pub const SHOWING: u8 = 0x67
 pub const BLOCK_READ: u8 = 0x69
 pub const BLOCK_CALL: u8 = 0x6A
 
+pub const DATA_READ: u8 = 0x6F
+pub const DATA: u8 = 0xEB
 pub const DONE: u8 = 0xD5
 pub const APPLIED: u8 = 0xD6
 pub const SESSION_VIEW: u8 = 0xD8

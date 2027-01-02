@@ -1,0 +1,38 @@
+/// What plugins keep with a session, for the question before one ends. No program of theirs runs for it.
+namespace plugin
+
+/// A value of a session that would be missed.
+@derive(config.Setting)
+pub struct Keep {
+    /// The name of the value, such as `board`. It is there as long as there is something to miss.
+    pub key: str,
+    /// What that is, such as `a board`.
+    pub title: str,
+    /// The name of another value, which says in one line what is in it now.
+    pub line: Option<str> = .None,
+}
+
+priv const MOST_KEEPS: u64 = 8
+
+/// A `Keep` with the name of its plugin.
+pub struct Keeper { pub plugin: str, pub keep: Keep }
+
+pub fn Manifest.check_keeps(mut m: Manifest) fails { config.Trouble } {
+    if m.keeps.len() > MOST_KEEPS { fail trouble("plugin ${m.id} declares ${m.keeps.len()} [[keeps]] entries; at most ${MOST_KEEPS} are allowed") }
+    for i in 0..m.keeps.len() {
+        m.keeps[i].key = needed(m.keeps[i].key, "plugin keeps key")?
+        m.keeps[i].title = needed(m.keeps[i].title, "plugin keeps title")?
+        m.keeps[i].line = trimmed(m.keeps[i].line)
+    }
+    once([k.key.clone() for k in m.keeps], "plugin keeps")?
+}
+
+/// Those of `all` and of phux's own plugins. One that is off left its values where they are, so it counts too.
+pub fn keepers(all: Vec<Configured>, version: str) -> Vec<Keeper> needs { std.sys.Fs, Carried } {
+    let from: Vec<Manifest> = []
+    for p in all { if p.manifest is .Ok(m) { from.push(m.clone()) } }
+    for (_, m) in own_manifests(version) { if !from.any({ f => f.id == m.id }) { from.push(m.clone()) } }
+    let out: Vec<Keeper> = []
+    for m in from { for keep in m.keeps { out.push(Keeper { plugin: m.name.clone(), keep: keep.clone() }) } }
+    out
+}

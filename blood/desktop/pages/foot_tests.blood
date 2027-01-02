@@ -2,6 +2,9 @@ namespace desk.pages
 
 priv struct Shown { f: desk.base.Facts, s: State, sent: Vec<bphux.state.Action> = [] }
 
+/// What `desk.talk.answers_key` calls them.
+priv const ANSWERS: str = "answers q\nAllow once\nAlways allow\nDeny"
+
 priv fn draws(h: Shown, mut v: ui.View<Msg>) {
     let t: view desk.base.Tile = h.f.frames[0].tiles[0]
     tile(h.s.pages[0], h.f, h.f.shares[0], ui.Size { w: t.at.w, h: t.at.h }, mut v)
@@ -31,7 +34,7 @@ priv fn in_hand(wide: f32, high: f32) -> Shown {
 priv fn to_press(scene: ui.Scene<Msg>) -> Vec<(str, ui.Rect)> {
     let root = ui.Id.root().child("tile")
     let out: Vec<(str, ui.Rect)> = []
-    let answers = root.child("ask").child("question").child("box").child("answers")
+    let answers = root.child("ask").child("question").child("box").child(ANSWERS)
     for k in 0..3 { if scene.rect_of(answers.child("answer${k}")) is .Some(r) { out.push(("answer${k}", r)) } }
     if scene.rect_of(root.child("state").child("stop").child("press")) is .Some(r) { out.push(("stop", r)) }
     if scene.rect_of(root.child("writes").child("send").child("button")) is .Some(r) { out.push(("send", r)) }
@@ -76,7 +79,7 @@ test "that there is more to read stands above the answers, and a finger gets to 
         assert scene.rect_of(told.child("where").child("text")) is .Some(_) == says
         if scene.rect_of(told.child("where").child("fold")) is .Some(r) {
             assert says && r.h >= desk.base.TOUCH && r.w >= desk.base.TOUCH
-            assert scene.rect_of(box.child("answers")) is .Some(a) && r.bottom() <= a.y
+            assert scene.rect_of(box.child(ANSWERS)) is .Some(a) && r.bottom() <= a.y
             let _ = scene.input_serial_with(mut h, .Down { x: r.x + 5.0, y: r.y + 5.0 }, 1, draws, takes)
             let _ = scene.input_serial_with(mut h, .Up { x: r.x + 5.0, y: r.y + 5.0 }, 1, draws, takes)
             assert h.s.pages[0].talk.reads.wants_more("q")

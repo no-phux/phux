@@ -1,0 +1,29 @@
+/// How long whoever asks a server has.
+namespace phux.link
+
+@derive(Copy)
+pub struct Pace { priv patience: u64, priv ends_at: Option<u64> }
+
+/// From now on nothing is waited for past `until`, no answer and no server that went away. Returns what `calm` takes to
+/// undo it.
+pub fn Link.hurry(mut l: Link, until: Option<u64>) -> Pace needs { std.sys.Clock } {
+    let had = Pace { patience: l.line.patience, ends_at: l.ends_at }
+    if until is .Some(at) {
+        l.ends_at = .Some(std.num.min(at, l.ends_at ?? at))
+        l.answers_by(at)
+    }
+    had
+}
+
+/// The same of an answer alone.
+pub fn Link.answers_by(mut l: Link, at: u64) needs { std.sys.Clock } {
+    let had = l.line.patience
+    let now = std.sys.Clock.now()
+    let left = std.num.max(if at > now { at - now } else { 0 }, phux.MS)
+    l.line.patience = if had == 0 { left } else { std.num.min(had, left) }
+}
+
+pub fn Link.calm(mut l: Link, had: Pace) {
+    l.line.patience = had.patience
+    l.ends_at = had.ends_at
+}

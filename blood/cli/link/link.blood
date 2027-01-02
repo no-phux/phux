@@ -119,7 +119,7 @@ pub fn Link.again(mut l: Link, until: Option<u64> = .None) needs { phux.Io } fai
     let (end, pause) = l.patient(until)
     let (had, is_far) = (l.line.patience, l.is_far())
     loop {
-        let _ = l.hurry(.Some(end))
+        l.answers_by(end)
         let line = try l.dialed()
         l.line.patience = had
         match move line {
@@ -381,18 +381,6 @@ pub fn Link.looked(mut l: Link, move blocks: Vec<wire.LookedAt>) needs { phux.Io
         loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
     } catch { why => fail refusal(why) }
 }
-
-/// From now on no answer is waited for past `until`. Returns what `calm` takes to undo it.
-pub fn Link.hurry(mut l: Link, until: Option<u64>) -> u64 needs { std.sys.Clock } {
-    let had = l.line.patience
-    let .Some(at) = until else { return had }
-    let now = std.sys.Clock.now()
-    let left = std.num.max(if at > now { at - now } else { 0 }, phux.MS)
-    l.line.patience = if had == 0 { left } else { std.num.min(had, left) }
-    had
-}
-
-pub fn Link.calm(mut l: Link, had: u64) { l.line.patience = had }
 
 /// Types into a block once. `quiet` is for how many milliseconds nobody may have typed there before, and `reader` which
 /// program has to read there.

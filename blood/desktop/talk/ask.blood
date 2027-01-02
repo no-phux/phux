@@ -92,10 +92,15 @@ priv fn row(key: str, i: u64, text: str, f: desk.base.Facts, ink: ui.Color, mut 
     v.row_at(key, i, ui.Box { w: .Fill, h: .Fixed { pt: line_high(f) }, align: .Center }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.words(desk.paper.prose(f), ink))) }
 }
 
+/// What the buttons of a question are called together, here and on its card. A press that begins on an answer ends on no
+/// answer of another question, nor on another one that the same question has come to offer.
+pub fn answers_key(id: str, answers: [str]) -> str { "answers ${id}\n${std.text.join(answers.to_vec(), "\n")}" }
+
 priv fn answers(q: Question, f: desk.base.Facts, mut v: ui.View<Msg>) {
     if q.at is .Sent { return }
     let look = ui.Box { w: .Fill, h: .Hug, gap: GAP, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: GAP, right: 0.0, bottom: 0.0 } }) }
-    if q.beside { v.row("answers", look) { mut v => each(q, f, .Hug, mut v) } } else { v.col("answers", look) { mut v => each(q, f, .Fill, mut v) } }
+    let key = answers_key(q.id, q.answers)
+    if q.beside { v.row(key, look) { mut v => each(q, f, .Hug, mut v) } } else { v.col(key, look) { mut v => each(q, f, .Fill, mut v) } }
 }
 
 priv fn each(q: Question, f: desk.base.Facts, wide: ui.Sizing, mut v: ui.View<Msg>) {

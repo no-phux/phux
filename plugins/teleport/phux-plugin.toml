@@ -1,0 +1,23 @@
+id = "com.phux.teleport"
+name = "phux Teleport"
+version = "0.1.0"
+min_phux_version = "2.0.0"
+description = "Teleport sessions, git state, and agent conversations between hosts"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "drop"
+title = "Teleport session to another host"
+description = "Teleport a session to another phux host (triggered by dragging a session onto another computer, or from the palette)"
+contexts = ["session", "session-drop"]
+protocol = "stdio-v1"
+capabilities = ["client.pick", "client.notify"]
+command = ["sh", "scripts/run.sh", "talk"]
+
+[[actions]]
+id = "teleport"
+title = "Teleport session (CLI)"
+description = "Teleport a session between hosts non-interactively via input JSON"
+contexts = ["session", "workspace"]
+protocol = "legacy"
+command = ["sh", "scripts/run.sh", "cli"]

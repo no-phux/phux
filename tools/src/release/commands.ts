@@ -27,23 +27,23 @@ export const commands: Record<string, Command> = {
   "replace-assets": replaceAssetsCommand,
   "release-sbom": sbom,
   "next-plan": {
-    summary: "Decide whether next.yml rebuilds the CLI for a channel's green SHA (outputs).",
-    usage: "next|blood SHA",
+    summary: "Decide whether blood.yml rebuilds the CLI for a channel's SHA (outputs).",
+    usage: "next SHA",
     run(args) {
       const [channel, sha, ...extra] = parseArgs({ args, allowPositionals: true }).positionals;
       if (!isCommitChannel(channel) || sha === undefined || extra.length > 0) {
-        throw new UsageError("expected next or blood, then one SHA");
+        throw new UsageError("expected next, then one SHA");
       }
       return nextPlan(channel, sha);
     },
   },
   "desk-plan": {
     summary: "Decide whether a channel needs a desktop app built of a commit (outputs).",
-    usage: "next|blood SHA",
+    usage: "next SHA",
     help: "It does when what the app is made of changed since the one that the channel offers. On another branch a changed proof counts too.",
     run([channel, sha, ...extra]) {
       if (!isCommitChannel(channel) || sha === undefined || extra.length > 0) {
-        throw new UsageError("expected next or blood, then one SHA");
+        throw new UsageError("expected next, then one SHA");
       }
       return deskPlan(channel, sha);
     },
@@ -54,7 +54,7 @@ export const commands: Record<string, Command> = {
   },
   "build-name": {
     summary: "Write into a finished phux which build it is",
-    usage: "PHUX next|blood COMMIT",
+    usage: "PHUX next COMMIT",
     run([phux, channel, commit, ...extra]) {
       if (extra.length > 0) throw new UsageError("expected a program, a channel and a commit");
       return nameBuild(

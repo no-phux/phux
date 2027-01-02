@@ -8,6 +8,7 @@ pub fn Work.pending(w: Work, key: wire.BlockKey, run: wire.RunId, generation: Op
         w.not_held(key, stop.creator, stop.run, claimed)?
         if claimed.n < stop.run.generation.n { fail .NotTheOwner }
     }
+    // The server asks the same before (`Host.is_told`), and both stay: here nobody gets past it, and there a program hears why.
     if w.caller.is_server() { return .Some(stop) }
     if w.caller.creator is .Some(own) {
         let held = generation ?? stop.run.generation

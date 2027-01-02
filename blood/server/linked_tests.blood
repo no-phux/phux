@@ -1,34 +1,120 @@
-/// The names of linked computers.
+/// Very much at once, and what somebody costs the others who reads nothing. As crates/phux-server/tests/creators/linked.rs.
 namespace phuxd
 
-priv fn Host.links(h: Host) -> Vec<str> {
-    let all: Vec<str> = []
-    h.live.links.for_each { _, line => all.push("${line.name} ${line.host.lo} ${line.link == wire.Open.Known(wire.Link.Up)}") }
-    all
+/// More than any queue for one program holds.
+priv const MANY: u64 = 400
+priv const FIRST: wire.CreatorGeneration = wire.CreatorGeneration { n: 1 }
+
+/// So many terminals in tabs of fifty, whose programs are still to begin.
+priv fn Bench.opens_many(mut b: Bench, count: u64) -> Vec<wire.BlockKey> fails { wire.Fault, state.Refusal } {
+    for _ in 0..count / 50 {
+        let blocks: Vec<wire.NewBlock> = []
+        for _ in 0..50 { blocks.push(new_shell()?) }
+        b.does(.TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks, front: 0 }) } }))?
+    }
+    b.h.m.blocks.keys_cloned()
 }
 
-test "a computer goes by the name it was reached by last" {
-    provide { std.sys.Host, std.os.Libc } {
-        let root = std.r#test.TempDir.with_prefix("phux-linked")?
-        defer { root.close_quiet() }
-        let dir = root.path().clone()
-        let (mini, other) = (wire.HostKey { hi: 1, lo: 1 }, wire.HostKey { hi: 2, lo: 2 })
-        let h = bare_host()?
-        h.knows_linked(dir)
-        h.reached("box", mini)
-        // Renamed: the old name is refused by now.
-        h.reached("abox", mini)
-        assert h.links() == ["abox 1 true"]
-        // The next server knows its name, and not yet whether it is there.
-        let next = bare_host()?
-        next.knows_linked(dir)
-        assert next.links() == ["abox 1 false"]
-        // Set up anew: another computer has the name.
-        next.reached("abox", other)
-        assert next.links() == ["abox 2 true"]
-        std.sys.Fs.write("$dir/linked.json", std.bytes.of_str("{\"abox\":1}"))?
-        let last = bare_host()?
-        last.knows_linked(dir)
-        assert last.notes.len() == 1 && last.links().is_empty()
+priv fn Bench.puts_out(mut b: Bench, block: wire.BlockKey, seq: u64, bytes: Vec<u8>) {
+    b.h.heard(1, .StreamOutput(creator.StreamOutput { generation: FIRST, block, run: b.run_of(block), output: SCREEN, seq, bytes: bytes.clone() }))
+}
+
+priv fn Bench.count_of(b: Bench, state: wire.RunState) -> u64 {
+    let n: u64 = 0
+    b.h.m.blocks.for_each { _, row => if row.run is .Some(run) { if run.state == state { n += 1 } } }
+    n
+}
+
+test "hundreds of programs begin, speak and end at once, and each end is kept" {
+    let b = new_bench()?
+    let all = b.opens_many(MANY)?
+    assert all.len() == MANY
+    for block in all {
+        let run = b.run_of(block)
+        b.h.heard(1, .Started(creator.Started { generation: FIRST, block, run, proc: .None }))
+        b.puts_out(block, 1, std.bytes.of_str("last words"))
+        b.h.heard(1, .Ended(creator.Ended { generation: FIRST, block, run, outcome: .Known(.Exited(wire.OutcomeExited { code: 3 })) }))
+    }
+    b.settle()
+    assert b.count_of(.Ended) == MANY && !b.h.has_work() && b.h.makers.len() == 1
+}
+
+test "all that goes on after an upgrade comes back, however many they are" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let b = new_bench()?
+        let all: Vec<(wire.BlockKey, wire.RunId)> = []
+        for block in b.opens_many(MANY)? {
+            let row = b.h.m.blocks.get_cloned(block).get()?
+            let run = row.run.clone().get()?
+            b.h.m.blocks.insert(block, wire.Block { run: .Some(wire.Run { server: wire.InstanceId { hi: 8, lo: 8 }, generation: wire.CreatorGeneration { n: 0 }, state: .Running, ..run }), ..row })
+            all.push((block, run.id))
+        }
+        b.h.after_restart(all)
+        // They speak before the store has any of it.
+        for one in all { b.puts_out(one.0, 1, std.bytes.of_str("here")) }
+        b.settle()
+        assert b.count_of(.Running) == MANY && b.h.m.stops.is_empty()
+        b.h.m.blocks.for_each { _, row => if row.run is .Some(run) { assert run.server == b.h.server && run.generation == FIRST } }
+    }
+}
+
+priv fn Bench.looks_at(mut b: Bench, client: u32, block: wire.BlockKey) -> At {
+    let (_, request_id) = b.next()
+    b.asks(client, .ViewOpen(client.ViewOpen { request_id, block: b.here(block), output: "", formats: [terminal.OUTPUT], size: .None }))
+    let at = (b.h.views.of_client(client).find { at => if b.h.views.all.get_view(at) is .Some(v) { v.block == block } else { false } }) ?? At { client: 0, stream: wire.StreamId { n: 0 } }
+    b.draws()
+    at
+}
+
+/// The terminals draw what they were asked for, with all in it that was put out. Of how many views.
+priv fn Bench.draws(mut b: Bench, after: u64 = 0) -> u64 {
+    let n: u64 = 0
+    for what in std.mem.take(mut b.h.makers[0].told) { if what is .View(v) {
+        n += 1
+        b.h.heard(1, .Cut(creator.Cut { request_id: .Some(v.request_id), generation: FIRST, block: v.block, run: v.run, output: SCREEN, after, format: terminal.OUTPUT, bytes: std.bytes.of_str("picture") }))
+    } }
+    n
+}
+
+priv fn Bench.goes_of(b: Bench, at: At) -> Option<Goes> { .Some((b.h.views.all.get_cloned(at)?).goes) }
+
+test "a flood that one client does not read costs nobody else anything, and it gets a new picture" {
+    let b = new_bench()?
+    let (noisy, quiet) = (b.block(b.ours)?, b.block(b.ours)?)
+    let (slow, other) = (b.owner(), b.owner())
+    let (floods, calm, reads) = (b.looks_at(slow, noisy), b.looks_at(slow, quiet), b.looks_at(other, noisy))
+    let (_, _) = (b.heard(slow)?, b.heard(other)?)
+    let piece = [120u8; 16_384]
+    for burst in 0..3u64 {
+        for n in 0..200u64 {
+            b.puts_out(noisy, burst * 200 + n + 1, piece.to_vec())
+            // This one reads all of it as it comes.
+            let _ = b.heard(other)?
+        }
+        b.puts_out(quiet, burst + 1, [121])
+        assert b.goes_of(floods) is .Some(.Behind)
+        assert b.goes_of(reads) is .Some(.Follows(last)) && last == (burst + 1) * 200
+        assert b.goes_of(calm) is .Some(.Follows(last)) && last == burst + 1
+        assert !b.h.is_lost(slow)
+        // It reads again: one picture, and all that comes after it.
+        let _ = b.heard(slow)?
+        assert b.draws((burst + 1) * 200) == 1
+        let _ = b.heard(slow)?
+        assert b.goes_of(floods) is .Some(.Follows(last)) && last == (burst + 1) * 200
+    }
+}
+
+test "a run that is over is kept until its block is gone or runs something else" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        with_shells({ s =>
+            for n in 1..4 { s.all.push(shell(n, "/$n")) }
+            s.all[0].is_over = true
+            s.all[1].is_over = true
+            s.keep_only({ block, _ => block.lo != 2 })
+            assert [one.n for one in s.all] == [1, 3]
+            // What still runs is no matter of this, even if its block is gone.
+            s.keep_only({ _, _ => false })
+            assert [one.n for one in s.all] == [3]
+        })?
     }
 }

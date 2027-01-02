@@ -1,0 +1,84 @@
+/// The blood channel is called next now.
+namespace phux.update
+
+priv const TOLD: str = "the blood channel is called next now, and this phux follows it"
+
+/// Releases on `to`: a newer one, or the number that this phux has.
+priv fn offer(root: str, to: Channel, newer: bool) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, phux.Refusal } {
+    if to is .Next { let _ = publish_commit(root, .Next, NEXT_SHA)?; return }
+    let version = if newer { "9.9.9" } else { current_version()?.text() }
+    let (_, digest) = publish_build(root, .Numbered(tag_of("v${version}")?), version)?
+    name_release(root, to, version, "c".repeat(40), digest)?
+    // Lts needs a signature, and the others may have one.
+    serve(root, manifest_signature_url(to), TestKey.of(RELEASE_SEED).sign(served_at(root, manifest_url(to)) ?? ""))?
+}
+
+test "only who stays on blood hears that it is next, and once" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let cases: Vec<(Option<Channel>, bool)> = [(.None, true), (.Some(.Next), true), (.Some(.Stable), true), (.Some(.Stable), false), (.Some(.Lts), true), (.Some(.Lts), false)]
+        for (chosen, newer) in cases {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path()
+            let (to, marker) = (chosen ?? .Next, "${root}/bin/${CHANNEL_FILE}")
+            let stays = to is .Next
+            let was: Option<str> = if stays { .Some("blood") } else { .None }
+            seed("${root}/bin", 0o755)?
+            put_file(marker, "blood\n", 0o644)?
+            offer(root, to, newer)?
+            for w in [Wish { check: true, channel: chosen }, Wish { dry_run: true, no_restart: true, channel: chosen }] {
+                let looked = went(root, w, here_at(root))?
+                assert looked.report(.None).channel_was == was && !looked.lines().contains(TOLD) && text_of(marker) == "blood\n"
+            }
+            let w = Wish { no_restart: true, channel: chosen }
+            let done = went(root, w, here_at(root))?
+            assert done.action == (if newer { Action.Installed } else { .UpToDate })
+            assert done.report(.None).channel == to.name() && done.report(.None).channel_was == was && done.lines().contains(TOLD) == stays
+            assert text_of(marker) == "${to.name()}\n"
+            let again = went(root, w, here_at(root))?
+            assert again.report(.None).channel_was is .None && !again.lines().contains(TOLD)
+        }
+    }
+}
+
+test "a next that is being published changes nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let marker = "${root}/bin/${CHANNEL_FILE}"
+        seed("${root}/bin", 0o755)?
+        put_file(marker, "blood\n", 0o644)?
+        name_release(root, .Next, "9.9.9", NEXT_SHA, NO_DIGEST)?
+        assert went(root, plain(), here_at(root)) is .Err(_)
+        assert is_as_before(root) && text_of(marker) == "blood\n"
+    }
+}
+
+test "the new name is written only where the files are ours" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let marker = "${dir.path()}/${CHANNEL_FILE}"
+        put_file(marker, "blood\n", 0o644)?
+        let i = Install { source: .Nix, program: "${dir.path()}/phux" }
+        assert followed(.None, dir.path()) is .Next && rename_channel(i) is .None
+        i.source = .Direct
+        assert old_name(i) == .Some(.Blood) && text_of(marker) == "blood\n"
+        assert rename_channel(i) == .Some(.Blood) && text_of(marker) == "next\n" && rename_channel(i) is .None
+    }
+}
+
+test "an app called blood is held to what next has" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        for (at, result) in [(1u64, "updated"), (4000000000, "failed")] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path()
+            let here = start(root, "blood.newest")?
+            dated(here.desktop ?? "", at)?
+            let _ = publish_app(root, .Next, "next.${APP_SHA}", RELEASE_SEED)?
+            assert went(root, to_next(), here)?.report(.None).desktop is .Some(d) && d.result == result
+        }
+    }
+}

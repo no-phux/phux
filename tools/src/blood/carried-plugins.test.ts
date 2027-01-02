@@ -10,6 +10,7 @@ const OWN = [
   "continuum",
   "host-stats",
   "omarchy",
+  "teleport",
   "usage",
 ];
 

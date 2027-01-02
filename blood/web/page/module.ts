@@ -21,7 +21,7 @@ type Exports = {
   phux_colors: (tab: bigint, light: number) => void;
   phux_ask: (tab: bigint) => void;
   phux_lost: (tab: bigint, tries: number) => void;
-  phux_again: (tab: bigint, seed: number, seedLen: number, now: bigint) => void;
+  phux_again: (tab: bigint, seed: number, seedLen: number, asked: number, now: bigint) => void;
   phux_step: (tab: bigint, now: bigint, seconds: bigint) => number;
   phux_wait: (tab: bigint, now: bigint) => number;
   phux_size: (tab: bigint, which: number) => number;
@@ -100,8 +100,9 @@ export class Client {
     this.#x.phux_ask(this.#tab);
   }
 
-  again(): void {
-    this.#lend(seed(), (at, size) => this.#x.phux_again(this.#tab, at, size, now()));
+  /** `asked`: the page was over, and the person wanted it back. */
+  again(asked: boolean): void {
+    this.#lend(seed(), (at, size) => this.#x.phux_again(this.#tab, at, size, Number(asked), now()));
   }
 
   step(): number {

@@ -23,7 +23,7 @@ Drive a pane from code, show agent activity or report the status of your own pro
 - [Lua](./lua.md): Rex configuration, plugins, and scripts.
 - [More than terminals](./resource-kinds.md): the kinds of blocks there are.
 - [Write a creator](./creators.md): show your own conversations and jobs as
-  blocks. For phux 2.0, which the `blood` channel has.
+  blocks. For phux 2.0.
 - [Agent integrations](./agents.md#agent-setup).
 - [Calling phux from a program](./agent-quickstart.md#call-phux-from-a-program)
   and [Embed phux](./embedding.md).

@@ -1,0 +1,36 @@
+/// No server takes the place of this one while something that happened here is not on the disk: the next one would take a
+/// program that ended for one that runs.
+namespace phuxd
+
+/// So long the store has to take what waits. Longer than it waits for another connection.
+priv const KEEPS_NS: u64 = 10_000_000_000
+
+/// Why the store has not got all that it has to have at this step. None: it has, or it is being tried.
+pub fn Host.why_not_kept(h: Host, step: UpgradeStep, now: u64) -> Option<str> {
+    match step {
+        // Nothing depends on that yet, or the program that is tried is waited for.
+        .Looks | .Tries => .None,
+        .Keeps { until } if now >= until && h.kept.waits.has_any() => .Some("its disk does not answer"),
+        _ => h.kept.waits.why_not(),
+    }
+}
+
+/// This server goes on, and tries what waits again.
+pub fn Loop.stays_for_store(mut l: Loop, mut host: Host, move up: Upgrade, why: str, files: Files, now: u64) needs { Io } {
+    let told = "the store can't take what happened here, and the next server would not know of it: $why. Nothing has ended, and this server goes on"
+    if up.step is .Helpers { .. } { files.rest(false) }
+    // Who asked for it had an answer already.
+    let is_answered = match up.step { .Answers { .. } | .Parts { .. } | .Edge | .Helpers { .. } => true, _ => false }
+    if is_answered { host.upgrade_failed(told) }
+    l.goes_on(mut host, move up, if is_answered { .None } else { .Some(failed_as(.Refused, told)) }, now)
+}
+
+/// From now on nobody is heard, until it is known which server answers.
+pub fn Loop.withholds(mut l: Loop, mut host: Host) needs { Io } {
+    host.upgrading.withholds = true
+    host.leaves_for_next()
+    host.ears.is_leaving(true)
+    host.asks_how_chats_began()
+    l.shuts_door()
+    l.outside.tell(.Hold(true))
+}

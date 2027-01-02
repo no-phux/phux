@@ -7,8 +7,13 @@ import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputConnectionWrapper;
+import android.view.inputmethod.TextAttribute;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -47,7 +52,7 @@ public final class ShareActivity extends Activity {
 
     static WebView local(Activity activity, LocalPage client) {
         activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        WebView page = new WebView(activity);
+        WebView page = new Page(activity);
         page.setSaveEnabled(false);
         page.setImportantForAutofill(WebView.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings settings = page.getSettings();
@@ -62,6 +67,55 @@ public final class ShareActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         page.setWebViewClient(client);
         return page;
+    }
+
+    /** The page of both activities, which loses no Escape to the keyboard app. */
+    static final class Page extends WebView {
+        /** Whether the keyboard app has not settled its text yet. It says so on a thread of WebView's. */
+        private volatile boolean composing;
+
+        Page(Activity activity) { super(activity); }
+
+        /** Gboard sees a key first, and keeps an Escape now and then. It is the keyboard's only while that composes. */
+        @Override public boolean onKeyPreIme(int code, KeyEvent event) {
+            if (code != KeyEvent.KEYCODE_ESCAPE || composing) return super.onKeyPreIme(code, event);
+            return dispatchKeyEvent(event);
+        }
+
+        @Override public InputConnection onCreateInputConnection(EditorInfo info) {
+            composing = false;
+            InputConnection field = super.onCreateInputConnection(info);
+            return field == null ? null : new InputConnectionWrapper(field, false) {
+                @Override public boolean setComposingText(CharSequence text, int cursor) {
+                    composing = text.length() > 0;
+                    return super.setComposingText(text, cursor);
+                }
+                @Override public boolean setComposingText(CharSequence text, int cursor, TextAttribute about) {
+                    composing = text.length() > 0;
+                    return super.setComposingText(text, cursor, about);
+                }
+                @Override public boolean setComposingRegion(int start, int end) {
+                    composing = start != end;
+                    return super.setComposingRegion(start, end);
+                }
+                @Override public boolean setComposingRegion(int start, int end, TextAttribute about) {
+                    composing = start != end;
+                    return super.setComposingRegion(start, end, about);
+                }
+                @Override public boolean commitText(CharSequence text, int cursor) {
+                    composing = false;
+                    return super.commitText(text, cursor);
+                }
+                @Override public boolean commitText(CharSequence text, int cursor, TextAttribute about) {
+                    composing = false;
+                    return super.commitText(text, cursor, about);
+                }
+                @Override public boolean finishComposingText() {
+                    composing = false;
+                    return super.finishComposingText();
+                }
+            };
+        }
     }
 
     /** Keeps the page clear of the system bars and the keyboard: a WebView does not do so itself. */

@@ -110,9 +110,22 @@ priv fn Host.hears_said(mut h: Host, i: u64, what: wire.FromCreator) fails { Not
         .Saved(_) => fail not("it was not asked that"),
         _ => {},
     }
+    if h.is_verdict(i, what)? { return h.hear_one(i, what) }
     let is_done = if run_in(what) is .Some(at) { h.hears_of_run(i, what, at)? } else { false }
     if !is_done { h.hear_one(i, what) }
     if h.makers[i].p.refused is .Some(why) { fail not(why) }
+}
+
+/// Whether it says what became of something that it was sent itself. A program can end of what is typed into it, and its
+/// block can be closed, before it says that it took that.
+priv fn Host.is_verdict(h: Host, i: u64, what: wire.FromCreator) -> bool fails { Not } {
+    let (is_it, generation) = match what {
+        .InputTaken(m) => (h.sent.is_for(m.operation, m.block, h.makers[i].id), m.generation),
+        .AnswerTaken(m) => (h.answers.is_for(m.operation, m.block, m.run, m.ask, h.makers[i].id), m.generation),
+        _ => return false,
+    }
+    if is_it { h.is_current(i, generation)? }
+    is_it
 }
 
 /// Checks what it says of a run, and does what only a program can ask for. Whether that was all.
@@ -143,7 +156,7 @@ priv fn Host.hears_of_run(mut h: Host, i: u64, what: wire.FromCreator, at: (wire
         },
         .Withdraw(m) => { h.withdraws(i, m)?; return true },
         .Rebind(m) => { h.rebinds(i, m)?; return true },
-        .AnswerTaken(m) => if !h.answers.is_for(m.operation, block, run, m.ask) { fail not("it was not sent that answer") },
+        .AnswerTaken(_) => fail not("it was not sent that answer"),
         .Keep(m) => h.may_save(block, m.state.bytes.len())?,
         .StatusChanged(m) => checks_status(m.status)?,
         .Asked(m) => {

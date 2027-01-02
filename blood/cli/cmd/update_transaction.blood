@@ -21,7 +21,7 @@ pub fn prepare(bin: str, names: Vec<str>, version: str) needs { std.sys.Fs, std.
     }
     let sha = own_name().sha
     let saved = Saved {
-        schema_version: JOURNAL_FORM, version: version.clone(), channel: (channel_in(bin) ?? built_for()).name(),
+        schema_version: JOURNAL_FORM, version: version.clone(), channel: followed(.None, bin).name(),
         sha: if sha.is_empty() { .None } else { .Some(sha) }, built_for: built_for().name(), binaries: names.clone(),
         saved_at: std.time.format_rfc3339(std.sys.Clock.wall()),
     }
@@ -32,7 +32,7 @@ pub fn prepare(bin: str, names: Vec<str>, version: str) needs { std.sys.Fs, std.
     sync_directory(bin)?
 }
 
-/// What was saved, in a form that this program knows. The programs in place are changed by it, so a newer form stops here
+/// What was saved, in a form that this program knows. The channel has its own name: an older phux may know no other. The programs in place are changed by it, so a newer form stops here
 /// with everything as it stands.
 @derive(Eq, Show)
 pub struct RolledBack { pub programs: Vec<str>, pub version: str, pub channel: Option<Channel>, pub commit: Option<Build> }
@@ -53,7 +53,7 @@ priv fn saved_in(dir: str) -> RolledBack needs { std.sys.Fs } fails { Unread } {
     if whole.get_view("binaries") is .Some(all) { for i in 0..all.len() { if all.at_view(i) is .Some(one) && one.as_str() is .Some(name) { names.push(name) } } }
     if names.is_empty() { fail .Nameless }
     for name in names { if !is_program(name) { fail .Nameless } }
-    RolledBack { programs: names, version: text_at(whole, ["version"]) ?? "unknown", channel: channel_called(text_at(whole, ["channel"]) ?? ""), commit: saved_commit(whole) }
+    RolledBack { programs: names, version: text_at(whole, ["version"]) ?? "unknown", channel: channel_named(text_at(whole, ["channel"]) ?? ""), commit: saved_commit(whole) }
 }
 
 pub fn is_program(name: str) -> bool {
@@ -64,7 +64,7 @@ pub fn is_program(name: str) -> bool {
 /// Before `built_for` was written, only next had commits.
 priv fn saved_commit(whole: std.json.Value) -> Option<Build> {
     let sha = text_at(whole, ["sha"]) ?? ""
-    let .Some(of) = channel_called(text_at(whole, ["built_for"]) ?? "next") else { return .None }
+    let .Some(of) = channel_named(text_at(whole, ["built_for"]) ?? "next") else { return .None }
     if is_lower_hex(sha, 40) && of.has_commits() { .Some(.Commit { of, sha }) } else { .None }
 }
 

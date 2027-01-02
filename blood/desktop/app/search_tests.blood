@@ -59,7 +59,7 @@ priv fn reads(mut a: App, session: str) {
     a.windows[0].areas.finder = desk.finder.State { query: "needle" }
     let all = desk.finder.rows(a.windows[0].areas.finder, a.windows[0].facts, a.windows[0].facts.over[0])
     let row = all.find_index({ r => r.title == "the needle is here" }) ?? { assert false; return }
-    a.told(0, .Finder(.Take { row: .Some(row) }))
+    a.told(0, .Finder(.Take { row: .Some(all[row].name.clone()) }))
 }
 
 priv fn says_needle(mut a: App, n: u64) {

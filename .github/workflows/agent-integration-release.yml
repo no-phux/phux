@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing component-vX.Y.Z or component-vX.Y.Z-blood.N tag to validate
+        description: Existing component-vX.Y.Z or component-vX.Y.Z-next.N tag to validate
         required: true
         type: string
       dry_run:
@@ -62,15 +62,15 @@ jobs:
           set -euo pipefail
           tag="$DISPATCH_TAG"
           dry_run="$DISPATCH_DRY_RUN"
-          if [[ ! "$tag" =~ ^(pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin)-v([0-9]+[.][0-9]+[.][0-9]+(-blood[.][0-9]+)?)$ ]]; then
-            echo "::error::tag must be <pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin>-vX.Y.Z or -vX.Y.Z-blood.N"
+          if [[ ! "$tag" =~ ^(pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin)-v([0-9]+[.][0-9]+[.][0-9]+(-(next|blood)[.][0-9]+)?)$ ]]; then
+            echo "::error::tag must be <pi-extension|claude-plugin|opencode-plugin|omp-extension|grok-plugin>-vX.Y.Z or -vX.Y.Z-next.N"
             exit 1
           fi
           component="${BASH_REMATCH[1]}"
           version="${BASH_REMATCH[2]}"
-          # One for phux 2.0 has an npm tag of its own: nobody on stable gets it.
+          # One before a release has an npm tag of its own: nobody on stable gets it. That was `blood` once.
           npm_tag=latest
-          if [[ -n "${BASH_REMATCH[3]}" ]]; then npm_tag=blood; fi
+          if [[ -n "${BASH_REMATCH[4]}" ]]; then npm_tag="${BASH_REMATCH[4]}"; fi
           # npm packages publish to the registry; marketplace plugins (Claude,
           # Grok) are installed from this repository, so their release carries
           # a source archive only.
@@ -283,7 +283,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
-          PRERELEASE: ${{ needs.prepare.outputs.npm_tag == 'blood' }}
+          PRERELEASE: ${{ needs.prepare.outputs.npm_tag != 'latest' }}
         run: |
           set -euo pipefail
           gh release view "$TAG" >/dev/null

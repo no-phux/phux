@@ -144,6 +144,11 @@ pub fn Host.agent_of(h: Host, block: wire.BlockKey) -> Option<str> {
 @derive(std.Json)
 priv struct Reader { agent: Option<str> = .None }
 
+/// Whether this creator was sent this input to this block.
+pub fn Sent.is_for(s: Sent, operation: wire.OperationId, block: wire.BlockKey, maker: u64) -> bool {
+    s.all.any({ o => o.operation == operation && o.maker == maker && o.block == block }) || s.typed.any({ t => t.operation == operation && t.maker == maker && t.block == block })
+}
+
 /// The creator `by` says what became of an input to this block, or nobody did in time. What it was not sent is not its
 /// to answer.
 pub fn Host.input_became(mut h: Host, operation: wire.OperationId, by: Option<(u64, wire.BlockKey)>, verdict: wire.InputVerdict, why: Option<str>) {

@@ -13,6 +13,11 @@ pub fn session_id(s: wire.SessionKey) -> str { "session:${s.text()}" }
 pub fn window_id(s: wire.SessionKey, t: wire.TabKey) -> str { "window:${s.text()}/${t.text()}" }
 pub fn layer_id(s: wire.SessionKey, t: wire.TabKey) -> str { "layer:${s.text()}/${t.text()}" }
 pub fn split_id(s: wire.SessionKey, t: wire.TabKey, path: str) -> str { "split:${s.text()}/${t.text()}/p${path}" }
+/// The tab whose whole layout this split divides. `.None` for a split within another.
+pub fn parse_root_split(id: str) -> Option<(wire.SessionKey, wire.TabKey)> {
+    let of = (id.strip_prefix("split:") ?? { return .None }).strip_suffix("/p") ?? { return .None }
+    parse_window("window:$of")
+}
 pub fn block_id(a: wire.Alias) -> str { "block:${a.n}" }
 pub fn client_id(n: u32) -> str { "client:${n}" }
 

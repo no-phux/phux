@@ -25,7 +25,7 @@ export const DESKTOP = join(ROOT, "blood/desktop");
 /** The font of the icons, which the phone apps have too. A program built here looks for it in the folder above its own. */
 const ICONS = "clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf";
 const PATCHES = join(DESKTOP, "patches");
-/** Makes the Wayland bindings that the patches include. */
+/** Makes the Wayland bindings of our own C. */
 const BINDINGS = join(PATCHES, "bindings.sh");
 export const WORK = join(ROOT, "blood/.work/desk");
 /** The packages of phux that are members. What they name decides which of Blood's are. */
@@ -183,7 +183,7 @@ function packages(cache: string, commit: string): void {
   const folders = names.map((name) => join(pkg, name));
   done(["rsync", "-a", "--delete", ...exclude, ...folders, "pkg/"], WORK);
   applyPatches(WORK, patches, UNPATCHED);
-  done(["sh", BINDINGS, "pkg/ui", "desktop/native"], WORK);
+  done(["sh", BINDINGS, "desktop/native"], WORK);
   for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
     const path = join(WORK, file);
     writeFileSync(path, asMember(readFileSync(path, "utf8")));
@@ -265,13 +265,13 @@ export function settle(path: string, text: string): void {
 }
 
 /** Runs the compiler on one of our packages in the workspace. Answers its status. */
-export function desk(args: string[], member = "desktop"): number {
+export function desk(args: string[], member = "desktop", env: Record<string, string> = {}): number {
   return exclusively(() => {
     workspace();
     const run = Bun.spawnSync(["nice", "-n", "10", compilerPath(), ...args], {
       cwd: join(WORK, member),
       // Several of these run on one machine.
-      env: { BLOOD_JOBS: "4", ...process.env },
+      env: { BLOOD_JOBS: "4", ...env, ...process.env },
       stdio: ["inherit", "inherit", "inherit"],
     });
     // None: a signal ended it.

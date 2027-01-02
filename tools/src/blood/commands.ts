@@ -51,11 +51,12 @@ export const commands: Record<string, Command> = {
   },
   "web-app": {
     summary: "Build the client for a browser (blood/web)",
-    usage: "build DIRECTORY | page DIRECTORY | check | test . | try PHUX",
-    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `page` does the same for a phux.wasm that is there already. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
+    usage: "build DIRECTORY | page DIRECTORY | check | check-page | test . | try PHUX",
+    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `page` does the same for a phux.wasm that is there already. `check` checks the module, then the page; `check-page` only the page, without a compiler. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
     run(args) {
       if (args[0] === "build") return webBuild(required(args[1], "DIRECTORY"));
       if (args[0] === "page") return webPage(resolve(required(args[1], "DIRECTORY")));
+      if (args[0] === "check-page") return pageCheck();
       if (args[0] === "try") return webTry(required(args[1], "PHUX"));
       const code = desk(args, "web");
       return code === 0 && args[0] === "check" ? pageCheck() : code;
@@ -85,8 +86,9 @@ export const commands: Record<string, Command> = {
   },
   "blood-store": {
     summary: "Build and test the server's store in Blood (blood/store)",
-    usage: "build store.main -o FILE | check | test . | prove | stop PHUX | other PHUX AS...",
-    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. `stop` ends a server of the program PHUX at each write of its store, and fails when a later start lacks something that it said it did. `other` opens its socket to another user, as whom AS runs a program (`sudo -n -u nobody`), and fails when that one is answered. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    usage:
+      "build store.main -o FILE | check | test . | prove | stop PHUX | report PHUX | other PHUX AS...",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. `stop` ends a server of the program PHUX at each write of its store, and fails when a later start lacks something that it said it did. `report` starts a server while the system still writes the crash report of the one before it, and wants a system whose reports take longer than four seconds. `other` opens its socket to another user, as whom AS runs a program (`sudo -n -u nobody`), and fails when that one is answered. Everything else goes to the compiler, whose paths are relative to blood/store.",
     run: (args) => store(args),
   },
   "desk-patches": {
@@ -216,7 +218,7 @@ export const commands: Record<string, Command> = {
   },
   "blood-packed": {
     summary:
-      "Install a packed archive of the blood channel into a temporary HOME and attach with it",
+      "Install a packed archive of the next channel into a temporary HOME and attach with it",
     usage: "ARCHIVE",
     help: "ARCHIVE is what packaging/pack-release.sh makes for this machine, named by its commit.",
     async run(args) {
@@ -244,7 +246,7 @@ export const commands: Record<string, Command> = {
     summary: "Upgrade a server from one phux to a later one, and that one nine times to itself",
     usage: "2.0|all|back OLDER NEWER",
     help:
-      "OLDER and NEWER are programs of the blood channel, as its archives have them.\n" +
+      "OLDER and NEWER are programs of the next channel, as its archives have them.\n" +
       "`all` upgrades a 2.0 server beside one of the last 1.x (.config/old-phux.json), which goes on with\n" +
       "its own program. `back`: NEWER fails to take over.",
     async run(args) {

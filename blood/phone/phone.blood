@@ -139,6 +139,13 @@ pub fn write(handle: u64, bytes: [u8], done: bool, from: u32, to: u32) {
     provide { std.sys.Host } { with_input(handle) { mut h => if done { h.wrote(text) } else { h.put(.Preedit { text: text.clone(), cursor_start: from, cursor_end: to }) } } }
 }
 
+/// Text of several lines that a keyboard gave in one piece, from its clipboard. In a pane it goes the way of Paste.
+@export("phux_native_paste")
+pub fn paste(handle: u64, bytes: [u8]) {
+    let text = std.text.from_utf8_lossy(bytes)
+    provide { std.sys.Host } { with_input(handle) { mut h => h.pasted(text) } }
+}
+
 /// Runs a command by its name in the list of commands.
 @export("phux_native_run")
 pub fn run(handle: u64, bytes: [u8]) {
