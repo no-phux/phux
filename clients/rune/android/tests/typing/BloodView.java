@@ -1,5 +1,7 @@
 package org.bloodlang.ui;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -12,6 +14,8 @@ public class BloodView extends android.view.View {
     public int backs;
     public boolean gone;
     public boolean darkIcons;
+    /** As view.c reads them. */
+    public List<String> looks;
 
     public BloodView(android.content.Context context) { super(context); }
 
@@ -27,6 +31,10 @@ public class BloodView extends android.view.View {
             case 6: shell += "<" + data[0] + ">"; break;
             case 7: backs++; break;
             case 8: shell += "[" + new String(data, UTF_8) + "]"; break;
+            case 9:
+                ByteBuffer look = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+                looks.add((look.getInt() == 1 ? "dark " : "light ") + look.getFloat());
+                break;
             default: throw new AssertionError("event " + code);
         }
         return true;

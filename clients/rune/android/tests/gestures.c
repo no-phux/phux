@@ -99,4 +99,9 @@ int main(void) {
     view.touch.finger = false;
     assert(!scroll(begin, 90, 0, 0));
     assert(!probes);
+
+    // What Look.java writes for a dark phone with text at 1.5.
+    const uint8_t phone[] = {1, 0, 0, 0, 0, 0, 0xc0, 0x3f};
+    assert(look(phone, sizeof phone) && view.dark && view.font_scale == 1.5f);
+    assert(!look(phone, 4) && view.dark);
 }
