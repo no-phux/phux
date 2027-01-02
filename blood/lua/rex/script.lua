@@ -16,11 +16,55 @@ local function listen()
   S.listens = true
 end
 
+-- phux looks for ports only when it is asked. So a script that wants to hear of them asks again and again.
+local PORTS = "terminal.ports_changed"
+local PORTS_EVERY = 2
+local TERMINAL = "com.superlogical.terminal"
+
+local function ports_now()
+  local out = {}
+  local sessions = S.heard
+  if not sessions then
+    sessions = {}
+    for _, one in ipairs((rex.call("session.list") or {}).sessions or {}) do insert(sessions, one.session_id) end
+  end
+  for _, session in ipairs(sessions) do
+    for _, block in ipairs((rex.call("session.list_blocks", { session_id = session }) or {}).blocks or {}) do
+      local at = { session_id = session, block_id = block.block_id }
+      local said = block.creator_name == TERMINAL and rex.block.call(TERMINAL, "ports", at)
+      if said then out[block.block_id] = { at = at, said = said, text = rex.json.encode(said) } end
+    end
+  end
+  return out
+end
+
+-- What is there at first is no news.
+local function look_at_ports()
+  if not S.ports or now() < S.ports.due then return end
+  local all, before = ports_now(), S.ports.all
+  S.ports = { due = now() + PORTS_EVERY, all = all }
+  for id, one in pairs(before and all or {}) do
+    if one.text ~= (before[id] or {}).text and (before[id] or one.said.ports[1]) then
+      insert(S.pending, { name = PORTS, session_id = one.at.session_id, block_id = id, fields = one.said })
+    end
+  end
+end
+
+local function wants(event)
+  if event ~= PORTS or S.ports then return end
+  S.ports = { due = 0 }
+  look_at_ports()
+end
+
+-- The earlier of that time and when to look at the ports again.
+local function or_ports(time) return S.ports and min(time or huge, S.ports.due) or time end
+
 function api.on(event, f)
   event = text_of(event, "rex.on")
   want(f, "function", "rex.on")
   if not S.loading then fault("rex.on: handlers are registered while the script loads") end
   listen()
+  wants(event)
   insert(S.handlers, { event = event, f = f })
 end
 
@@ -63,6 +107,13 @@ local function accepts(filter, event)
   return true
 end
 
+-- News of ports waits with all other news, where rex.wait does not look.
+local function take_ports(name)
+  for i, event in ipairs(name == PORTS and S.pending or {}) do
+    if event.name == PORTS then return { event = remove(S.pending, i) } end
+  end
+end
+
 function api.wait(name, filter, seconds)
   if type(name) ~= "string" then fault("rex.wait: name must be a string, got " .. type(name)) end
   if type(filter) == "number" and seconds == nil then filter, seconds = nil, filter end
@@ -70,13 +121,16 @@ function api.wait(name, filter, seconds)
     fault("rex.wait: filter must be a table or a function, got " .. type(filter))
   end
   listen()
+  wants(name)
   local ends = type(seconds) == "number" and now() + seconds_of(max(seconds, 0), "rex.wait")
   local passed, found = {}, nil
   -- What came before and was not for this one waits for its handler.
   while not found do
     local left = ends and ends - now()
     if left and left <= 0 then break end
-    local got = host({ op = "next", wait = left or nil })
+    look_at_ports()
+    local wake = or_ports(ends)
+    local got = take_ports(name) or host({ op = "next", wait = wake and max(0, wake - now()) or nil })
     if got.output then
       deliver(got.output)
     elseif got.event then
@@ -170,6 +224,8 @@ local function until_it_ends()
     local wake = ends
     for _, one in ipairs(S.timers) do wake = min(wake or huge, one.due) end
     if not S.timers[1] and not S.handlers[1] then return 0 end
+    look_at_ports()
+    wake = or_ports(wake)
     local got = next_message(wake and max(0, wake - now()))
     if got.output then
       deliver(got.output)

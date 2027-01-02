@@ -17,7 +17,6 @@ priv struct KnownBlock {
     directory: Option<str> = .None,
     /// What runs in front of a terminal.
     program: Option<str> = .None,
-    progress: Option<u32> = .None,
 }
 
 pub struct Known {
@@ -254,7 +253,6 @@ priv fn KnownBlock.status(mut b: KnownBlock, st: wire.Status, mut out: Vec<std.j
         b.directory = .Some(at.clone())
         out.push(b.says("pwd_changed", lua.object([("pwd", lua.text(at))])))
     }
-    b.progressed(st.progress, mut out)
     let front = (phux.link.in_front(st) ?? { return }).foreground
     if b.program == .Some(front.clone()) { return }
     // The first is only what to compare with.
@@ -263,20 +261,13 @@ priv fn KnownBlock.status(mut b: KnownBlock, st: wire.Status, mut out: Vec<std.j
     if is_news { out.push(b.says("process_changed", lua.object([("foreground", lua.object([("name", lua.text(front))]))]))) }
 }
 
-/// How far its program is. Without a total nobody can say of how much.
-priv fn KnownBlock.progressed(mut b: KnownBlock, said: Option<wire.Progress>, mut out: Vec<std.json.Value>) {
-    let now: Option<u32> = if said is .Some(p) { if p.total is .Some(total) && total > 0 { .Some((std.num.min(p.done, total).to_u64() * 100 / total.to_u64()).to_u32()) } else { .Some(0) } } else { .None }
-    if b.progress == now { return }
-    b.progress = now
-    out.push(b.says("progress_report", if now is .Some(n) { lua.object([("state", lua.text("set")), ("progress", std.json.Value.from_u64(n.to_u64()))]) } else { lua.object([("state", lua.text("remove"))]) }))
-}
-
 /// What its creator reports. What Rex has a name for comes under that one too.
 priv fn KnownBlock.reported(b: KnownBlock, name: str, body: Option<wire.Opaque>, mut out: Vec<std.json.Value>) {
     let said = b.custom(name, body)
     let fields = lua.part(said, "fields")
     if b.creator == phux.link.TERMINAL {
         if name == PROGRAM_STATUS { out.push(b.says(if lua.part(fields, "ids") is .List { .. } { "program_status_removed" } else { "program_status_changed" }, fields)); return }
+        if name == "progress_report" { out.push(b.says(name, fields)); return }
         if name == "notify" {
             out.push(b.says("desktop_notification", lua.object([("title", lua.text(lua.text_in(fields, "title") ?? "")), ("body", lua.text(lua.text_in(fields, "body") ?? ""))])))
         }

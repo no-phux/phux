@@ -17,7 +17,7 @@ pub fn Calls.set_label(mut c: Calls, args: std.json.Value) -> std.json.Value nee
 
 /// How a script sees one who is connected.
 pub fn client_json(one: wire.ClientLine) -> std.json.Value {
-    let info: Vec<(str, std.json.Value)> = [("name", lua.text(one.client.name))]
+    let info: Vec<(str, std.json.Value)> = [("name", lua.text(one.client.name)), ("label", lua.text(one.client.name))]
     if one.platform is .Some(said) { info.push(("platform", lua.text(said))) }
     let all: Vec<(str, std.json.Value)> = [
         ("client_id", lua.text(client_id(one.client.id))), ("label", lua.text(one.client.name)), ("info", lua.object(info)), ("connection_state", lua.text("connected")),
