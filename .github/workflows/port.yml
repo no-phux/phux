@@ -1,4 +1,4 @@
-# Only for this side branch: what nix build makes of phux in Blood on a Mac.
+# Only for this side branch: what the published phux hands over at an upgrade on a Mac.
 name: port
 on:
   workflow_dispatch:
@@ -6,10 +6,10 @@ permissions:
   contents: read
 jobs:
   nix:
-    name: nix build .#phux-blood on a Mac
+    name: the upgrade file of a Mac
     concurrency: { group: mac-side-1, queue: max }
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,21 +32,3 @@ jobs:
           name: upgrade-2.1.0-macos
           path: ${{ runner.temp }}/upgrade-2.1.0-macos
           if-no-files-found: error
-      - if: ${{ !cancelled() }}
-        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - if: ${{ !cancelled() }}
-        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
-        with:
-          name: phux
-          skipPush: true
-      - if: ${{ !cancelled() }}
-        run: nix build -L --option sandbox relaxed .#phux-blood
-      - name: It runs, with its edge inside, and finds no other phux
-        run: sh blood/server/alone.sh --no-page result/bin/phux
-      - name: The same without a sandbox, as most Macs have it
-        run: |
-          for part in program module; do
-            nix build -L --option sandbox relaxed .#phux-blood.$part
-            if nix build -L --rebuild --option sandbox false .#phux-blood.$part; then s=same; else s="differs or fails"; fi
-            echo "::notice::$part without a sandbox: $s"
-          done
