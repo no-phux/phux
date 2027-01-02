@@ -11,7 +11,7 @@ pub fn Runtime.came(mut rt: Runtime, wait: Wait) -> Option<std.json.Value> needs
             return .Some(object([("output", object([("id", number(one.id.to_f64())), ("stderr", .Bool { value: one.stderr }), ("text", text(one.text))]))]))
         }
     }
-    if wait.hears { if rt.events.pop_front() is .Some(event) { return .Some(object([("event", event)])) } }
+    if wait.hears { if rt.events.pop_front() is .Some(event) { return .Some(object([("event", event)])) }; if rt.is_alone { return .Some(object([("lost", .Bool { value: true })])) } }
     if wait.id is .Some(id) {
         let .Some(i) = rt.proc_at(id) else { return .Some(object([])) }
         if rt.procs[i].is_over(now) { return .Some(object([("over", rt.procs[i].said())])) }

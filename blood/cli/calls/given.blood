@@ -13,13 +13,18 @@ pub fn Calls.event(mut c: Calls, args: std.json.Value) -> std.json.Value needs {
     let _ = c.watch_block(id)?
     let b = c.block(id)?
     let (kind, payload) = (required(event, "type")?, lua.part(event, "payload"))
+    let to = wire.BlockRef { host: c.whole()?.view.host, block: b.block.key }
     let said = match kind {
-        "paste" => "\x1b[200~${text(payload, "text")? ?? { fail bad("a paste has a text") }}\x1b[201~",
+        // The terminal knows whether its program wants to hear where a paste begins and ends.
+        "paste" => {
+            c.sends(to, [.Paste(std.bytes.of_str(text(payload, "text")? ?? { fail bad("a paste has a text") }))])?
+            ""
+        },
         "key" => if optional(payload, "action")? == .Some("release") { "" } else { text(payload, "text")? ?? { fail unsupported("a key without its text") } },
         "focus" | "mouse" | "wheel" => fail unsupported("a $kind event from a script"),
         _ => fail bad("no such event: ${config.escaped(kind)}"),
     }
-    if !said.is_empty() { c.type_text(wire.BlockRef { host: c.whole()?.view.host, block: b.block.key }, said)? }
+    if !said.is_empty() { c.type_text(to, said)? }
     lua.object([])
 }
 

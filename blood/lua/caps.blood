@@ -88,14 +88,27 @@ pub fn is_terminal(flavor: str) -> bool {
     rest.is_empty() || rest.starts_with("/") || (rest.starts_with(".") && !rest.contains("/"))
 }
 
-/// Whether it may call this method or action. What a call starts can stand anywhere in its arguments.
+/// Whether it may call this method. What a call starts can stand anywhere in its arguments.
 pub fn Capabilities.may_call(c: Capabilities, name: str, args: std.json.Value) fails { Denied } {
     if c.is_all() { return }
-    if name == "block.call" { fail reaches_anything(name) }
-    if name == "client.url.open" { c.may_connect(name)? }
-    if name == "pane.send_key" || name == "$TERMINAL.write" { c.may_type(name)? }
+    if !is_call(name) || ANYTHING.any({ one => one == name }) { fail reaches_anything(name) }
+    if DRIVES.any({ one => one == name }) { c.may_type(name)? }
+    if LISTS.any({ one => one == name }) && c.read is .Only(_) { fail Denied { what: "fs.read", why: "$name reads any folder, so it needs read = true" } }
     c.may_pass(name, args)?
 }
+
+/// The same for what a client does: an action, or a method that changes what it shows. One of the file itself does no
+/// more than the file may.
+pub fn Capabilities.may_perform(c: Capabilities, name: str, args: std.json.Value) fails { Denied } {
+    if c.is_all() || !name.contains(".") { return }
+    if !is_action(name) { return c.may_call(name, args)? }
+    if name == "client.url.open" { c.may_connect(name)? }
+    if name == "pane.send_key" { c.may_type(name)? }
+    c.may_pass(name, args)?
+}
+
+/// An action of the person's file, which may do everything.
+pub fn Capabilities.may_invoke(c: Capabilities, name: str) fails { Denied } { if !c.is_all() { fail reaches_anything(name) } }
 
 priv fn Capabilities.may_pass(c: Capabilities, name: str, v: std.json.Value) fails { Denied } {
     match v {
@@ -117,7 +130,7 @@ priv fn Capabilities.may_launch(c: Capabilities, name: str, options: std.json.Va
     if text_in(options, "initial_input") is .Some(typed) { if !typed.is_empty() { c.may_type("$name with initial_input")? } }
 }
 
-priv fn reaches_anything(what: str) -> Denied { Denied { what: "exec", why: "$what may do whatever its creator can, so it needs every capability" } }
+priv fn reaches_anything(what: str) -> Denied { Denied { what: "exec", why: "$what can do more than what was granted, so it needs every capability" } }
 
 priv fn may_reach(grant: Grant, path: str, how: str) needs { std.sys.Fs } fails { Denied } {
     // C reads a path up to a NUL, so what it opens would be another file than the one that is looked at here.

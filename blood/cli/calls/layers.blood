@@ -90,7 +90,10 @@ pub fn Calls.new_layer(mut c: Calls, args: std.json.Value) -> std.json.Value nee
     let l = Layer { window: tab.key.text(), is_minimized: false, z: top(w.layers(tab)), bounds: bounds(args)? }
     let tag = tag_of(l)?
     let (made, _) = c.open(s.all[0], .Detached(wire.PlaceAtDetached { session, why: .NotPlaced }))?
-    let done = c.change(.BlockTag(wire.OpBlockTag { block: made.block.block, add: [tag], remove: [] }), [])?
+    let tagged = try c.change(.BlockTag(wire.OpBlockTag { block: made.block.block, add: [tag], remove: [] }), [])
+    // Without its tag it would run where nobody sees it.
+    if tagged is .Err(_) { let _ = c.revised(session, closes(.Block(made.block.block)))? }
+    let done = (move tagged)?
     if flag(args, "focus")? { c.shown_if_any(session, made.block.block)? }
     let id = block_id(made.alias)
     lua.object([("layer_id", lua.text("$LAYER$id")), ("block_ids", lua.list([lua.text(id)])), ("revision", revision(done, session))])
@@ -98,7 +101,7 @@ pub fn Calls.new_layer(mut c: Calls, args: std.json.Value) -> std.json.Value nee
 
 /// Nobody has to look for it to be there.
 priv fn Calls.shown_if_any(mut c: Calls, session: wire.SessionKey, block: wire.BlockKey) needs { Io } fails { Wrong } {
-    match try c.goes_to(session, { _ => Option.Some(block) }) { .Ok(_) => {}, .Err(no) => if no.code != "needs_client" { fail no } }
+    match try c.goes_to(session, { _ => Option.Some(block) }) { .Ok(_) => {}, .Err(no) => if no.code != "needs_client" && no.code != "busy" { fail no } }
 }
 
 /// A block out of its window, over it. It goes on meanwhile.

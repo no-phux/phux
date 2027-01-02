@@ -1,6 +1,7 @@
 -- What only a script has: rex.on, rex.wait, rex.sleep, rex.stop, rex.after, rex.every, and its loop.
 
 local MOST_TIMERS = 1024
+local LOST = "server went away"
 local api = {}
 
 local function seconds_of(value, what)
@@ -131,6 +132,7 @@ function api.wait(name, filter, seconds)
     look_at_ports()
     local wake = or_ports(ends)
     local got = take_ports(name) or host({ op = "next", wait = wake and max(0, wake - now()) or nil })
+    if got.lost then fault("rex.wait: " .. LOST) end
     if got.output then
       deliver(got.output)
     elseif got.event then
@@ -233,6 +235,9 @@ local function until_it_ends()
       if ends_with(got.event) then return 0 end
       code = dispatch(got.event)
       if code then return code end
+    elseif got.lost then
+      log_error(LOST)
+      return 1
     elseif got.over then
       return 0
     end
