@@ -1,4 +1,4 @@
-# Only for a try, and nothing of it lands: the whole judge on x86_64, and five scripts of the desktop app on a Mac.
+# Only for a try, and nothing of it lands: the whole judge on x86_64.
 name: port
 on:
   workflow_dispatch:
@@ -9,89 +9,32 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
 jobs:
-  tests:
-    name: test build
+  edge:
+    name: a small edge
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
+      - uses: ./.github/actions/setup-rust-lane
         with:
-          github-token: ${{ github.token }}
-      - run: |
-          bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
-          bun tools/main.ts web-app build "$GHOSTTY_DIR/web"
+          cachix-auth-token: ""
+          build-cache: none
+      # Else it is larger than its place in phux.
+      - env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: s
+        run: |
+          nix develop -c cargo build --locked -p phux-pairing --bin phux-edge
+          tar --zstd -cf "$RUNNER_TEMP/phux-edge.tar.zst" -C target/debug phux-edge
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: engine-x86_64-unknown-linux-gnu
-          path: ${{ env.GHOSTTY_DIR }}
+          name: phux-edge-${{ runner.arch }}
+          path: ${{ runner.temp }}/phux-edge.tar.zst
           if-no-files-found: error
+          compression-level: 0
           retention-days: 3
-      - uses: ./.github/actions/test-build
-        with:
-          github-token: ${{ github.token }}
-          cachix-auth-token: ""
-          unit-mode: workspace
-          unit-targets: ""
-          e2e: "true"
 
   judge:
-    needs: tests
+    needs: edge
     uses: ./.github/workflows/blood-judge.yml
-
-  talk:
-    name: OpenCode's chat on a Mac
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      # Without the edge phux does not start on a Mac that may have a policy.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: port-mac-edge
-          save-if: "false"
-      - name: Compile the edge
-        env:
-          CARGO_PROFILE_DEV_OPT_LEVEL: s
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
-          cargo build --locked -p phux-pairing --bin phux-edge
-      - name: Build phux
-        run: |
-          mkdir "$RUNNER_TEMP/own"
-          bun tools/main.ts blood-store check
-          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux")
-          strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
-          codesign --force --sign - "$RUNNER_TEMP/phux-edge"
-          bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/phux-edge"
-          codesign --force --sign - "$RUNNER_TEMP/own/phux"
-      - name: Build the app
-        run: |
-          bash packaging/blood-desktop/build.sh "$RUNNER_TEMP/phux-blood"
-          bash packaging/blood-desktop/bundle.sh mac "$RUNNER_TEMP/phux-blood" "$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" "next.$GITHUB_SHA" "$RUNNER_TEMP/app"
-      # Each three times: what finds the agent's process may be too early or too late.
-      - name: Run them
-        run: |
-          export PHUX="$RUNNER_TEMP/own/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
-          code=0
-          for n in 1 2 3; do
-            bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/$n" blood/desktop/scripts/{talk,talk_first,find-agent,settings,old-app}.desk || code=1
-          done
-          exit $code
-      - uses: ./.github/actions/keep-evidence
-        if: always()
-        with:
-          name: talk-on-a-mac
-          path: ${{ runner.temp }}/proof
-          if-no-files-found: warn
-          retention-days: 14

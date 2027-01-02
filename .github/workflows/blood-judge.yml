@@ -76,7 +76,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
         with:
-          pattern: "{phux-tests,blood-programs}-${{ runner.arch }}"
+          pattern: "{phux-edge,blood-programs}-${{ runner.arch }}"
           merge-multiple: true
           path: ${{ runner.temp }}
       # As for the unit pool: a sandbox for agents and browsers, and a screen for programs with windows.
@@ -89,7 +89,9 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/programs"
           tar --zstd -xf "$RUNNER_TEMP/programs.tar.zst" -C "$RUNNER_TEMP/programs"
-          tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" -C "$RUNNER_TEMP/programs" --strip-components 2 target/debug/phux-edge
+          tar --zstd -xf "$RUNNER_TEMP/phux-edge.tar.zst" -C "$RUNNER_TEMP/programs"
+          # The tests that the run before this one compiled.
+          GH_TOKEN="${{ github.token }}" gh run download 53319944726 -R "$GITHUB_REPOSITORY" --name "phux-tests-$(uname -m | sed 's/x86_64/X64/')" --dir "$RUNNER_TEMP"
           # With its names it is larger than its place in phux.
           strip "$RUNNER_TEMP/programs/phux-edge"
           bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
