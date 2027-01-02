@@ -9,7 +9,7 @@ jobs:
   talk:
     name: OpenCode's chat on a Mac
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,11 +25,26 @@ jobs:
           path: ${{ runner.temp }}/dist
           run-id: "53296864964"
           github-token: ${{ github.token }}
+      # Without the edge phux does not start on a Mac that may have a policy.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: port-mac-edge
+          save-if: "false"
+      - name: Compile the edge
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: s
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          cargo build --locked -p phux-pairing --bin phux-edge
       - name: Build phux
         run: |
           mkdir "$RUNNER_TEMP/own" "$RUNNER_TEMP/app"
           bun tools/main.ts blood-store check
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux")
+          strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          codesign --force --sign - "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/phux-edge"
           codesign --force --sign - "$RUNNER_TEMP/own/phux"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
       # Each three times: what finds the agent's process may be too early or too late.
