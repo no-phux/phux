@@ -35,6 +35,7 @@ fn own_logs(here: &Computer) -> Tested<Vec<PathBuf>> {
 }
 
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn who_asks_for_it_has_a_log_of_the_client() -> Tested {
     let here = Computer::new()?;
     here.starts(&[
