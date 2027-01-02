@@ -17,7 +17,7 @@ permissions:
 jobs:
   programs:
     name: phux in Blood
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - &checkout
@@ -62,7 +62,7 @@ jobs:
           - { judge: switch-judge, shard: 3/3 }
           # The terminal client, with the phux that people have beside it.
           - { judge: beside-stable }
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - *checkout
@@ -123,7 +123,7 @@ jobs:
   stops:
     name: what it said stays
     needs: programs
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - *checkout
@@ -145,7 +145,7 @@ jobs:
     name: the count
     needs: judge
     if: ${{ !cancelled() && needs.judge.result != 'skipped' }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # The whole history, to know which counts are of earlier commits.
@@ -175,7 +175,7 @@ jobs:
   claude:
     name: with Claude Code
     needs: programs
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - *checkout
@@ -187,7 +187,7 @@ jobs:
       - run: |
           npm ci --ignore-scripts --prefix integrations/claude
           install -D "$RUNNER_TEMP/programs/claude-talk" plugins/claude-talk/bin/claude-talk
-          claude="$PWD/integrations/claude/node_modules/@anthropic-ai/claude-code-linux-arm64/claude"
+          claude="$PWD/integrations/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
           "$claude" --version
           echo "CLAUDE=$claude" >> "$GITHUB_ENV"
       - env:
@@ -210,7 +210,7 @@ jobs:
   alone:
     name: the single file
     needs: programs
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - *checkout
