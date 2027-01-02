@@ -217,7 +217,7 @@ priv fn spoken(f: desk.base.Facts, r: Row) -> str {
     let all = r.title.clone()
     if r.current { all = "${all}, Current" }
     if !r.detail.is_empty() { all = "${all}, ${r.detail}" }
-    if !r.said.is_empty() && f.hand is .None { all = "${all}, ${r.said}" }
+    if !r.said.is_empty() && (f.hand is .None || showing(f, "keys")) { all = "${all}, ${r.said}" }
     all
 }
 
