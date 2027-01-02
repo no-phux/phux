@@ -23,6 +23,12 @@ test("whoever publishes asks for what was tried before anything is signed", () =
   expect(tries).toBeGreaterThan(-1);
   expect(leaves).toBeGreaterThan(tries);
   expect(all[leaves]?.["if"]).toBeUndefined();
+  // Marked as downloaded, and Apple knows each program. Without a signature it is red, and never left out.
+  const marked = all.findIndex((step) => run(step).includes("as-downloaded.sh packed"));
+  expect(marked).toBeGreaterThan(tries);
+  expect(leaves).toBeGreaterThan(marked);
+  expect(all[marked]?.["if"]).toBeUndefined();
+  expect(all[marked]?.["continue-on-error"]).toBeUndefined();
   for (const [file, name, id] of [
     ["blood-publish.yml", "publish", "next.$GITHUB_SHA"],
     ["release.yml", "cli", "$TAG"],

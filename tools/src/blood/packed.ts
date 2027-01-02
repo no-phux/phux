@@ -386,9 +386,9 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
 }
 
 /** A server of `home`, and what it said, for when nobody can reach it. */
-export function serves(home: Home, args: readonly string[], env: Env) {
+export function serves(home: Home, args: readonly string[], env: Env, program = home.phux) {
   const log = join(home.folder, "server.said");
-  const server = Bun.spawn([home.phux, "server", ...args], {
+  const server = Bun.spawn([program, "server", ...args], {
     env,
     cwd: home.folder,
     stdin: "ignore",

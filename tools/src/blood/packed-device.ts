@@ -17,7 +17,7 @@ const DEEDS: Record<string, (way: string) => string[]> = {
   "open a session": (way) => ["new", "--json", "--remote", way, "-s", "taken"],
 };
 
-const POLICY = '[policy]\nmode = "paired"\n';
+export const POLICY = '[policy]\nmode = "paired"\n';
 const WAYS = ["near", "web"];
 /** How often a device loses its access on each way: what it types may be faster than the server only now and then. */
 const ROUNDS = 3;
@@ -26,7 +26,7 @@ const ROUNDS = 3;
 const LOOKS_WITHIN = 1000;
 
 /** A port on which nobody listens. */
-async function port(): Promise<number> {
+export async function port(): Promise<number> {
   const listener = createServer();
   const { promise, resolve } = Promise.withResolvers<number>();
   listener.listen(0, "127.0.0.1", () => {
@@ -54,7 +54,7 @@ async function refused(home: Home, what: string, args: readonly string[]): Promi
   }
 }
 
-interface Device {
+export interface Device {
   /** What `phux workload revoke` calls it. */
   readonly id: string;
   /** What a dial needs to show its key. */
@@ -62,7 +62,7 @@ interface Device {
 }
 
 /** Lets a key of its own in, for `scope`. */
-async function enrolled(home: Home, name: string, scope: string): Promise<Device> {
+export async function enrolled(home: Home, name: string, scope: string): Promise<Device> {
   const [key, request, certificate] = ["key", "request", "certificate"].map((part) =>
     join(home.folder, `${name}-${part}`),
   ) as [string, string, string];
