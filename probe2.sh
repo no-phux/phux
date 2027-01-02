@@ -28,6 +28,9 @@ tries() {
     grep -q "what is in this file" "$here/tree" && reads=yes || reads=no
     grep -q "W$n" "$here/tree" && shows=yes || shows=no
     echo "$1: $at READS $reads, type exit $typed, TYPED $shows, says $("$phux" server permissions | grep '^Acc')"
+    for one in $(ps -axo pid=,args= | awk -v app="phux Server.app" 'index($0, app) && /--holds/ { print $1 }'); do
+        echo "    helper $one, its parent $(ps -o ppid= -p "$one"): $(sudo -n launchctl procinfo "$one" 2>/dev/null | grep -i 'responsible p' | tr '\n' ' ')"
+    done
     "$phux" rm --yes "$at" >/dev/null 2>&1
 }
 pid() { pgrep -f "phux Server.app/Contents/MacOS/phux server" | tr '\n' ' '; }
