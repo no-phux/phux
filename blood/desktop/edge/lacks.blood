@@ -23,10 +23,10 @@ priv fn family_of(release: str) -> Family {
 pub fn no_window(lack: native.Lack, release: str) -> str {
     let on = family_of(release)
     match lack {
-        .Display => "Phux Blood needs a desktop to open its window on. Neither WAYLAND_DISPLAY nor DISPLAY is set.",
-        .Fonts => "Phux Blood cannot open its window: this computer has no fonts. ${fonts(on)}",
-        .Driver => "Phux Blood cannot open its window: there is no Vulkan driver for the graphics card. ${driver(on)}",
-        .Nothing => "Phux Blood could not open its window. Run phux-blood in a terminal to see why.",
+        .Display => "Phux needs a desktop to open its window on. Neither WAYLAND_DISPLAY nor DISPLAY is set.",
+        .Fonts => "Phux cannot open its window: this computer has no fonts. ${fonts(on)}",
+        .Driver => "Phux cannot open its window: there is no Vulkan driver for the graphics card. ${driver(on)}",
+        .Nothing => "Phux could not open its window. Run phux-blood in a terminal to see why.",
     }
 }
 

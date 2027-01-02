@@ -1,6 +1,6 @@
-# Notices of Phux Blood
+# Notices of Phux
 
-Phux Blood holds what THIRD-PARTY-NOTICES.md lists, and what follows: the Wayland protocols of its
+Phux holds what THIRD-PARTY-NOTICES.md lists, and what follows: the Wayland protocols of its
 windows, on Linux only, and code of Blood with its own list.
 
 `JetBrainsMonoNLNerdFontMono-Regular.ttf` draws the icons of programs. It is JetBrains Mono NL with the

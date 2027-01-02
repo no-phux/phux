@@ -1,5 +1,5 @@
-/// Which app gets `phux://` links. Phux Blood declares them and never takes them by itself: the Rust app may
-/// have them, and only the person says who gets them.
+/// Which app gets `phux://` links. This one declares them and never takes them by itself: another app may have
+/// them. The person asks for them, or an update that put the app before this one aside.
 namespace desk.edge
 
 /// What the system knows this app by, and its menu entry on Linux.

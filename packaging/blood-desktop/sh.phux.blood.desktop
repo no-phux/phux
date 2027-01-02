@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Phux Blood
+Name=Phux
 Comment=Your phux sessions and agents in one window
 Exec=phux-blood %U
 Icon=sh.phux.blood
