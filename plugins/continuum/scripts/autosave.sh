@@ -12,13 +12,20 @@ if [ -z "$state_dir" ]; then
     fi
 fi
 archive=${CONTINUUM_ARCHIVE:-"$state_dir/$profile.json"}
-tmp=$archive.tmp
+# Hooks run side by side, so each writes a file of its own.
+tmp=$archive.$$.tmp
 
 mkdir -p "$(dirname -- "$archive")"
 if [ -n "${PHUX_SOCKET:-}" ]; then
     "$phux_bin" archive export --socket "$PHUX_SOCKET" --output "$tmp"
 else
     "$phux_bin" archive export --output "$tmp"
+fi
+# The last pane to close leaves nothing to save. Keep the archive that has something to restore.
+if grep -qs '"panes"' "$archive" && ! grep -q '"panes"' "$tmp"; then
+    mv -f "$tmp" "$archive.empty"
+    printf '{"schema_version":1,"profile":"%s","archive":"%s","kept":true}\n' "$profile" "$archive"
+    exit 0
 fi
 mv -f "$tmp" "$archive"
 printf '{"schema_version":1,"profile":"%s","archive":"%s"}\n' "$profile" "$archive"
