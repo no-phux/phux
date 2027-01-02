@@ -35,7 +35,7 @@ fn free() -> u16 {
     socket.local_addr().expect("addr").port()
 }
 
-async fn relay() -> Server {
+fn relay() -> Server {
     let dir = option_env!("PHUX_P2P_DIR").unwrap_or_else(|| panic!("built without PHUX_P2P_DIR"));
     let port = free();
     let child = Command::new(std::path::Path::new(dir).join("bin/p2p-relay"))
@@ -49,21 +49,11 @@ async fn relay() -> Server {
         .stderr(Stdio::null())
         .spawn()
         .expect("p2p-relay");
-    let server = Server {
+    // An endpoint tries again until it listens.
+    Server {
         child,
         url: format!("ws://127.0.0.1:{port}/ws"),
-    };
-    tokio::time::timeout(LONG, async {
-        while tokio::net::TcpStream::connect(("127.0.0.1", port))
-            .await
-            .is_err()
-        {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the relay listens");
-    server
+    }
 }
 
 struct Plain;
@@ -139,7 +129,7 @@ async fn there_and_back(stream: phux_p2p::Stream, len: usize) {
 
 #[tokio::test]
 async fn bytes_cross_and_the_way_becomes_direct() {
-    let relay = relay().await;
+    let relay = relay();
     let server = endpoint(&relay, 1, true, "127.0.0.1:0").await;
     let client = endpoint(&relay, 2, false, "127.0.0.1:0").await;
     echoes(&server);
@@ -158,7 +148,7 @@ async fn bytes_cross_and_the_way_becomes_direct() {
     }
     tokio::time::timeout(LONG, async {
         while !connection.is_direct() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            there_and_back(connection.open().await.expect("open"), 1).await;
         }
     })
     .await
@@ -170,7 +160,7 @@ async fn bytes_cross_and_the_way_becomes_direct() {
 /// The two can't reach each other, so all of it goes through the relay.
 #[tokio::test]
 async fn bytes_cross_through_the_relay_alone() {
-    let relay = relay().await;
+    let relay = relay();
     let server = endpoint(&relay, 3, true, "127.0.0.1:0").await;
     let client = endpoint(&relay, 4, false, "[::1]:0").await;
     echoes(&server);
@@ -184,7 +174,7 @@ async fn bytes_cross_through_the_relay_alone() {
 
 #[tokio::test]
 async fn two_dials_share_a_connection_and_one_of_them_leaves() {
-    let relay = relay().await;
+    let relay = relay();
     let server = endpoint(&relay, 5, true, "127.0.0.1:0").await;
     let client = endpoint(&relay, 6, false, "127.0.0.1:0").await;
     echoes(&server);
@@ -206,7 +196,7 @@ async fn two_dials_share_a_connection_and_one_of_them_leaves() {
 
 #[tokio::test]
 async fn a_reset_brings_its_code() {
-    let relay = relay().await;
+    let relay = relay();
     let server = endpoint(&relay, 7, true, "127.0.0.1:0").await;
     let client = endpoint(&relay, 8, false, "127.0.0.1:0").await;
     let refuses = server.clone();
@@ -227,7 +217,7 @@ async fn a_reset_brings_its_code() {
 /// Nobody reads, so the writer has to wait, and nothing grows without end.
 #[tokio::test]
 async fn a_slow_reader_holds_the_writer_back() {
-    let relay = relay().await;
+    let relay = relay();
     let server = endpoint(&relay, 9, true, "127.0.0.1:0").await;
     let client = endpoint(&relay, 10, false, "127.0.0.1:0").await;
     let connection = client.connect(server.id(), LONG).await.expect("connect");
@@ -250,7 +240,7 @@ async fn a_slow_reader_holds_the_writer_back() {
 
 #[tokio::test]
 async fn nobody_there_is_unreachable_and_a_dialer_takes_no_calls() {
-    let relay = relay().await;
+    let relay = relay();
     let client = endpoint(&relay, 11, false, "127.0.0.1:0").await;
     let other = endpoint(&relay, 12, false, "127.0.0.1:0").await;
     let short = Duration::from_secs(2);
@@ -263,7 +253,7 @@ async fn nobody_there_is_unreachable_and_a_dialer_takes_no_calls() {
 /// Who writes and leaves at once loses nothing.
 #[tokio::test]
 async fn what_was_written_arrives_after_the_writer_left() {
-    let relay = relay().await;
+    let relay = relay();
     let server = endpoint(&relay, 13, true, "127.0.0.1:0").await;
     let client = endpoint(&relay, 14, false, "127.0.0.1:0").await;
     let connection = client.connect(server.id(), LONG).await.expect("connect");
@@ -283,7 +273,7 @@ async fn what_was_written_arrives_after_the_writer_left() {
 /// phux's addresses hold a server's public key and not its id.
 #[tokio::test]
 async fn an_id_follows_from_the_public_key() {
-    let relay = relay().await;
+    let relay = relay();
     let server = endpoint(&relay, 1, true, "127.0.0.1:0").await;
     // The public key of a secret of 32 ones, by another implementation (RFC 8032).
     let key = "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c";

@@ -244,7 +244,11 @@ mod tests {
 
     fn framed(kind: u8, payload: &[u8]) -> Vec<u8> {
         let mut out = vec![kind];
-        out.extend(u32::try_from(payload.len()).expect("len").to_le_bytes());
+        out.extend(
+            u32::try_from(payload.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
         out.extend(payload);
         out
     }
@@ -252,8 +256,8 @@ mod tests {
     #[test]
     fn records_are_read_one_after_another() {
         let mut udp = Vec::new();
-        put_addr(&mut udp, "[::1]:9".parse().expect("addr"));
-        put_addr(&mut udp, "127.0.0.1:7".parse().expect("addr"));
+        put_addr(&mut udp, SocketAddr::from((Ipv6Addr::LOCALHOST, 9)));
+        put_addr(&mut udp, SocketAddr::from((Ipv4Addr::LOCALHOST, 7)));
         udp.extend(b"hi");
         let mut all = framed(5, &udp);
         all.extend(framed(6, &[0; 8]));
@@ -263,7 +267,7 @@ mod tests {
             read,
             [
                 Some(Record::Udp {
-                    to: "[::1]:9".parse().expect("addr"),
+                    to: SocketAddr::from((Ipv6Addr::LOCALHOST, 9)),
                     data: b"hi"
                 }),
                 Some(Record::Other),

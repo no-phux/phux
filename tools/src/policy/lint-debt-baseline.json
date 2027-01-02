@@ -119,6 +119,12 @@
     "expect": 0,
     "sleep": 0
   },
+  "phux-p2p": {
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
+    "sleep": 0
+  },
   "phux-page": {
     "allow": 0,
     "unwrap": 0,
