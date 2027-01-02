@@ -13,7 +13,7 @@ use crate::client::Client;
 use crate::line::Computer;
 use crate::looks::{dismissed, not_allowed};
 use crate::mission::turn_on;
-use crate::server::{SOON, built, until};
+use crate::server::{SOON, built, until, until_or};
 
 /// A server that has linked another.
 fn pair() -> (Any, Any) {
@@ -163,12 +163,9 @@ fn a_mission_there_names_the_computer_of_its_blocks() {
         shown["missions"][0]["tasks"].clone()
     };
     let own = ["mission", "--json", "-s", "work"];
-    let end = Instant::now() + SOON;
-    while tasks(&far, &own)[1]["state"] != "done" {
-        let said = || far.does(&["snapshot", &pane]);
-        assert!(Instant::now() < end, "never all typed: {}", said());
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let look = || (tasks(&far, &own)[1]["state"] == "done").then_some(());
+    let said = || format!("all typed\n{}", far.does(&["snapshot", &pane]));
+    until_or(SOON, look, said);
     let names = |tasks: &serde_json::Value, at: &str| {
         assert_eq!(tasks[0]["task"], 1, "{tasks}");
         assert_eq!(tasks[0]["block"]["at"], at, "{tasks}");

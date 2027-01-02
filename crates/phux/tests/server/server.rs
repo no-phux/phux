@@ -21,13 +21,23 @@ pub fn until<T>(what: &str, look: impl FnMut() -> Option<T>) -> T {
 }
 
 /// The same for what takes longer.
-pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+pub fn until_within<T>(most: Duration, what: &str, look: impl FnMut() -> Option<T>) -> T {
+    until_or(most, look, || what.to_owned())
+}
+
+/// The same, where `what` is asked only when it never came, so that it can tell
+/// what was there instead.
+pub fn until_or<T>(
+    most: Duration,
+    mut look: impl FnMut() -> Option<T>,
+    what: impl Fn() -> String,
+) -> T {
     let end = Instant::now() + most;
     loop {
         if let Some(found) = look() {
             return found;
         }
-        assert!(Instant::now() < end, "never: {what}");
+        assert!(Instant::now() < end, "never: {}", what());
         std::thread::sleep(Duration::from_millis(10));
     }
 }
