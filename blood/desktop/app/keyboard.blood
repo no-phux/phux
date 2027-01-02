@@ -5,6 +5,7 @@ priv fn only_types(a: App, e: Event) -> bool {
     let .In { win, msg: .Pane(.Key { .. }) } = e else { return false }
     let w = a.window(win) ?? { return false }
     let line = a.keyed(w) ?? { return false }
+    if !a.windows[w].areas.list.chosen.tabs.is_empty() { return false }
     if a.waits(line) is .Some(_) || a.windows[w].top() is .Some(_) || a.windows[w].facts.selection is .Some(_) || a.windows[w].areas.pane.ctrl { return false }
     let n = a.numbered(line) ?? { return false }
     let on = a.lines[n].core.client.focus() ?? { return false }

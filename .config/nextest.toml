@@ -1,6 +1,11 @@
 # nextest configuration. See https://nexte.st/docs/configuration/
 
 [profile.default]
+# An archive takes along the programs of the packages whose tests it has. The
+# tests of `phux` start this one, which is of another package.
+archive.include = [
+    { path = "debug/phux-edge", relative-to = "target", on-missing = "ignore" },
+]
 # Workspace-wide default: surface flakes promptly, no blanket retries.
 retries = 0
 

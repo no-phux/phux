@@ -121,6 +121,75 @@ test "a tap beside the list just after it changed does not close it" {
     }
 }
 
+/// What can be under the finger of somebody who taps where the field was, or near it.
+priv const NEAR: [str; 7] = ["field left", "field", "field right", "who/name", "ask", "note", "beside"]
+
+/// The middle of the field that is typed in, or a place near its end.
+priv fn Desk.field_at(d: Desk, part: f32) -> (f32, f32) needs { std.test.Asserts } {
+    let o = d.app.windows[0].top() ?? { std.test.assert_eq("no list", "", "open"); return (0.0, 0.0) }
+    let r = d.scene.rect_of(over_keys(o, d.app.windows[0].facts)) ?? { std.test.assert_eq("no field", o.keys, ""); return (0.0, 0.0) }
+    (r.x + part * r.w, r.y + 0.5 * r.h)
+}
+
+/// Where that is: the field as it lay before the change, or words of the list as it is after it.
+priv fn Desk.near(d: Desk, place: str, two: bool, typed: str) -> Option<(f32, f32)> needs { std.test.Asserts } fails { std.Malformed } {
+    if place == "beside" { return .Some((196.0, 100.0)) }
+    if place.starts_with("field") { return .Some(typing(two, typed, .Stands)?.field_at(if place == "field left" { 0.08 } else if place == "field" { 0.5 } else { 0.92 })) }
+    let id = if place == "note" { d.app.windows[0].areas.waiting.chosen.clone() } else { d.left_over() }
+    let r = in_card(d, id, place)?
+    // A card further down is out of view until the person scrolls there.
+    let y = r.y + 0.5 * r.h
+    if y < d.field_at(0.5).1 - 0.5 * desk.base.TOUCH { .Some((r.x + 0.5 * r.w, y)) } else { .None }
+}
+
+/// The keyboard goes, and the list comes down into its place. Says where Yes of the next question is then.
+priv fn Desk.lowered(mut d: Desk) -> (f32, f32) needs { std.test.Asserts } {
+    d.app.hand = .Some(desk.base.Hand { safe: BARS })
+    let _ = d.app.catch_up(true)
+    d.scene.invalidate()
+    d.shows()
+    let id = d.left_over()
+    let at = d.middle(id, "${desk.talk.answers_key(id, ["Yes", "No"])}/pick0")
+    assert at.1 > HIGH - BOARD
+    at
+}
+
+test "a tap that misses the field after the question was replaced leaves the keyboard, and the next key answers nothing" {
+    let wrong: Vec<str> = []
+    for typed in ["", "Ye"] { for (then, two) in [(Then.Anew, false), (.Anew, true), (.Reworded, false), (.Gone, true)] { for place in NEAR {
+        let at = typing(two, typed, then)?.near(place, two, typed)? ?? { continue }
+        let low = typing(two, typed, then)?
+        let yes = low.lowered()
+        for ms in [100u64, 300, 600, 1000] { for later in [300u64, 700, 1500] {
+            let d = typing(two, typed, then)?
+            if ms >= 500 { d.waits(ms) }
+            // Android asks for the keyboard to go as soon as a finger that is down has taken the focus.
+            d.put(.Down { x: at.0, y: at.1 })
+            let closes = place == "beside" && ms >= 500
+            let what = "typed ${typed} ${then} ${place} ${ms} ms, key ${later} ms"
+            if !closes && !d.field_up() { wrong.push("${what}: the keyboard goes") }
+            d.put(.Up { x: at.0, y: at.1 })
+            d.follows()
+            if closes != (d.app.windows[0].top() is .None) { wrong.push("${what}: closed ${!closes}") }
+            d.waits(ms + later)
+            d.taps(yes.0, yes.1)
+            if !answers_sent(mut d.app.lines[0].core).is_empty() { wrong.push("${what}: answered") }
+        } }
+    } } }
+    wrong.dedup()
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
+
+test "the keyboard still goes when the person puts it away, and then one tap answers" {
+    let d = typing(false, "", .Anew)?
+    d.waits(600)
+    // Its own button, and Back while it is up, leave the focus where it is.
+    let (x, y) = d.lowered()
+    d.put(.Down { x, y })
+    d.put(.Up { x, y })
+    assert answers_sent(mut d.app.lines[0].core).len() == 1
+}
+
 test "an answer counts at once in a list that has just been opened, and after one that the person gave" {
     let s = list_open(true, true, true)?
     let (first, second) = (s.id_of("Delete the cache?"), s.id_of("Drop the database?"))

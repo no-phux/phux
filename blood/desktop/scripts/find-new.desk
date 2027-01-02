@@ -1,0 +1,17 @@
+# A name that nothing has, typed in Find, makes a session of it.
+focus
+size 1000 640
+wait $
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+type fresh
+wait New Session: fresh
+shot find-new.png
+key enter
+gone New Session: fresh
+sh phux ls --json | grep -q '"fresh"'
+wait ended 0
+linux key ctrl-alt-n
+mac key cmd-shift-n
+wait Create Session

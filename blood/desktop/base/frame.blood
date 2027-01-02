@@ -96,7 +96,7 @@ pub struct Tile {
     pub well: bool = false,
     /// Its program ended, and what it showed is still here.
     pub ended: bool = false,
-    /// It is no terminal, and can start as it was.
+    /// It can start as it was, and no shell takes its place.
     pub again: bool = false,
     /// The folder it is in.
     pub cwd: str = "",

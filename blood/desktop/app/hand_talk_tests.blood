@@ -1,0 +1,201 @@
+/// A question in the conversation of an agent on a phone changes by itself, or what is around it does, and a finger
+/// comes down on its answers.
+namespace desk.app
+
+/// That conversation, and the question of its agent, which is the first of two if `two`.
+priv struct Chat { d: Desk, live: u64 }
+
+priv const FIRST: str = "Delete the cache?"
+
+priv fn chat(two: bool) -> Chat fails { std.Malformed } {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.has_agent(",\"talk\":{}")?
+    s.flips()?
+    s.tell(asks_of(AGENT, 1, FIRST))?
+    if two { s.tell(other(7, "Drop the database?"))? }
+    let _ = s.turn(3)?
+    let live = s.live
+    s.app.quiet_for(1000)
+    let _ = answers_sent(mut s.app.lines[0].core)
+    still(desk_of(move s.app), live)
+}
+
+/// All is at once where it goes.
+priv fn still(move d: Desk, live: u64) -> Chat {
+    d.scene.prefer(.Instant)
+    Chat { d: move d, live }
+}
+
+priv fn other(revision: u64, title: str) -> str { asks_of(AGENT, revision, title).replace("\"id\":\"q\"", "\"id\":\"other\"") }
+
+/// The server says that, and the window goes on.
+priv fn Chat.told(mut c: Chat, changes: Vec<str>) fails { std.Malformed } {
+    let s = Fake { app: std.mem.replace(mut c.d.app, App.new(false)), live: c.live }
+    for x in changes { s.tell(x)? }
+    let _ = s.turn(6)?
+    c.live = s.live
+    c.d.app = move s.app
+    c.goes_on()
+}
+
+/// Something else changed there.
+priv fn Chat.goes_on(mut c: Chat) {
+    for _ in 0..2u64 { let _ = c.d.app.catch_up(true) }
+    c.d.scene.invalidate()
+    c.d.shows()
+}
+
+/// So long after the last change.
+priv fn Chat.waits(mut c: Chat, ms: u64) {
+    c.d.app.quiet_for(ms)
+    c.goes_on()
+}
+
+/// The question is taken back.
+priv fn over() -> str { "{\"ask_over\":{\"block\":\"${AGENT.text()}\",\"ask\":\"q\"}}" }
+
+/// The middle of its first answer, which lies over the line for a message and the row below that.
+priv fn Chat.yes(c: Chat) -> (f32, f32) {
+    let f: view desk.base.Facts = c.d.app.windows[0].facts
+    let t: view desk.base.Tile = f.frames[0].tiles[0]
+    let .Some(x) = f.share(t.pane) else { assert false; return (0.0, 0.0) }
+    let below = desk.pages.below_answers(f, x, ui.Size { w: t.at.w, h: t.at.h })
+    (t.at.x + 50.0, t.at.bottom() - below - desk.base.PAD - 0.5 * desk.base.TOUCH)
+}
+
+/// A finger there, and the revisions that an answer went out for.
+priv fn Chat.taps(mut c: Chat, at: (f32, f32)) -> Vec<u64> {
+    c.d.put(.Down { x: at.0, y: at.1 })
+    c.d.put(.Up { x: at.0, y: at.1 })
+    answers_sent(mut c.d.app.lines[0].core)
+}
+
+test "a tap just after the question in a conversation was replaced answers nothing, and later what it says" {
+    let cases: [(str, bool, Vec<str>, u64); 3] = [("another id", false, [over(), other(3, "Delete everything?")], 3), ("other words", false, [asks_of(AGENT, 3, "Delete everything?")], 3), ("taken back", true, [over()], 7)]
+    for (what, two, then, now) in cases {
+        for ms in [100u64, 300, 600, 1000] {
+            let c = chat(two)?
+            let at = c.yes()
+            c.told(then)?
+            // It came where the one before was.
+            std.test.assert_eq(what, c.yes(), at)
+            c.waits(ms)
+            std.test.assert_eq("${what} ${ms} ms", c.taps(at), if ms < 500 { [] } else { [now] })
+        }
+    }
+}
+
+test "a tap that came too soon leaves the keyboard, so that no answer drops to where the keys are" {
+    let c = chat(false)?
+    c.board(true)
+    c.waits(1000)
+    c.told([asks_of(AGENT, 3, "Delete everything?")])?
+    std.test.assert_eq("too soon", c.taps(c.yes()), [])
+    // The phone asks this for whether the keyboard stays.
+    assert c.d.app.takes_letters(c.d.app.windows[0].id)
+}
+
+test "a question that comes to a conversation takes no tap at first" {
+    for ms in [100u64, 600] {
+        let c = chat(false)?
+        c.told([over()])?
+        c.waits(1000)
+        c.told([asks_of(AGENT, 3, "Delete everything?")])?
+        c.waits(ms)
+        std.test.assert_eq("${ms} ms", c.taps(c.yes()), if ms < 500 { [] } else { [3] })
+    }
+}
+
+/// What moves the answers, or may be thought to, while the question stays as it is.
+@derive(Copy, Eq, Show)
+priv enum Around { Line, Said, Gone, Taken, Card, Note }
+
+priv fn Chat.moves(mut c: Chat, by: Around) fails { std.Malformed } {
+    match by {
+        // The agent says more, above the question.
+        .Line => { c.d.app.lines[0].core.agent_talks[0].talk.said.push(bphux.server.Said { id: "a2", by: .Agent, text: "One more line.\n\nAnd another." }); c.d.app.lines[0].core.agent_talks[0].version += 1 },
+        // Why nothing goes to the agent comes between the question and the line for a message, and goes again.
+        .Said => c.d.app.lines[0].core.agent_talks[0].says = "Not sent. The agent can't be reached now, and it is asked again in a moment.",
+        .Gone => c.d.app.lines[0].core.agent_talks[0].says = "",
+        // The line for a message goes, and the keyboard with it.
+        .Taken => {
+            c.told(["{\"status\":{\"block\":\"${AGENT.text()}\",\"status\":{\"activity\":\"working\",\"detail\":{\"provider\":\"opencode\",\"talk\":{\"can\":[\"read\"]}}}}}"])?
+            c.board(false)
+        },
+        // A card comes below the panes.
+        .Card => { c.d.app.lines[0].server.absent = true; c.d.app.local = .NoProgram },
+        // What it is about came later.
+        .Note => c.told([asks_of(AGENT, 1, FIRST).replace("\"form\"", "\"body\":\"Directory: /work\",\"form\"")])?,
+    }
+    c.goes_on()
+}
+
+test "answers that came to lie elsewhere by themselves take no tap at first, and one that stayed takes it at once" {
+    let wrong: Vec<str> = []
+    for by in [Around.Line, .Said, .Gone, .Taken, .Card, .Note] { for keys in [false, true] { for ms in [100u64, 600] {
+        // There is no room for a card, the keyboard and the answers.
+        if by is .Card && keys { continue }
+        let c = chat(false)?
+        if by is .Gone { c.moves(.Said)? }
+        if keys {
+            c.d.app.lines[0].core.act(.EditLine { pane: bphux.state.PaneId { id: c.d.app.windows[0].facts.frames[0].tiles[0].pane.pane.id }, edit: .Insert { text: "a draft" } })
+            c.board(true)
+        }
+        c.waits(1000)
+        let was = c.yes()
+        c.moves(by)?
+        let at = c.yes()
+        if (at == was) != (by is .Line | .Note) { wrong.push("${by} keys ${keys}: ${was} to ${at}") }
+        c.waits(ms)
+        let sent = c.taps(at)
+        let want: Vec<u64> = if at != was && ms < 500 { [] } else { [1] }
+        if sent != want { wrong.push("${by} keys ${keys} ${ms} ms, ${was} to ${at}: ${sent}") }
+    } } }
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
+
+/// The keyboard comes up, or goes.
+priv fn Chat.board(mut c: Chat, up: bool) {
+    c.d.app.hand = .Some(if up { desk.base.Hand { safe: ui.Insets { bottom: BOARD, ..BARS }, keys: true } } else { desk.base.Hand { safe: BARS } })
+    c.goes_on()
+}
+
+test "what the person did to a conversation themselves starts no wait" {
+    // It was opened with the question in it, and scrolled.
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.has_agent(",\"talk\":{}")?
+    s.tell(asks_of(AGENT, 1, FIRST))?
+    let _ = s.turn(3)?
+    s.app.effects.clear()
+    s.flips()?
+    let live = s.live
+    let c = still(desk_of(move s.app), live)
+    let _ = answers_sent(mut c.d.app.lines[0].core)
+    c.d.app.told(0, .Pane(.Page { on: c.d.app.windows[0].facts.frames[0].tiles[0].pane.clone(), does: .Read(.Scroll { rows: 3 }) }))
+    c.goes_on()
+    std.test.assert_eq("opened", c.taps(c.yes()), [1])
+    // They answered the one before.
+    c = chat(true)?
+    let at = c.yes()
+    std.test.assert_eq("first", c.taps(at), [1])
+    c.told([over()])?
+    std.test.assert_eq("second", c.taps(at), [7])
+    // They brought the keyboard, and put it away.
+    for up in [true, false] {
+        c = chat(false)?
+        c.board(!up)
+        c.waits(1000)
+        c.board(up)
+        std.test.assert_eq("keyboard ${up}", c.taps(c.yes()), [1])
+    }
+}
+
+test "a computer has no finger that could be too early, so an answer in a conversation counts there at once" {
+    let c = chat(false)?
+    c.d.app.hand = .None
+    c.goes_on()
+    c.told([over(), other(3, "Delete everything?")])?
+    assert !desk.waiting.unsettled(c.d.app.windows[0].areas.waiting)
+}

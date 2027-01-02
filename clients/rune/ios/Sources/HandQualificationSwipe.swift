@@ -62,8 +62,10 @@ extension HandSurface {
         // a vertical one; the switch is checked by the pane's word.
         try probe.checkpoint("swipe: vertical drag in a pane that takes the mouse")
         // It says when it starts, and takes the mouse eight seconds later: the tap that reads that word has to be the shell's.
+        // The word and the sleep are one program: the sh of a Mac sometimes says "child setpgid: Operation not permitted"
+        // when it starts one, and that may not come below the word.
         let ready = "MOUSE" + tag
-        keyboard.qualify("f=$(mktemp); echo \(ready); sleep 8; printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; stty raw -echo; perl -e 'alarm 12; exec \"cat\"' > \"$f\"; stty sane")
+        keyboard.qualify("f=$(mktemp); (echo \(ready); sleep 8); printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; stty raw -echo; perl -e 'alarm 12; exec \"cat\"' > \"$f\"; stty sane")
         try await until("the program that takes the mouse to start") { try await self.wordAboveCaret() } is: { $0 == ready }
         try await Task.sleep(for: .seconds(9))
         await swipeVertically(by: -120)
@@ -76,7 +78,7 @@ extension HandSurface {
         // A switch takes a moment. Typing at once could reach pane 2, where $f is empty, and the count would be wrong.
         // expect() is not used here: its tap would go to the program.
         try await Task.sleep(for: .seconds(1))
-        keyboard.qualify("printf '\\033[?1000l\\033[?1002l\\033[?1003l\\033[?1006l'; echo WHEELS$(( $(LC_ALL=C grep -a -o '<6[45];' \"$f\" | wc -l) )); rm -f \"$f\"")
+        keyboard.qualify("printf '\\033[?1000l\\033[?1002l\\033[?1003l\\033[?1006l'; n=$(LC_ALL=C grep -a -o '<6[45];' \"$f\" | wc -l); rm -f \"$f\"; echo WHEELS$((n))")
         try await until("the wheel turns the program got") { try await self.wordAboveCaret() } is: {
             $0.hasPrefix("WHEELS") && $0 != "WHEELS0"
         }

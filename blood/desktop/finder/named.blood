@@ -18,6 +18,7 @@ priv fn name_of(f: desk.base.Facts, o: desk.base.Over, r: Row) -> str {
         .Show { place } => "show ${named_place(place)}",
         .Read { place, text } => "read ${named_place(place)} ${text}",
         .Visit { computer, session } => "visit ${session} ${computer}",
+        .Make { computer, session, .. } => "make ${session} ${computer}",
     }
 }
 
@@ -61,10 +62,13 @@ pub fn State.turn(mut s: State, f: desk.base.Facts, all: [Row], dy: f32) {
     if s.at != had && had < all.len() { s.on = name_at(all, picked(all, s.at)) }
 }
 
-/// Keeps which row the keyboard is on, and where that is now, for when the rows move or it goes away.
+/// Keeps which row the keyboard is on, and where that is now, for when the rows move or it goes away. A session of what
+/// was typed is only what is left over: it is not kept, so what is found after it takes its place, unless the person went to it.
 pub fn choose(mut s: State, f: desk.base.Facts) {
     if f.over.is_empty() { return }
     let all = rows(s, f, f.over[f.over.len() - 1])
     let i = s.chosen(all)
-    if i < all.len() && !all[i].name.is_empty() { s.at = i; s.on = all[i].name.clone() }
+    if i >= all.len() || all[i].name.is_empty() || (s.on.is_empty() && all[i].go is .Make { .. }) { return }
+    s.at = i
+    s.on = all[i].name.clone()
 }

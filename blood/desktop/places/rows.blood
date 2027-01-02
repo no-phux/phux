@@ -93,7 +93,7 @@ priv fn rows_of(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
     if what == "pair" { return pair_rows(s) }
     if what == "check" { return check_rows(s) }
     if what.starts_with("phone") { return phone_rows(s, what) }
-    for c in f.computers { if "computer ${c.name}" == what { return one_computer(c) } }
+    for c in f.computers { if "computer ${c.name}" == what { return one_computer(s, c) } }
     []
 }
 
@@ -113,7 +113,7 @@ priv fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
     out
 }
 
-priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
+priv fn one_computer(s: State, c: desk.base.Computer) -> Vec<Row> {
     let out: Vec<Row> = []
     let paused = c.stands == .Paused
     if !c.up && c.stands is .Login { out.push(Row { title: "Sign In", run: with("sign-in", "name", c.name) }) }
@@ -123,12 +123,15 @@ priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
     out.push(if c.lent { Row { title: "Stop Lending Your SSH Keys", detail: "its panes can ask to sign", run: with("lend-keys", "name", c.name) } }
         else { Row { title: "Lend Your SSH Keys", detail: "you are asked each time", run: with("lend-keys", "name", c.name) } })
     out.push(Row { title: "Remove", detail: "its sessions go on there", run: with("remove-computer", "name", c.name), leaves: true })
+    // Last, since it comes late: no row moves away from under a hand.
+    if ends_of(s, c) is .Some(x) && !x.fix.is_empty() { out.push(Row { title: "Copy the Fix", detail: x.fix.clone(), run: with("copy-fix", "name", c.name) }) }
     out
 }
 
 priv fn channel_rows(current: str) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in CHANNELS {
+        if c.0 == "lts" && current != c.1 { continue }
         if current == c.1 {
             out.push(Row { title: c.1.clone(), detail: "Current · Check for updates", run: .Some(desk.base.named("check-update")), leaves: true })
         } else {

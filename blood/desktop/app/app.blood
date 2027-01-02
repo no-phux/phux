@@ -327,6 +327,7 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
         out.asks.push(.Paste { area: "tui", what: "paste" })
         return
     }
+    if on is .None && a.windows[w].closes_chosen(act.name, mut out) { return }
     if act.name == "close-pane" && a.windows[w].closes_popout(on) {
         a.close_window(w)
         return

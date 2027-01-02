@@ -84,7 +84,7 @@ test-report *ARGS: worktree-claim old-phux && (worktree-verify "test-report")
 # (PHUX_TEST_ARCHIVE, default target/nextest/phux-tests.tar.zst) for CI's
 # tests and e2e jobs. It holds the test binaries, the `phux` executable the
 # tests spawn, and the libraries those link at run time. PHUX_UNIT_MODE=narrow
-# builds only PHUX_UNIT_TARGETS, plus the e2e set unless PHUX_E2E=false.
+# builds only PHUX_UNIT_TARGETS and phux-edge, plus the e2e set unless PHUX_E2E=false.
 [group('test')]
 [doc('Build the unit and e2e test binaries into one nextest archive.')]
 test-archive: worktree-claim
@@ -102,6 +102,8 @@ test-archive: worktree-claim
         if [[ -n "$feats" ]]; then features+=(--features "${pkg}/${feats//+/,${pkg}/}"); fi
         targets+=(--test "$bin")
       done
+      # The tests of phux start it, and it is of another package.
+      targets+=(--bin phux-edge)
       if [[ "${PHUX_E2E:-true}" == "true" ]]; then
         selection="$(bun tools/main.ts e2e-select)"
         eval "$selection"

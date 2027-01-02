@@ -1,0 +1,78 @@
+namespace desk.finder
+
+/// The panes were looked through for `text`, and nothing was found there.
+priv fn searched(text: str) -> desk.base.Facts {
+    let f = some_facts()
+    f.over = [open_all()]
+    f.search = .Some(desk.base.Search { text: text.clone(), hits: [] })
+    f
+}
+
+priv fn offers(s: str, f: desk.base.Facts) -> bool { rows(State { query: s.clone() }, f, open_all()).any({ r => r.go is .Make { .. } }) }
+
+test "a name that nothing has makes a session of it with Return" {
+    for (typed, name) in [("fresh", "fresh"), (" two words ", "two words"), ("@fresh", "fresh")] {
+        let f = searched(typed.trim())
+        let s = State { query: typed.clone() }
+        assert names(rows(s, f, open_all())) == "Nothing matches New Session: ${name}"
+        let out = desk.base.Out {}
+        update(mut s, f, .Take { row: .None }, mut out)
+        assert out.asks.len() == 2 && out.asks[0] is .Close
+        assert out.asks[1] is .Make { computer, session, put: .Here, .. } && computer == "gcp" && session == name
+    }
+}
+
+test "what is there stays before a new session, and its own name offers none" {
+    let all = rows(State { query: "wor" }, searched("wor"), open_all())
+    assert all[0].title == "work" && all[all.len() - 1].title == "New Session: wor"
+    for text in ["work", "desk", "split right", "> fresh"] { assert !offers(text, searched(text)) }
+}
+
+test "no session is offered while the panes are looked through, and lines found there come first" {
+    let f = searched("needle")
+    f.search = .Some(desk.base.Search { text: "needle", hits: [], busy: true })
+    assert !offers("needle", f)
+    f = searched("needl")
+    assert !offers("needle", f)
+    let hit = desk.base.Hit { place: desk.base.Place { line: line(), session: "work" }, computer: "", name: "shell", text: "a needle", from: 2 }
+    f.search = .Some(desk.base.Search { text: "needle", hits: [hit] })
+    assert names(rows(State { query: "needle" }, f, open_all())) == "In panes a needle New Session: needle"
+}
+
+test "no session is offered under a name that no command could take, or without its computer" {
+    for text in ["#tag", "%claude", "^key", "a:b", "box/@2", ".", "="] { assert !offers(text, searched(text)) }
+    let f = searched("fresh")
+    f.computers[0].up = false
+    assert !offers("fresh", f)
+}
+
+test "a new session gives way to what is found after it" {
+    // The command is not known yet when the name is typed, as with a plugin that was linked a moment ago.
+    let late = searched("spli")
+    let early = searched("spli")
+    early.commands = []
+    let s = State { query: "spli" }
+    // Nothing else can be taken yet, so Return would make the session.
+    let before = rows(s, early, open_all())
+    assert before[s.chosen(before)].go is .Make { .. }
+    // The app does this each time it draws.
+    choose(mut s, early)
+    let all = rows(s, late, open_all())
+    assert all[s.chosen(all)].title == "Split Right"
+    let out = desk.base.Out {}
+    update(mut s, late, .Take { row: .None }, mut out)
+    assert !out.asks.any({ a => a is .Make { .. } })
+}
+
+test "a new session that the person went to stays the row" {
+    let f = searched("qui")
+    let s = State { query: "qui" }
+    let all = rows(s, f, open_all())
+    let last = all.len() - 1
+    assert all[last].go is .Make { .. } && s.chosen(all) == 0
+    let out = desk.base.Out {}
+    // Up from the first row goes to the last.
+    update(mut s, f, .Step { by: -1 }, mut out)
+    choose(mut s, f)
+    assert s.chosen(rows(s, f, open_all())) == last
+}

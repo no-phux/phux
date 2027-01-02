@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
-use crate::server::{Server, built, until};
+use crate::server::{SOON, Server, built, until, until_or};
 
 /// What a verb said.
 #[derive(Debug)]
@@ -96,11 +96,11 @@ pub fn with(server: &Server, name: &str, program: &[&str]) -> String {
     format!("@{}", made["terminal_id"])
 }
 
+/// Waits until the block shows that. If it never does, the failure has what it shows.
 pub fn shows(server: &Server, target: &str, text: &str) {
-    until(text, || {
-        let said = phux(server, &["snapshot", target]);
-        said.out.contains(text).then_some(())
-    });
+    let said = || phux(server, &["snapshot", target]).out;
+    let look = || said().contains(text).then_some(());
+    until_or(SOON, look, || format!("{text}\n{}", said()));
 }
 
 /// A shell that phux knows as an agent, by the name it is started by. A link,

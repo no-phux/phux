@@ -164,7 +164,10 @@ priv fn App.settle_once(mut a: App) -> bool {
     changed
 }
 
-priv fn Window.watch_waiting(mut w: Window, mut out: desk.base.Out) { desk.waiting.watch(mut w.areas.waiting, w.facts, mut out) }
+priv fn Window.watch_waiting(mut w: Window, mut out: desk.base.Out) {
+    desk.waiting.watch(mut w.areas.waiting, w.facts, mut out)
+    if w.facts.hand is .Some(_) { desk.waiting.watch_talks(mut w.areas.waiting, w.facts, w.areas.pages.offers(w.facts), mut out) }
+}
 
 /// Closes a waiting list that the person has finished. While it is open the keyboard stays in it, whatever
 /// comes and goes there.

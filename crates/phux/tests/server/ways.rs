@@ -13,7 +13,7 @@ use crate::client::Client;
 use crate::line::Computer;
 use crate::looks::{dismissed, not_allowed};
 use crate::mission::turn_on;
-use crate::server::{built, until};
+use crate::server::{SOON, built, until, until_or};
 
 /// A server that has linked another.
 fn pair() -> (Any, Any) {
@@ -155,15 +155,17 @@ fn a_mission_there_names_the_computer_of_its_blocks() {
         "/bin/sh",
         "-c",
     ];
-    far.does(&[&own[..], &[&typed]].concat());
+    let typed: serde_json::Value =
+        serde_json::from_str(&far.does(&[&own[..], &[&typed]].concat())).unwrap();
+    let pane = format!("@{}", typed["terminal_id"]);
     let tasks = |on: &Any, args: &[&str]| -> serde_json::Value {
         let shown: serde_json::Value = serde_json::from_str(&on.does(args)).unwrap();
         shown["missions"][0]["tasks"].clone()
     };
     let own = ["mission", "--json", "-s", "work"];
-    until("all of it is typed", || {
-        (tasks(&far, &own)[1]["state"] == "done").then_some(())
-    });
+    let look = || (tasks(&far, &own)[1]["state"] == "done").then_some(());
+    let said = || format!("all typed\n{}", far.does(&["snapshot", &pane]));
+    until_or(SOON, look, said);
     let names = |tasks: &serde_json::Value, at: &str| {
         assert_eq!(tasks[0]["task"], 1, "{tasks}");
         assert_eq!(tasks[0]["block"]["at"], at, "{tasks}");
