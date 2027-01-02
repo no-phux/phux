@@ -42,6 +42,8 @@ pub struct Package {
     pub startup: Vec<Startup> = [],
     /// Programs that make tiles. The server starts one when a tile of it is asked for.
     pub creators: Vec<Creator> = [],
+    /// What it keeps with a session. The question before a session ends names it.
+    pub keeps: Vec<Keep> = [],
     /// Programs that read the conversations of agents. The server starts one while someone looks at a conversation.
     pub talks: Vec<Talk> = [],
     /// In-app UI for the desktop app: scripts in a confined engine with only the capabilities listed.

@@ -43,6 +43,9 @@ priv fn some_facts() -> desk.base.Facts {
     f
 }
 
+/// The name of a row of the open list.
+priv fn named_at(s: State, f: desk.base.Facts, i: u64) -> Option<str> { .Some(rows(s, f, f.over[0])[i].name.clone()) }
+
 priv fn names(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], " ") }
 
 priv fn open_all() -> desk.base.Over { desk.base.Over { area: "finder", what: "all" } }
@@ -200,7 +203,7 @@ test "the menu has only what applies to the pane that was clicked, and acts on t
     f.over = [menu.clone()]
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 0) }, mut out)
     assert out.asks.len() == 2
     let ran = out.asks[1].clone()
     if ran is .Run { on, .. } { assert on == .Some(pane(2)) } else { assert false }
@@ -213,7 +216,7 @@ test "what cannot be done is not taken, and moving the highlight asks for nothin
     let all = rows(s, f, open_all())
     assert all[0].title == "Copy Address" && all[1].title == "Copy" && !all[1].why.is_empty()
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 1) }, mut out)
     assert out.asks.is_empty()
     update(mut s, f, .Step { by: 1 }, mut out)
     assert out.asks.is_empty()
@@ -297,7 +300,7 @@ test "a key can be changed, a conflict is named, and backspace puts the usual on
     f.over = [page.clone()]
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 3) }, mut out)
     assert armed(s, page) && out.asks.is_empty()
     update(mut s, f, .Bind { chord: chord("ctrl-shift-d", false) }, mut out)
     assert fault_of(s).contains("Split Right")
@@ -308,7 +311,7 @@ test "a key can be changed, a conflict is named, and backspace puts the usual on
     for a in out.asks { if a is .Run { act, .. } { wrote = desk.base.argument(act, "chord") } }
     assert wrote == "ctrl-shift-g"
     let again = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(3) }, mut again)
+    update(mut s, f, .Take { row: named_at(s, f, 3) }, mut again)
     update(mut s, f, .Bind { chord: desk.base.Chord { key: .Backspace } }, mut again)
     let back = ""
     for a in again.asks { if a is .Run { act, .. } { back = desk.base.argument(act, "chord") } }
@@ -330,7 +333,7 @@ test "a row that waits for a key forgets it when the page is closed" {
     f.over = [page.clone()]
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 3) }, mut out)
     assert armed(s, page) && !armed(s, open_all())
     heard(mut s, f, .Shut { what: "keys" }, mut out)
     assert !armed(s, page)
@@ -342,7 +345,7 @@ test "a key that is typed in panes is not taken, and a function key is" {
     f.over = [page.clone()]
     let s = State {}
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(3) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 3) }, mut out)
     for bare in ["space", "x", "enter", "shift-x", "tab", "left"] {
         update(mut s, f, .Bind { chord: chord(bare, false) }, mut out)
         assert armed(s, page) && out.asks.is_empty() && fault_of(s).contains("needs Ctrl, Alt or Super")
@@ -363,7 +366,7 @@ test "a pane can be opened beside the one with the keyboard" {
     let all = rows(s, f, open_all())
     let i = all.find_index({ r => r.go is .Show { .. } }) ?? { assert false; return }
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(i), put: .Right }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, i), put: .Right }, mut out)
     assert out.asks.any({ a => a is .Show { put: .Right, .. } })
 }
 

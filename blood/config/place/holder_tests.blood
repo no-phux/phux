@@ -1,0 +1,31 @@
+namespace place.holder
+
+priv const LOCKS: str = "1: POSIX  ADVISORY  WRITE 11 00:2a:5512 0 EOF\n2: FLOCK  ADVISORY  WRITE 812 00:2a:5512 0 EOF\n2: -> FLOCK  ADVISORY  WRITE 813 00:2a:5512 0 EOF\n3: FLOCK  ADVISORY  WRITE 814 103:02:5512 0 EOF\n4: FLOCK  ADVISORY  WRITE 815 00:2a:55 0 EOF\n5: FLOCK"
+
+test "the process that has a lock is the one that Linux names for this very file" {
+    assert listed(LOCKS, 0x2a, 5512) == .Some(812)
+    assert listed(LOCKS, 0x10302, 5512) == .Some(814)
+    assert listed(LOCKS, 0x2b, 5512) is .None && listed(LOCKS, 0x2a, 551) is .None && listed("", 0, 0) is .None
+}
+
+test "one whose crash report is being written is ending, and one that runs is not" {
+    assert is_reported("Name:\tphux\nState:\tS (sleeping)\nCoreDumping:\t1\nThreads:\t3\n")
+    assert !is_reported("Name:\tphux\nCoreDumping:\t0\nThreads:\t1\n") && !is_reported("")
+    assert is_leaving("812 (a) Z (b) R 1 812 812 0 -1 4194308 1 2") && is_leaving("812 (phux) Z 1 812 812 0 -1 4194304 1 2")
+    assert !is_leaving("812 (phux) S 1 812 812 0 -1 4194304 1 2") && !is_leaving("812 (phux") && !is_leaving("")
+}
+
+test "a lock of this process is its own, and it is not ending" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("phux-holder")?
+        defer { dir.close_quiet() }
+        let path = "${dir.path()}/a.lock"
+        let fd = std.sys.Fs.open(path, .ReadWriteCreate)?
+        let free = of(path)
+        let is_locked = (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)).is_ok()
+        let held = of(path)
+        std.sys.Fs.close_quiet(move fd)
+        assert is_locked && free is .None
+        if std.os.target() is .Linux { assert held == .Some(Holder { pid: std.sys.Process.pid().to_u64(), is_ending: false }) }
+    }
+}

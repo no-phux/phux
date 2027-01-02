@@ -35,6 +35,7 @@ pub struct Manifest {
     /// The `[[startup]]` programs, and one for each Lua script.
     pub startup: Vec<Startup>,
     pub creators: Vec<Creator>,
+    pub keeps: Vec<Keep>,
     pub talks: Vec<Talk>,
     pub ui: Option<Ui>,
     pub lua: Option<Lua>,
@@ -101,13 +102,14 @@ pub fn read(text: str, at: Place, version: str) -> Manifest needs { std.sys.Fs }
         platforms: p.platforms.clone(), build: p.build.clone(), agents: p.agents.clone(), actions: p.actions.clone(), events: p.events.clone(),
         panes: p.panes.clone(), links: p.links.clone(), profiles: if p.profiles.is_empty() { p.workspaces.clone() } else { p.profiles.clone() },
         widgets: p.widgets.clone(), sidebar: p.sidebar.clone(), themes: p.themes.clone(), startup: p.startup.clone(),
-        creators: p.creators.clone(), talks: p.talks.clone(), ui: p.ui.clone(), lua: p.lua.clone(), skipped,
+        creators: p.creators.clone(), keeps: p.keeps.clone(), talks: p.talks.clone(), ui: p.ui.clone(), lua: p.lua.clone(), skipped,
     }
     m.check_runs()?
     m.check_word()?
     m.check_profiles()?
     m.check_looks()?
     m.check_kept()?
+    m.check_keeps()?
     m
 }
 

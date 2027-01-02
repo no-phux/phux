@@ -20,7 +20,7 @@ pub enum Sessions {
     @Family(with: true) Pair(phux.pair.Pair),
 }
 
-pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows } fails { Refusal } {
+pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows, plugin.Carried } fails { Refusal } {
     match c {
         .Attach(one) => phux.attach.run(one, mut out)?,
         .New(one) => phux.new.run(one, mut out)?,

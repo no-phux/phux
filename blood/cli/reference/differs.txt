@@ -66,6 +66,63 @@
   `phux host rename`
 -       --role <ROLE>
 +       --role <ROLE>    Disambiguate a name present in both registries.
+  `phux launch`
+-       --list               List launchable integrations from enabled plugins and
+-                            exit.
+-       --print              Resolve and print the launch argv (and cwd) without
+-                            spawning a pane.
+-       --acp                Use the integration's declared ACP agent, never
+-                            terminal input.
+-       --session <SESSION>  Existing session that owns a native agent and its
+-                            guardian.
+-       --json               Print JSON instead of text (`phux help json`).
+-       --target <TARGET>    Existing local pane beside which to place the
+-                            launched pane.
+-       --split <SPLIT>      Placement axis: `horizontal` stacks the panes,
+-                            `vertical` places them side-by-side (requires
+-                            `--target`).
+-                            [possible values: horizontal, h, vertical, v]
+-                            (default: horizontal)
+-       --ratio <RATIO>      Fraction of the split retained by TARGET (requires
+-                            `--target`).
+-                            (default: 0.5)
+-   -c, --cwd <DIR>          Working directory for a `working_directory =
+-                            "workspace"` template. Defaults to the current
+-                            directory.
+-   -h, --help               Print help
+-       --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+-       --color <WHEN>       Colour: auto (default), always, never
++       --list                     List launchable integrations from enabled
++                                  plugins and exit.
++       --print                    Resolve and print the launch argv (and cwd)
++                                  without spawning a pane.
++       --acp                      Use the integration's declared ACP agent, never
++                                  terminal input.
++       --session <SESSION>        Open a new tab in this existing local session.
++       --name <NAME>              Call the new tab NAME.
++       --retain                   Keep the pane with its last screen after the
++                                  agent exits, until somebody removes it.
++       --idempotency-key <HEX32>  Make the launch safe to retry: a repeat with
++                                  the same key (32 hex digits) and the same
++                                  request answers the first pane instead of
++                                  starting another agent.
++       --json                     Print JSON instead of text (`phux help json`).
++       --target <TARGET>          Existing local pane beside which to place the
++                                  launched pane.
++       --split <SPLIT>            Placement axis: `horizontal` stacks the panes,
++                                  `vertical` places them side-by-side (requires
++                                  `--target`).
++                                  [possible values: horizontal, h, vertical, v]
++                                  (default: horizontal)
++       --ratio <RATIO>            Fraction of the split retained by TARGET
++                                  (requires `--target`).
++                                  (default: 0.5)
++   -c, --cwd <DIR>                Working directory for a `working_directory =
++                                  "workspace"` template. Defaults to the current
++                                  directory.
++   -h, --help                     Print help
++       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
++       --color <WHEN>             Colour: auto (default), always, never
   `phux mail send`
 +       --letter-only         Only store it, and say it in no chat among the
 +                             recipients.

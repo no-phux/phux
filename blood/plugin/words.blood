@@ -24,11 +24,18 @@ pub fn Manifest.check_word(m: Manifest) fails { config.Trouble } {
 pub struct Speaker {
     pub word: str,
     pub manifest: Manifest,
-    /// It came with this phux. Its word works while it is off, and it is read from phux's own files.
+    /// It came with this phux, and is read from phux's own files.
     pub own: Option<str> = .None,
 }
 
-/// Those of `all` that are on, and phux's own.
+/// Of phux's own, who answers to its word also while it is off. `phux omarchy setup` is what sets a desktop up, before there
+/// is anything to turn on.
+priv const WHILE_OFF: str = "omarchy"
+
+/// Whether phux's own plugin called `name` is on.
+priv fn is_on(all: Vec<Configured>, name: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } { all.any({ p => p.enabled && own_name(p.at) == .Some(name.clone()) }) }
+
+/// Those that are on.
 pub fn speakers(all: Vec<Configured>, version: str) -> Vec<Speaker> needs { std.sys.Fs, std.sys.Env, std.sys.Process, Carried } {
     let out: Vec<Speaker> = []
     for p in all {
@@ -38,15 +45,17 @@ pub fn speakers(all: Vec<Configured>, version: str) -> Vec<Speaker> needs { std.
     }
     for (name, m) in own_manifests(version) {
         let .Some(word) = m.command else { continue }
+        if name != WHILE_OFF && !is_on(all, name) { continue }
         // What the person wrote goes before ours, as everywhere.
         if allowed_here(m.platforms) && !out.any({ s => s.manifest.id == m.id }) { out.push(Speaker { word: word.clone(), manifest: m.clone(), own: .Some(name.clone()) }) }
     }
     out
 }
 
-/// The plugins of `all` that would answer to `word` and are off.
-pub fn silent(all: Vec<Configured>, word: str) -> Vec<Manifest> {
+/// The plugins that would answer to `word` and are off.
+pub fn silent(all: Vec<Configured>, word: str, version: str) -> Vec<Manifest> needs { std.sys.Fs, std.sys.Env, std.sys.Process, Carried } {
     let out: Vec<Manifest> = []
+    for (name, m) in own_manifests(version) { if m.command == .Some(word.clone()) && allowed_here(m.platforms) && !is_on(all, name) { out.push(m.clone()) } }
     for p in all {
         let .Ok(m) = p.manifest else { continue }
         if !p.enabled && m.command == .Some(word.clone()) && allowed_here(m.platforms) { out.push(m.clone()) }
@@ -55,7 +64,7 @@ pub fn silent(all: Vec<Configured>, word: str) -> Vec<Manifest> {
 }
 
 /// What this program itself has of its plugins, by their names.
-priv fn own_manifests(version: str) -> Vec<(str, Manifest)> needs { std.sys.Fs, Carried } {
+pub fn own_manifests(version: str) -> Vec<(str, Manifest)> needs { std.sys.Fs, Carried } {
     let files = carried()
     let out: Vec<(str, Manifest)> = []
     for name in config.OWN_PLUGINS {

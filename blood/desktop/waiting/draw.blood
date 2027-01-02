@@ -26,6 +26,7 @@ priv fn takes_words(c: Card) -> bool { c.about is .Question && c.note.is_empty()
 
 /// What that field takes, with the line that says whose it is.
 priv fn foot_high(s: State, f: desk.base.Facts, all: [Card]) -> f32 {
+    if keeps_field(s, f, all) { return f.press_high() + desk.base.AROUND }
     if !all.any({ c => c.id == chosen(s) && field_below(f, c) }) { return 0.0 }
     f.press_high() + desk.base.AROUND + if all.len() > 1 { foot_line(f) + desk.base.AROUND } else { 0.0 }
 }
@@ -61,7 +62,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 if foot > 0.0 { for i in 0..all.len() { if all[i].id == chosen(s) { card(s, f, all[i], true, all.len() > 1, mut v) } } }
                 for i in 0..all.len() { let here = all[i].id == chosen(s); if !here || foot == 0.0 { card(s, f, all[i], here, all.len() > 1, mut v) } }
             }
-            if foot > 0.0 { for c in all { if c.id == chosen(s) { foot_field(s, f, c, all.len() > 1, mut v) } } }
+            if keeps_field(s, f, all) { foot_field(s, f, Card { about: .Moved, name: "", text: "", id: chosen(s) }, false, mut v) }
+            else if foot > 0.0 { for c in all { if c.id == chosen(s) { foot_field(s, f, c, all.len() > 1, mut v) } } }
             if answers { how(s, f, all, mut v) }
         }
     }
@@ -225,7 +227,7 @@ priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Ms
 }
 
 priv fn field(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, here: bool, mut v: ui.View<Msg>) {
-    let hint = if c.more.words || c.choices.is_empty() { "Type an answer" } else { "Type one of these answers" }
+    let hint = if c.about is .Moved { "The agent moved on" } else if c.more.words || c.choices.is_empty() { "Type an answer" } else { "Type one of these answers" }
     if !here {
         let empty = draft_for(s, c.id).is_empty()
         let shown = if empty { hint } else { draft_for(s, c.id) }

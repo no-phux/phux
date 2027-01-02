@@ -1,6 +1,7 @@
 // The words that plugins bring to phux, as somebody types them: who answers to one, and that what runs is the script and
 // nothing of phux in between. Then `phux omarchy` in a home that looks like an Omarchy desktop.
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { hostname } from "node:os";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
 import { until } from "./packed.ts";
@@ -133,6 +134,70 @@ async function words(p: Person): Promise<void> {
   has("a word that is none", bad.err, "plugin command must be one word");
 }
 
+/** The question before a session ends names what a plugin has there, also when the plugin is off. */
+async function keeps(p: Person): Promise<void> {
+  const keeper = plugin(p, "example.keeps", "keeps");
+  const said = manifest("example.keeps", "keeps");
+  const kept = '[[keeps]]\nkey = "KEY"\ntitle = "a page"\nline = "KEY"\n';
+  await p.does("new", "--json", "-s", "kept", "--", "sleep", "600");
+  const page = p.write("page.md", "# A page\n");
+  await p.does("show", page, "--session", "kept");
+  // `phux show` keeps in a value of the session which tile has the file (blood/cli/cmd/show.blood).
+  const what = [hostname().split(".")[0], "document", realpathSync(page)].join("\0");
+  const key = `show.${new Bun.CryptoHasher("sha256").update(what).digest("hex").slice(0, 32)}`;
+  p.write("example.keeps/phux-plugin.toml", said + kept.replaceAll("KEY", key));
+  await p.does("plugin", "link", "--disabled", keeper);
+  const asked = await p.phux(["kill", "kept"]);
+  same("a kill that nobody agreed to", [asked.code, asked.out], [2, ""]);
+  has("what goes with the session", asked.err, "and a page (The [31mBoard): ");
+  await p.does("kill", "--yes", "kept");
+  await p.does("plugin", "unlink", "example.keeps");
+}
+
+/** An agent in a tab of its own that is there when it has ended, and that asking twice starts once. */
+async function launches(p: Person): Promise<void> {
+  const acme = plugin(p, "example.acme", "acme");
+  p.write(
+    "example.acme/integrations/acme.toml",
+    `schema_version = 1
+id = "acme"
+display_name = "Acme"
+kind = "terminal-agent"
+[session_identity]
+mode = "native-or-phux"
+native_env = "PHUX_ACME_SESSION_ID"
+restore = "external-cli"
+fresh_args = ["--session-id", "\${PHUX_AGENT_SESSION_ID}"]
+resume_args = ["--resume", "\${PHUX_AGENT_SESSION_ID}"]
+[agent_identity]
+name = "acme"
+kind = "acme"
+[launch]
+command = ["/bin/sh", "\${PHUX_PLUGIN_ROOT}/agent.sh"]
+working_directory = "workspace"
+`,
+  );
+  p.write("example.acme/agent.sh", 'echo ran >> "$HOME/acme.ran"\n');
+  await p.does("plugin", "link", acme);
+  await p.does("new", "--json", "-s", "agents", "--", "sleep", "600");
+  const key = "0123456789abcdef0123456789abcdef";
+  const args = ["launch", "acme", "--session", "agents", "--name", "the task", "--retain"];
+  const start = async (): Promise<unknown> =>
+    table(JSON.parse((await p.does(...args, "--idempotency-key", key, "--json")).out))[
+      "terminal_id"
+    ];
+  const first = await start();
+  await until(
+    () => existsSync(p.at("acme.ran")),
+    () => "the agent",
+  );
+  same("asked again under its key", await start(), first);
+  same("how often the agent ran", p.text("acme.ran"), "ran\n");
+  await p.does("kill", "--yes", "agents:the task");
+  await p.does("kill", "--yes", "agents");
+  await p.does("plugin", "unlink", "example.acme");
+}
+
 /** A program in a block may do no more through a plugin than by itself. */
 async function agent(p: Person): Promise<void> {
   const socket = p.at("run/phux2.sock");
@@ -147,6 +212,8 @@ async function agent(p: Person): Promise<void> {
       () => existsSync(socket),
       () => "the server",
     );
+    await keeps(p);
+    await launches(p);
     const ended = (await p.does("spawn", "--retain", "--", "true")).out.trim();
     const said: string[] = [];
     for (const [name, typed] of [
