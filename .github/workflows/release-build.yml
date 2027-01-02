@@ -40,11 +40,10 @@ jobs:
   cli-build:
     needs: plan
     if: needs.plan.outputs.tag != ''
-    uses: ./.github/workflows/build-cli.yml
+    uses: ./.github/workflows/build-rust.yml
     with:
       ref: ${{ github.sha }}
       id: ${{ needs.plan.outputs.tag }}
-      channel: stable
     secrets: &apple
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
       APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}

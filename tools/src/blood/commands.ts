@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { judges } from "./judge-commands.ts";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { pageCheck, webBuild, webPage } from "./web-app.ts";
@@ -13,7 +12,8 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { edges } from "./edge-commands.ts";
-import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
+import { takeCompiler } from "./same-rust.ts";
+import { ready } from "./ready-commands.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { CLIENT_CHECKS, LIVE_CHECKS } from "./live-checks.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
@@ -26,6 +26,7 @@ import { packedCheck } from "./packed.ts";
 import { markedCheck } from "./marked.ts";
 import { allCheck, backCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+import { judges } from "./judge-commands.ts";
 import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
@@ -67,7 +68,7 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,config,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
@@ -133,7 +134,7 @@ export const commands: Record<string, Command> = {
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
     usage: "BRANCH EVENT [--x86] [--released] [--only NAMES]",
-    help: "A push to main leaves out what ci.yml tries beside it, and a run of main by hand leaves out nothing. --x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, rune and rest, with spaces.",
+    help: "A push to main leaves out what ci.yml tries beside it, and a run of main by hand leaves out nothing. --x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, windows, rune, counts and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -180,26 +181,6 @@ export const commands: Record<string, Command> = {
       const known = products.filter((each) => each === "cli" || each === "desk");
       if (known.length === 0 || known.length < products.length) throw new UsageError("cli or desk");
       return built(required(sha, "SHA"), required(into, "DIRECTORY"), known);
-    },
-  },
-  "blood-same-rust": {
-    summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT PAGE CHANNEL | keep TARGET | tests CPU FILE [TARGETS E2E]",
-    help: "take looks for a green package run whose commit is on origin/main, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and the name of this commit on CHANNEL into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
-    run([action, target, phux, client = "", last, channel]) {
-      const cpu = required(target, "TARGET");
-      if (action === "keep") return keepPhux(cpu);
-      if (action === "tests")
-        return takeTests(cpu, required(phux, "FILE"), client, last === "true");
-      if (action === "take")
-        return takePhux(
-          required(channel, "CHANNEL"),
-          cpu,
-          required(phux, "PHUX"),
-          required(client, "CLIENT"),
-          required(last, "PAGE"),
-        );
-      throw new UsageError("take, keep or tests");
     },
   },
   "blood-test-archive": {
@@ -337,4 +318,5 @@ export const commands: Record<string, Command> = {
   },
   ...judges,
   ...edges,
+  ...ready,
 };

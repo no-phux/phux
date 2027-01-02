@@ -1,4 +1,4 @@
-# needs mission board
+# before phux plugin enable mission
 # The board of a mission as a tile: a person takes a task, says that it is done, and takes that back.
 focus
 size 1200 700

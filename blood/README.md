@@ -46,6 +46,15 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 ## Work on it
 
 ```sh
+just build                                    # target/blood/phux, server and all
+just run attach                               # the same, without the page of `phux web`, and run
+just test-blood                               # the tests of what differs from main; or name packages: server cli
+```
+
+None of them compiles phux's Rust. `phux-edge` and the page come from `~/.cache/phux/ready`, from a run on a commit of `main` or
+before yours, or are built once for each state of their sources. The judges below take phux's own tests in the same way.
+
+```sh
 bun tools/main.ts install-blood ~/blood-toolchains   # the pinned compiler
 export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 
@@ -53,6 +62,7 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/terminal && $BLOOD test .)          # a server's terminals, with real shells
 (cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/model && $BLOOD test .)             # the models of the server
+(cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/server && $BLOOD test .)            # the server
 (cd blood/wire && $BLOOD test .)              # protocol 2
 (cd blood/machine && $BLOOD test .)           # what the server says of the computer
@@ -95,7 +105,7 @@ recorded. Times are printed and stop nothing. `--save` records anew.
 
 `.config/blood-toolchain.json` pins one Blood commit for the compiler, the engine
 and the terminal client. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
-passed; then run `blood pkg lock` in `blood/engine`, which locks for its whole workspace. The `blood` workflow also tests that newest commit. When phux's
+passed; then run `blood pkg lock` in `blood/engine`, which locks for its whole workspace, and in `blood/client`. The `blood` workflow also tests that newest commit. When phux's
 tests and the terminal client's pass on it, the workflow moves the pin and both
 locks and commits the browser module it built, so none is updated by hand. The
 release a commit calls itself also builds it. While Blood has not published that
