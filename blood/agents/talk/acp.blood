@@ -6,9 +6,15 @@
 /// - `_phux/session/changed` (to phux): what was said is another one now, as when a person went back in it. Phux loads
 ///   the session again.
 /// - `_phux/session/questions` (to phux): all that the agent asks a person now.
-/// - a `session/update` of the kind `_phux_state` (to phux): `busy`, `agent` and `model`, those that changed.
+/// - a `session/update` of the kind `_phux_state` (to phux): `busy`, `agent`, `model` and `older`, those that changed.
+///   `away` says why the agent is not reached now, until the program says something newer. `over` says why it never will
+///   be again.
+/// - one of the kind `_phux_entry` (to phux): all of one entry, in place of the one of that name. One that is
+///   still written or waits for the agent can be told so, and what nobody said has the role `system`.
+/// - one of the kind `_phux_drop` (to phux): what has this name is gone.
 /// - `_phux/session/tell`, `stop` and `answer` (to the program): what a person wants of the agent. Only a program whose
-///   plugin says that it can is asked.
+///   plugin says that it can is asked. An error that has `{"unknown": true}` as its `data` says that it may have been
+///   done nevertheless.
 namespace agents
 
 priv const ACP_VERSION: i64 = 1
@@ -30,6 +36,10 @@ priv const NAMELESS: str = "tool"
 @derive(Eq, Show)
 pub struct TalkOver { pub why: str, pub says: Option<str> = .None }
 
+/// Why the program did not do what a person wanted, and whether it may have done it nevertheless.
+@derive(Eq, Show)
+pub struct TalkNo { pub why: str, pub is_unknown: bool = false }
+
 /// What to do after a line.
 pub enum TalkHeard {
     Nothing,
@@ -38,7 +48,7 @@ pub enum TalkHeard {
     /// What there is has to be loaded: `TalkSpeaks.loads`.
     Load,
     /// What became of what a person wanted: the result, or what the program says against it.
-    Done(u64, Result<std.json.Value, str>),
+    Done(u64, Result<std.json.Value, TalkNo>),
     /// What the agent asks now, as JSON.
     Asks(std.json.Value),
 }
@@ -65,6 +75,8 @@ pub struct TalkSpeaks {
     priv last: Option<(TalkRole, str)> = .None,
     /// Counts the messages without a name.
     priv unnamed: u64 = 0,
+    /// Why the agent is not reached, as the program said last.
+    priv away: Option<str> = .None,
 }
 
 pub fn TalkSpeaks.new(about: SessionAbout, cwd: str) -> TalkSpeaks { TalkSpeaks { about: about.clone(), cwd: cwd.clone() } }
@@ -90,6 +102,7 @@ pub fn TalkSpeaks.is_loaded(s: TalkSpeaks) -> bool { s.stands == .Loaded }
 /// takes to begin it.
 pub fn TalkSpeaks.loads(mut s: TalkSpeaks) -> str {
     s.stands = .Loads
+    s.away = .None
     s.picture.begin()
     s.last = .None
     let meta = if s.about.fresh is .Some(new) { ",\"_meta\":{\"phux\":{\"fresh\":${std.json.encode(new)}}}" } else { "" }
@@ -141,9 +154,9 @@ priv fn TalkSpeaks.is_changed(mut s: TalkSpeaks) -> TalkHeard {
 
 priv fn TalkSpeaks.is_answered(mut s: TalkSpeaks, id: std.json.Value, v: std.json.Value) -> TalkHeard fails { TalkOver } {
     let number = std.num.max(id.as_i64() ?? { fail TalkOver { why: UNKNOWN_WORDS } }, 0).to_u64()
-    let no: Option<str> = if v.get_view("error") is .Some(e) { if e.is_null() { .None } else { .Some(one_line(text_at(e, "message") ?? "", MOST_NAME)) } } else { .None }
-    if number > LOAD { return .Done(number, if no is .Some(why) { .Err(why) } else { .Ok(v.get_view("result").cloned() ?? std.json.Value.Null) }) }
-    if no is .Some(says) { fail TalkOver { why: REFUSED_TALK, says: if says.is_empty() { .None } else { .Some(says) } } }
+    let no = no_in(v)
+    if number > LOAD { return .Done(number, if no is .Some(no) { .Err(no) } else { .Ok(v.get_view("result").cloned() ?? std.json.Value.Null) }) }
+    if no is .Some(no) { fail refused_talk(no.why) }
     let result = v.get_view("result").cloned() ?? { fail TalkOver { why: UNKNOWN_WORDS } }
     if s.stands == .Begins && number == INITIALIZE {
         let version = (result.get_view("protocolVersion").cloned() ?? { fail TalkOver { why: UNKNOWN_WORDS } }).as_i64() ?? { fail TalkOver { why: UNKNOWN_WORDS } }
@@ -157,13 +170,32 @@ priv fn TalkSpeaks.is_answered(mut s: TalkSpeaks, id: std.json.Value, v: std.jso
     if s.stands == .LoadsOld { s.stands = .Old; return .Load }
     if s.stands != .Loads { fail TalkOver { why: UNKNOWN_WORDS } }
     s.stands = .Loaded
-    s.picture.state.phase = .Live
+    s.is_reached()
     .Nothing
+}
+
+/// What the program has against it.
+priv fn no_in(v: std.json.Value) -> Option<TalkNo> {
+    let e = v.get_view("error").cloned()?
+    if e.is_null() { return .None }
+    let more = e.get_view("data").cloned() ?? std.json.Value.Null
+    .Some(TalkNo { why: one_line(text_at(e, "message") ?? "", MOST_NAME), is_unknown: is_true(more, "unknown") })
+}
+
+priv fn refused_talk(says: str) -> TalkOver { TalkOver { why: REFUSED_TALK, says: if says.is_empty() { .None } else { .Some(says.clone()) } } }
+
+/// It is, or it is away.
+priv fn TalkSpeaks.is_reached(mut s: TalkSpeaks) {
+    if s.stands != .Loaded { return }
+    s.picture.state.phase = if s.away is .Some(_) { .Away } else { .Live }
+    s.picture.state.why = s.away.clone()
 }
 
 // ---- What is said ----
 
 priv fn TalkSpeaks.updates(mut s: TalkSpeaks, kind: str, u: std.json.Value) fails { TalkOver } {
+    // Whatever it says now is newer than that the agent was away.
+    s.away = .None
     match kind {
         "user_message_chunk" => s.says(.User, u)?,
         "agent_message_chunk" => s.says(.Assistant, u)?,
@@ -172,14 +204,38 @@ priv fn TalkSpeaks.updates(mut s: TalkSpeaks, kind: str, u: std.json.Value) fail
         "tool_call_update" => s.uses(u, false)?,
         "session_info_update" => if text_at(u, "title") is .Some(title) { s.picture.state.title = .Some(one_line(title, MOST_NAME)) },
         // Our own: whether the agent works, and what takes the next message.
-        "_phux_state" => {
-            if u.get_view("busy") is .Some(busy) { s.picture.state.busy = busy.as_bool() == Option.Some(true) }
-            if text_at(u, "agent") is .Some(name) { s.picture.state.agent = .Some(one_line(name, MOST_NAME)) }
-            if text_at(u, "model") is .Some(name) { s.picture.state.model = .Some(one_line(name, MOST_NAME)) }
-        },
+        "_phux_state" => s.stands_so(u)?,
+        "_phux_entry" => s.puts(u)?,
+        "_phux_drop" => { s.last = .None; for role in ROLES { if entry_name(role, text_at(u, "messageId") ?? "") is .Some(id) { s.picture.drop(id) } } },
         // Nothing of what was said.
         _ => {},
     }
+    s.is_reached()
+}
+
+priv fn TalkSpeaks.stands_so(mut s: TalkSpeaks, u: std.json.Value) fails { TalkOver } {
+    if u.get_view("busy") is .Some(busy) { s.picture.state.busy = busy.as_bool() == Option.Some(true) }
+    if text_at(u, "agent") is .Some(name) { s.picture.state.agent = .Some(one_line(name, MOST_NAME)) }
+    if text_at(u, "model") is .Some(name) { s.picture.state.model = .Some(one_line(name, MOST_NAME)) }
+    if u.get_view("older") is .Some(_) { s.picture.has_older(is_true(u, "older")) }
+    if text_at(u, "over") is .Some(why) { s.picture.state.busy = false; fail refused_talk(one_line(why, MOST_NAME)) }
+    if text_at(u, "away") is .Some(why) { s.away = .Some(one_line(why, MOST_NAME)) }
+}
+
+/// All of an entry. The limits of any other are its limits too.
+priv fn TalkSpeaks.puts(mut s: TalkSpeaks, u: std.json.Value) fails { TalkOver } {
+    let role = role_of(text_at(u, "role") ?? "") ?? { fail TalkOver { why: UNKNOWN_WORDS } }
+    let id = entry_name(role, text_at(u, "messageId") ?? { fail TalkOver { why: UNKNOWN_WORDS } }) ?? { return }
+    s.last = .None
+    let text = clean(text_at(u, "text") ?? "")
+    let entry = Entry { id, role, text: clipped(text, MOST_TEXT), truncated: text.len() > MOST_TEXT || is_true(u, "truncated"), is_final: is_true(u, "final"), queued: is_true(u, "queued") }
+    if u.get_view("tool") is .Some(t) {
+        let output = clean(text_at(t, "output") ?? "")
+        entry.truncated = entry.truncated || output.len() > MOST_OUTPUT
+        let status: ToolStatus = match text_at(t, "status") ?? "" { "ok" => .Ok, "error" => .Error, _ => .Running }
+        entry.tool = .Some(ToolUse { name: one_line(text_at(t, "name") ?? NAMELESS, MOST_NAME), summary: one_line(text_at(t, "summary") ?? "", MOST_SUMMARY), status, output: clipped_front(output, MOST_OUTPUT) })
+    }
+    s.picture.put(entry)
 }
 
 /// A message, or more of one.
@@ -221,6 +277,14 @@ priv fn TalkSpeaks.uses(mut s: TalkSpeaks, u: std.json.Value, is_new: bool) fail
 }
 
 priv fn text_at(v: std.json.Value, name: str) -> Option<str> { v.get_view(name)?.as_str() }
+priv fn is_true(v: std.json.Value, name: str) -> bool { if v.get_view(name) is .Some(is) { is.as_bool() == Option.Some(true) } else { false } }
+
+priv const ROLES: [TalkRole; 5] = [.User, .Assistant, .Thinking, .Tool, .System]
+
+/// The word that `TalkRole` has in JSON.
+priv fn role_of(word: str) -> Option<TalkRole> {
+    match word { "user" => .Some(.User), "assistant" => .Some(.Assistant), "thinking" => .Some(.Thinking), "tool" => .Some(.Tool), "system" => .Some(.System), _ => .None }
+}
 
 /// The words of a part of a message.
 priv fn part_words(content: std.json.Value) -> str {

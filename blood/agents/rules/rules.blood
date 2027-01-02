@@ -40,8 +40,6 @@ pub struct Manifest {
     pub binaries: Vec<str>,
     /// What of its variables no other program gets. One that ends with `*` stands for all that begin so.
     pub scrubs: Vec<str>,
-    /// It says where its service is found, so phux reads what was said there itself.
-    pub is_read_here: bool = false,
     pub rules: Vec<Rule>,
 }
 
@@ -183,7 +181,7 @@ pub fn Manifest.read(text: str) -> Manifest fails { Bad } {
     if rules.len() > MOST_RULES { fail bad("over $MOST_RULES rules") }
     let scrubs = words_in(v, "scrub-env")?
     scrubs.retain { one => !one.is_empty() && one != "*" }
-    Manifest { name: v.get_str("name") ?? kind.clone(), kind, binaries: words_in(v, "binaries")?, scrubs, is_read_here: !(v.get("endpoint") is .None), rules }
+    Manifest { name: v.get_str("name") ?? kind.clone(), kind, binaries: words_in(v, "binaries")?, scrubs, rules }
 }
 
 /// Everything that is known.

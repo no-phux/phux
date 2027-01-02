@@ -29,7 +29,7 @@ priv fn failure_word(f: wire.Failure) -> str { match f { .Refused => "Refused", 
 priv fn verdict_word(v: wire.Verdict) -> str { match v { .Taken => "Taken", .Refused => "Refused", .TooLate => "TooLate", _ => "Unknown" } }
 
 /// What came of it, in short: results, refusals, pictures and changes.
-priv fn Sessions.short(mut s: Sessions) -> str {
+pub fn Sessions.short(mut s: Sessions) -> str {
     let out: Vec<str> = []
     for one in s.take_says() {
         match one {
@@ -176,6 +176,8 @@ test "only a person answers a question of the agent, once, and only through a pr
         std.test.assert_eq("an older one", s.short(), "TooLate ")
         s.told(answer_to("per_1", 501, 2)?, wire.Stamp { n: 5 })
         if !is_answerable { std.test.assert_eq("it can't", s.short(), "TooLate "); std.test.assert_eq("nor is it asked", s.short_tells(), ""); continue }
+        std.test.assert_eq("it is looked for the agent first", s.short_tells(), "")
+        s.finds(talk_place(can))
         std.test.assert_eq("passed on", s.short_tells(), "3 answer 4 per_1 {\"confirm\":true}")
         s.talk_says(3, [.Done(4, .Ok(std.json.Value.parse("{\"taken\":true}")?))], wire.Stamp { n: 5 })
         std.test.assert_eq("taken", s.short(), "over per_1\nTaken ")

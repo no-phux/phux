@@ -111,12 +111,57 @@ test "what a person wants is asked with a number, and its answer comes back with
     assert s.stop(3).contains("_phux/session/stop") && s.answer(4, "q", "{\"confirm\":true}").contains("\"reply\":{\"confirm\":true}")
     let .Done(two, .Ok(result)) = heard_line(mut s, "{\"id\":2,\"result\":{\"entry\":\"e\"}}")? else { assert false; return }
     assert two == 2 && text_at(result, "entry") == Option.Some("e")
-    let .Done(three, .Err(why)) = heard_line(mut s, "{\"id\":3,\"error\":{\"message\":\"no\"}}")? else { assert false; return }
-    assert three == 3 && why == "no"
+    let .Done(three, .Err(no)) = heard_line(mut s, "{\"id\":3,\"error\":{\"message\":\"no\",\"data\":{\"unknown\":true}}}")? else { assert false; return }
+    assert three == 3 && no == TalkNo { why: "no", is_unknown: true }
     let _ = heard_line(mut s, "{\"method\":\"session/update\",\"params\":{\"sessionId\":\"new\",\"update\":{\"sessionUpdate\":\"_phux_state\",\"busy\":true,\"model\":\"m\"}}}")?
     assert s.picture.state.busy && s.picture.state.model == Option.Some("m")
     let .Asks(all) = heard_line(mut s, "{\"method\":\"$QUESTIONS\",\"params\":{\"sessionId\":\"new\",\"questions\":[]}}")? else { assert false; return }
     assert all is .List { .. }
     // Those of another conversation are not this one's.
     assert heard_line(mut s, "{\"method\":\"$QUESTIONS\",\"params\":{\"sessionId\":\"x\",\"questions\":[]}}")? is .Nothing
+}
+
+test "an entry is told whole, and goes by its name" {
+    let s = loading()?
+    let entry = "\"sessionUpdate\":\"_phux_entry\",\"messageId\":\"m\""
+    for line in [
+        updated("{$entry,\"role\":\"user\",\"text\":\"la\\u001b[1mter\",\"final\":true,\"queued\":true}"),
+        updated("{$entry,\"role\":\"assistant\",\"text\":\"so\"}"), chunk_line("agent_message_chunk", "m", " far"),
+        updated("{$entry/x,\"role\":\"system\",\"text\":\"Interrupted\",\"final\":true}".replace("m\"/x", "x\"")),
+        updated("{$entry/t,\"role\":\"tool\",\"tool\":{\"name\":\"shell\",\"summary\":\"ls\",\"status\":\"error\",\"output\":\"no\"},\"final\":true}".replace("m\"/t", "t\"")),
+    ] { assert heard_line(mut s, line)? is .Nothing }
+    let _ = is_loaded_by(mut s)?
+    let all = s.picture.cut().entries
+    assert [(e.id.clone(), e.text.clone(), e.is_final, e.queued) for e in all] == [("am", "so far", false, false), ("sx", "Interrupted", true, false), ("ct", "", true, false), ("um", "later", true, true)]
+    assert all[2].tool == Option.Some(ToolUse { name: "shell", summary: "ls", status: .Error, output: "no" })
+    let _ = heard_line(mut s, updated("{\"sessionUpdate\":\"_phux_drop\",\"messageId\":\"m\"}"))?
+    assert [e.id.clone() for e in s.picture.cut().entries] == ["sx", "ct"]
+    let Result.Err(no) = try heard_line(mut s, updated("{$entry,\"role\":\"root\"}")) else { assert false; return }
+    assert no.why == UNKNOWN_WORDS
+}
+
+test "one that only tells entries is held to the limits of all" {
+    let s = loading()?
+    for i in 0..MOST_ENTRIES + 5 { let _ = heard_line(mut s, updated("{\"sessionUpdate\":\"_phux_entry\",\"messageId\":\"$i\",\"role\":\"user\",\"text\":\"x\"}"))? }
+    let many = s.picture.cut()
+    assert many.entries.len() == MOST_ENTRIES && many.older
+    for i in 0..20 { let _ = heard_line(mut s, updated("{\"sessionUpdate\":\"_phux_entry\",\"messageId\":\"l$i\",\"role\":\"user\",\"text\":${std.json.encode("x".repeat(MOST_TEXT + 9))}}"))? }
+    let large = s.picture.cut()
+    assert std.json.encode(large).len() <= MOST_CUT && large.entries[large.entries.len() - 1].truncated
+}
+
+test "an agent is away until something newer is said, and what was said stays" {
+    let s = loading()?
+    let state = "\"sessionUpdate\":\"_phux_state\""
+    for line in [chunk_line("user_message_chunk", "1", "hi"), updated("{$state,\"away\":\"it is\\n off\",\"older\":true}")] { let _ = heard_line(mut s, line)? }
+    let _ = is_loaded_by(mut s)?
+    assert s.picture.state.phase == .Away && s.picture.state.why == Option.Some("it is off") && s.picture.cut().older
+    let _ = heard_line(mut s, chunk_line("user_message_chunk", "2", "back"))?
+    assert s.picture.state.phase == .Live && s.picture.state.why is .None && said_in(mut s).len() == 2
+    let _ = heard_line(mut s, updated("{$state,\"away\":\"off\",\"busy\":false}"))?
+    assert s.picture.state.phase == .Away
+    let _ = heard_line(mut s, updated("{$state,\"away\":null}"))?
+    assert s.picture.state.phase == .Live
+    let Result.Err(no) = try heard_line(mut s, updated("{$state,\"over\":\"it is gone\"}")) else { assert false; return }
+    assert no == TalkOver { why: REFUSED_TALK, says: .Some("it is gone") } && said_in(mut s).len() == 2
 }

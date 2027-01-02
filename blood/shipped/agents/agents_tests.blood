@@ -24,7 +24,3 @@ test "all of them can be read, and each is known by its name" {
     assert book.kind_of("claude") == Option.Some("claude") && book.kind_of("Codex") == Option.Some("codex")
     assert book.kind_of("zsh") is .None && book.name_of("nobody") == "nobody"
 }
-
-test "phux reads the talks itself of whoever says where its service is found" {
-    assert is_read_here("opencode") && !is_read_here("claude") && !is_read_here("nobody")
-}

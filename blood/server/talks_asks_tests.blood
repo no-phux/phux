@@ -43,3 +43,38 @@ test "an agent that waits is looked for until it goes on" {
     s.clock += 2 * SEEKS_NS
     assert s.looks_for().is_empty() && s.until() is .None
 }
+
+test "an answer reaches only the agent that asked, while it is in front" {
+    let asks = std.json.Value.parse("[{\"id\":\"per_1\",\"title\":\"May it?\",\"form\":\"confirm\",\"answerable\":true}]")?
+    let can: Vec<str> = ["tell", "stop", "answer"]
+    for (found, why) in [(TalkFound.Away, NOT_IN_FRONT), (talk_place(can, 41), "the agent was started again")] {
+        let s = with_talk()
+        s.told(.OutputWatched(creator.OutputWatched { generation: TALK_MAKER, block: talk_key(2), run: TALK_RUN, output: agents.TALK_OUTPUT, watched: true }), wire.Stamp { n: 5 })
+        s.finds(talk_place(can))
+        s.talk_says(3, [.Asks(asks.clone())], wire.Stamp { n: 500 })
+        let _ = s.short_tells()
+        let _ = s.short()
+        s.told(answer_to("per_1", 501, 1)?, wire.Stamp { n: 5 })
+        s.finds(found)
+        assert s.short().contains("Refused $why")
+        assert !s.short_tells().contains("answer")
+    }
+}
+
+test "an agent with a server of its own is only seen in its terminal, and that says why" {
+    let s = with_talk()
+    s.told(call_of("tell", talk_key(1), 1), wire.Stamp { n: 5 })
+    s.finds(.OwnServer)
+    std.test.assert_eq("says why", s.short(), "1: Refused: $OWN_SERVER")
+    assert s.all[0].log.offer == Option.Some(agents.TalkOffer { why: .Some(OWN_SERVER) })
+    assert has_flag(["opencode", "--server=http://x"], ["--server"]) && has_flag(["opencode", "--standalone"], ["--server", "--standalone"])
+    assert !has_flag(["--server", "--serverless", "a--server"], ["--server"]) && !has_flag([], ["--server"])
+}
+
+test "what a program says it may have done is not known" {
+    let s = with_talk()
+    for n in 1..3u64 { s.told(call_of("tell", talk_key(1), n), wire.Stamp { n: 5 }) }
+    s.finds(talk_place(["tell"]))
+    s.talk_says(3, [.Done(4, .Err(agents.TalkNo { why: "the connection ended", is_unknown: true })), .Done(5, .Err(agents.TalkNo { why: "no" }))], wire.Stamp { n: 5 })
+    std.test.assert_eq("both", s.short(), "1: Unknown: the connection ended\n2: Refused: no")
+}
