@@ -87,6 +87,7 @@ enum { kCVPixelFormatType_32BGRA = 0x42475241, SCStreamOutputTypeScreen = 0, NSA
     CALL(size_t, CVPixelBufferGetWidth, CVPixelBufferRef) \
     CALL(size_t, CVPixelBufferGetHeight, CVPixelBufferRef) \
     CALL(int32_t, VTCreateCGImageFromCVPixelBuffer, CVPixelBufferRef, CFDictionaryRef, CGImageRef *) \
+    CALL(unsigned char, AXIsProcessTrusted, void) \
     CALL(AXUIElementRef, AXUIElementCreateApplication, int32_t) \
     CALL(int32_t, AXUIElementCopyAttributeValue, AXUIElementRef, CFStringRef, CFTypeRef *) \
     CALL(int32_t, AXUIElementSetAttributeValue, AXUIElementRef, CFStringRef, CFTypeRef) \
