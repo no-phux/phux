@@ -83,10 +83,10 @@ priv fn Link.takes_back(mut l: Link, of: Found, ask: AskRef) -> AskState needs {
 }
 
 /// Ctrl-C and what else ends a command, held back from before something is asked. Under `nohup` a terminal that is gone
-/// ends nothing.
-pub fn held() -> std.sys.SignalWatcher needs { phux.Io, terminal.Sys } fails { phux.Refusal } {
-    let all: Vec<std.sys.Signal> = [.Int, .Term]
-    if !terminal.ignores(std.sys.Signal.Hup.number()) { all.push(.Hup) }
+/// ends nothing. Whoever did not ask only has the question taken back at Ctrl-C.
+pub fn held(asks: bool = true) -> std.sys.SignalWatcher needs { phux.Io, terminal.Sys } fails { phux.Refusal } {
+    let all: Vec<std.sys.Signal> = if asks { [.Int, .Term] } else { [.Int] }
+    if asks && !terminal.ignores(std.sys.Signal.Hup.number()) { all.push(.Hup) }
     std.sys.Signals.open(all) ?? { fail phux.refused("cli_error", "signals cannot be watched", "", 1) }
 }
 

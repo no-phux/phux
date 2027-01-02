@@ -86,7 +86,7 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io, terminal.Sys } fail
     if !c.wait { return asks(c, mut out, mut l, of)? }
     // Before it is asked, so that its end is not missed, and no signal leaves it behind.
     l.watch(of.session)?
-    let stopped = phux.link.held()?
+    let stopped = phux.link.held(c.question is .Some(_))?
     let code = try waits(c, mut out, mut l, of, until, stopped)
     std.sys.Signals.close(move stopped) ?? {}
     code?
