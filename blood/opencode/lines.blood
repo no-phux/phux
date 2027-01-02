@@ -1,0 +1,137 @@
+/// The lines of phux and to it: ACP with the additions of docs/plugin-talks.md.
+namespace opencode
+
+priv const NO_METHOD: i64 = -32601
+priv const DID_NOT: i64 = -32000
+
+/// Does all that came, and then what is due. Gives when to come again.
+pub fn Talk.turn(mut t: Talk) -> u64 needs { Far } {
+    while true {
+        if t.wires.next_line() is .Some(line) { t.hears(line) } else if t.wires.next_heard() is .Some(heard) { t.takes(heard) } else if t.is_due() { t.joins() } else { break }
+        t.gives()
+    }
+    t.joins_at ?? Far.now() + 60_000
+}
+
+pub fn Talk.is_due(t: Talk) -> bool needs { Far } { if t.joins_at is .Some(at) { Far.now() >= at } else { false } }
+
+// ---- What phux says ----
+
+pub fn Talk.hears(mut t: Talk, line: Line) needs { Far } {
+    let v = std.json.Value.parse(line.text) ?? { return }
+    let (id, params) = (part_in(v, "id"), part_in(v, "params"))
+    let .Some(method) = text_in(v, "method") else { return }
+    match method {
+        "initialize" => t.results(id, "{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}"),
+        "session/load" => t.loads(id, params),
+        "_phux/session/tell" | "_phux/session/stop" | "_phux/session/answer" => if t.stands == .Waits { t.early.push(line.clone()) } else { t.does(method, id, params, line.at) },
+        _ => if !id.is_null() { t.errors(id, NO_METHOD, "Method not found", false) },
+    }
+}
+
+/// Phux wants to have all that was said.
+pub fn Talk.loads(mut t: Talk, id: std.json.Value, params: std.json.Value) needs { Far } {
+    let is_first = t.stands == .Waits
+    t.load = id.clone()
+    t.stands = .Loads
+    if !is_first { return }
+    t.root = text_in(params, "sessionId") ?? ""
+    t.begins = begins_of(part_in(part_in(part_in(params, "_meta"), "phux"), "fresh"))
+    for line in std.mem.take(mut t.early) { t.hears(line) }
+    t.joins()
+}
+
+pub fn Talk.does(mut t: Talk, method: str, id: std.json.Value, params: std.json.Value, at: u64) needs { Far } {
+    let done = try t.wanted(method, params, at)
+    match done { .Ok(result) => t.results(id, result), .Err(no) => t.errors(id, DID_NOT, no.why, no.is_unknown) }
+}
+
+pub fn Talk.wanted(mut t: Talk, method: str, params: std.json.Value, at: u64) -> str needs { Far } fails { No } {
+    if t.refused is .Some(why) { fail No { why: why.clone() } }
+    match method {
+        "_phux/session/tell" => "{\"entry\":${quoted(t.tell(text_in(params, "operation") ?? "", text_in(params, "text") ?? "", at)?)}}",
+        "_phux/session/stop" => "{\"stopped\":${t.stop(at)?}}",
+        _ => "{\"taken\":${t.answer(text_in(params, "id") ?? "", part_in(params, "reply"), at)?}}",
+    }
+}
+
+// ---- What phux is told ----
+
+pub fn Talk.says(mut t: Talk, line: str) needs { Far } { Far.says(mut t.wires, "{\"jsonrpc\":\"2.0\",$line}") }
+pub fn Talk.results(mut t: Talk, id: std.json.Value, result: str) needs { Far } { t.says("\"id\":${id.encode()},\"result\":$result") }
+
+pub fn Talk.errors(mut t: Talk, id: std.json.Value, code: i64, why: str, is_unknown: bool) needs { Far } {
+    let more = if is_unknown { ",\"data\":{\"unknown\":true}" } else { "" }
+    t.says("\"id\":${id.encode()},\"error\":{\"code\":$code,\"message\":${quoted(why)}$more}")
+}
+
+pub fn Talk.notes(mut t: Talk, method: str, more: str) needs { Far } { t.says("\"method\":${quoted(method)},\"params\":{\"sessionId\":${quoted(t.root)}$more}") }
+
+/// `more` are the other fields, each with its comma before it.
+pub fn Talk.updates(mut t: Talk, kind: str, more: str) needs { Far } { t.notes("session/update", ",\"update\":{\"sessionUpdate\":${quoted(kind)}$more}") }
+
+/// Tells what is new.
+pub fn Talk.gives(mut t: Talk) needs { Far } {
+    match t.stands {
+        .Waits | .Changed => return,
+        .Loads => if t.refused is .Some(why) { t.stands = .Loaded; return t.errors(t.load.clone(), DID_NOT, why, false) } else { t.gives_all() },
+        .Loaded => if t.is_new {
+            t.stands = .Changed
+            return t.notes("_phux/session/changed", "")
+        } else { t.gives_changes() },
+    }
+    let asked = t.asks.json()
+    if asked != t.asked { t.notes("_phux/session/questions", ",\"questions\":$asked"); t.asked = asked }
+}
+
+pub fn Talk.gives_all(mut t: Talk) needs { Far } {
+    let all = t.picture.cut()
+    for entry in all.entries { t.gives_entry(entry) }
+    if all.older { t.updates("_phux_state", ",\"older\":true") }
+    t.gives_state(all.state)
+    t.results(t.load.clone(), "{}")
+    t.stands = .Loaded
+    t.is_new = false
+    // They are told again, as phux may have forgotten them.
+    t.asked = ""
+}
+
+pub fn Talk.gives_changes(mut t: Talk) needs { Far } {
+    loop {
+        let all = t.picture.changes()
+        if all.is_empty() { return }
+        for one in all {
+            match one {
+                .Put(entry) => t.gives_entry(entry),
+                .Add(more) => t.gives_text(more),
+                .Drop(id) => t.updates("_phux_drop", ",\"messageId\":${quoted(id)}"),
+                .Older(is) => t.updates("_phux_state", ",\"older\":$is"),
+                .State(_) => {},
+            }
+        }
+        // Last: whatever comes behind it says that the agent is there.
+        for one in all { if one is .State(state) { t.gives_state(state) } }
+    }
+}
+
+pub fn Talk.gives_entry(mut t: Talk, e: agents.Entry) needs { Far } {
+    let role = match e.role { .User => "user", .Assistant => "assistant", .Thinking => "thinking", .Tool => "tool", .System => "system" }
+    let tool = if e.tool is .Some(used) { ",\"tool\":${std.json.encode(used)}" } else { "" }
+    t.updates("_phux_entry", ",\"messageId\":${quoted(e.id)},\"role\":\"$role\",\"text\":${quoted(e.text)},\"final\":${e.is_final},\"queued\":${e.queued},\"truncated\":${e.truncated}$tool")
+}
+
+/// Only what the agent says or thinks grows.
+pub fn Talk.gives_text(mut t: Talk, more: agents.AddText) needs { Far } {
+    let entry = t.picture.get(more.id) ?? { return }
+    let kind = if entry.role == .Thinking { "agent_thought_chunk" } else { "agent_message_chunk" }
+    t.updates(kind, ",\"messageId\":${quoted(more.id)},\"content\":{\"type\":\"text\",\"text\":${quoted(more.text)}}")
+}
+
+pub fn Talk.gives_state(mut t: Talk, state: agents.TalkState) needs { Far } {
+    if state.title is .Some(title) { t.updates("session_info_update", ",\"title\":${quoted(title)}") }
+    let more = ",\"busy\":${state.busy}"
+    if state.agent is .Some(agent) { more.push(",\"agent\":${quoted(agent)}") }
+    if state.model is .Some(model) { more.push(",\"model\":${quoted(model)}") }
+    if state.why is .Some(why) { more.push(",\"${if state.phase == .Refused { "over" } else { "away" }}\":${quoted(why)}") }
+    t.updates("_phux_state", more)
+}

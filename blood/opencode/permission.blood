@@ -1,0 +1,152 @@
+/// What the agent may not do without a yes, and all of it for the person who is to say that.
+///
+/// OpenCode names in `resources` what is asked, and that is not the whole: a change is in the `metadata`, and a `cd` in a
+/// command is in neither. The rest is found where its own terminal program finds it, in the use of the tool that `source`
+/// names.
+///
+/// The body says in its first lines what it is about, one thing in each. Behind the first empty line stands what would be
+/// done, as it is: the change, the command, or what a tool is given.
+namespace opencode
+
+/// The most bytes in the list of what "always" allows. Longer, nobody reads it.
+priv const MOST_SAVED: u64 = 2 * 1024
+/// What asks for a change of files.
+priv const EDIT: str = "edit"
+
+pub struct Permission {
+    id: str,
+    pub session: str,
+    action: str,
+    resources: Vec<str>,
+    save: Vec<str>,
+    message: Option<str>,
+    metadata: std.json.Value,
+    source: std.json.Value,
+}
+
+/// Where the use of a tool stands that asks.
+pub struct Source { pub message: str, pub id: str }
+
+/// What OpenCode says in other places of what is asked.
+pub struct Around {
+    /// The use of the tool that asks, as the message has it.
+    pub called: Option<std.json.Value> = .None,
+    /// The directory of the session.
+    pub directory: Option<str> = .None,
+}
+
+/// What is asked, whole.
+priv struct Shown { about: Vec<str>, does: str }
+
+pub fn permission_of(v: std.json.Value) -> Option<Permission> {
+    .Some(Permission {
+        id: text_in(v, "id")?, session: text_in(v, "sessionID")?, action: text_in(v, "action")?, resources: texts_in(v, "resources"), save: texts_in(v, "save"),
+        message: text_in(v, "message"), metadata: part_in(v, "metadata"), source: part_in(v, "source"),
+    })
+}
+
+/// Where the rest of it is to be looked for. A change is all here.
+pub fn Permission.source(p: Permission) -> Option<Source> {
+    if p.action == EDIT || text_in(p.source, "type")? != "tool" { return .None }
+    .Some(Source { message: text_in(p.source, "messageID")?, id: text_in(p.source, "id")? })
+}
+
+priv fn is_shell(called: str) -> bool { called == "shell" || called == "bash" }
+
+/// Whether it is about a command, which runs in the directory of its session.
+pub fn Permission.is_shell(p: Permission) -> bool { is_shell(p.action) }
+
+/// What says no to it.
+pub fn Permission.rejection(p: Permission) -> Sent { sent(p.session, "permission", p.id, decides(REJECT)) }
+
+/// It as a question. `child` when one asks that the agent started.
+pub fn Permission.question(p: Permission, around: Around, child: bool) -> Option<Question> {
+    let _ = wire.AskId.new(p.id) ?? { return .None }
+    let options: Vec<wire.AskOption> = [wire.AskOption { id: ONCE, label: "Allow once" }]
+    let saved = std.text.join([plain(what) for what in p.save], ", ")
+    if !saved.is_empty() && saved.len() <= MOST_SAVED { options.push(wire.AskOption { id: ALWAYS, label: "Always allow", note: .Some(saved) }) }
+    options.push(wire.AskOption { id: REJECT, label: "Reject" })
+    let shown = p.shown(around)
+    let body: Option<str> = if shown is .Some(all) { all.body(p.message, child) } else { .None }
+    .Some(whole(Question { id: p.id.clone(), title: name("Allow ${p.action}?"), body, form: .Choice(wire.AskFormChoice { options, many: false, custom: false }), answerable: shown is .Some(_) }))
+}
+
+/// All that it would do, or None when a part of that is not known.
+priv fn Permission.shown(p: Permission, around: Around) -> Option<Shown> {
+    if p.is_shell() { return p.command(around) }
+    let about = [in_a_line(what) for what in p.resources if !what.trim().is_empty()]
+    .Some(Shown { about, does: if p.action == EDIT { p.change()? } else { p.given(around)? } })
+}
+
+/// The change of every file.
+priv fn Permission.change(p: Permission) -> Option<str> {
+    if changes_in(items_in(p.metadata, "files")) is .Some(all) { return .Some(all) }
+    some(text_in(p.metadata, "diff")?)
+}
+
+/// All of each file's change is there, or none is shown.
+priv fn changes_in(files: Vec<std.json.Value>) -> Option<str> {
+    let all: Vec<str> = []
+    for file in files { all.push(changed(file)?) }
+    some(std.text.join(all, "\n"))
+}
+
+priv fn changed(v: std.json.Value) -> Option<str> {
+    let (file, status, patch) = (text_in(v, "file")?, text_in(v, "status")?, some(text_in(v, "patch")?)?)
+    let lines = number_in(v, "additions")? + number_in(v, "deletions")?
+    if std.text.lines(patch).any({ line => line.starts_with("@@") }) { return .Some(patch) }
+    // It is moved, or it was or becomes empty.
+    if lines == 0 { .Some("$patch$file: $status, with no line changed\n") } else { .None }
+}
+
+/// The command as the shell gets it, and where. What is in `resources` is taken out of it, so a command without that is
+/// another one: a plugin may have changed it.
+priv fn Permission.command(p: Permission, around: Around) -> Option<Shown> {
+    let input: std.json.Value = .Null
+    if around.called is .Some(called) { if is_shell(text_in(called, "name") ?? "") { input = input_of(called) ?? .Null } }
+    // One that nobody watches is asked for without a tool.
+    let command = some(text_in(input, "command") ?? text_in(p.metadata, "command")?)?
+    if !p.resources.all({ part => command.contains(part) }) { return .None }
+    let own = text_in(input, "workdir")
+    let directory = if own is .Some(at) {
+        if at.starts_with("/") || at.starts_with("~") { in_a_line(at) } else { "${in_a_line(at)}, from ${in_a_line(around.directory?)}" }
+    } else { in_a_line(around.directory?) }
+    .Some(Shown { about: ["Directory: $directory"], does: command })
+}
+
+/// What the tool is given, once that is all there.
+priv fn input_of(called: std.json.Value) -> Option<std.json.Value> {
+    let state = part_in(called, "state")
+    let input = part_in(state, "input")
+    if text_in(state, "status")? != "streaming" && input is .Object { .. } { .Some(input) } else { .None }
+}
+
+/// What a tool is given, each part in a line of its own.
+priv fn Permission.given(p: Permission, around: Around) -> Option<str> {
+    let all: Vec<(str, std.json.Value)> = []
+    let has_more = !p.metadata.is_null()
+    let more = if has_more { fields_of(p.metadata)? } else { [] }
+    // What a tool of another server is given stands one deeper.
+    if fields_of(part_in(p.metadata, "input")) is .Some(input) {
+        more.retain { one => one.0 != "input" }
+        all.append_cloned(input)
+    }
+    all.append_cloned(more)
+    if !p.source.is_null() { all.append_cloned(fields_of(input_of(around.called.clone()?)?)?) }
+    let lines: Vec<str> = []
+    for (key, value) in all {
+        let line = "${in_a_line(key)}: ${value.as_str() ?? value.encode()}"
+        if !lines.contains(line) { lines.push(line) }
+    }
+    .Some(std.text.join(lines, "\n"))
+}
+
+priv fn Shown.body(s: Shown, message: Option<str>, child: bool) -> Option<str> {
+    let lines: Vec<str> = []
+    if child { lines.push("Asked by an agent that this one started") }
+    if message is .Some(said) { if some(in_a_line(said)) is .Some(line) { lines.push(line) } }
+    lines.append_cloned(s.about)
+    let does = s.does.trim_end()
+    if !does.is_empty() { lines.push(""); lines.push(plain(does)) }
+    some(std.text.join(lines, "\n"))
+}

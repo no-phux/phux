@@ -27,8 +27,15 @@ priv fn Within.after(w: Within, c: u32) -> (Within, bool) {
 }
 
 /// `text` without escape sequences and control characters. Newlines and tabs stay.
-pub fn clean(text: str) -> str {
-    let (out, at): (std.bytes.Bytes, Within) = (std.bytes.Bytes.new(), .Text)
+pub fn clean(text: str) -> str { let c = Cleaner {}; c.push(text) }
+
+/// The same for a text that comes in pieces: a sequence can begin in one and end in the next.
+pub struct Cleaner { priv at: Within = .Text }
+
+pub fn Cleaner.new() -> Cleaner { Cleaner {} }
+
+pub fn Cleaner.push(mut c: Cleaner, text: str) -> str {
+    let (out, at) = (std.bytes.Bytes.new(), c.at)
     let bytes = std.bytes.of_str(text)
     let i: u64 = 0
     while i < bytes.len() {
@@ -41,6 +48,7 @@ pub fn clean(text: str) -> str {
         if stays { out.push_bytes(bytes[i..i + len]) }
         i += len
     }
+    c.at = at
     std.text.from_utf8_lossy(out.view_of())
 }
 

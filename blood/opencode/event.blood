@@ -1,0 +1,132 @@
+/// What OpenCode's stream of events says, as far as a talk needs it.
+namespace opencode
+
+/// Something that happened in a session.
+pub struct Event {
+    pub session: str,
+    /// The number that OpenCode gave it there. Some numbers are never told.
+    pub number: Option<u64> = .None,
+    pub what: What,
+}
+
+pub enum What {
+    /// It began, and this one began it.
+    Created(Option<str>),
+    Deleted,
+    Title(str),
+    Agent(str),
+    Model(str),
+    /// The agent works now.
+    Works,
+    /// It does not any more. When that is not `well`, a message says why.
+    Rests { well: bool },
+    /// Something waits for the agent.
+    Waits(agents.Entry),
+    Taken(str),
+    Cancelled(str),
+    /// A message of the agent began.
+    Step { agent: Option<str>, model: Option<str> },
+    /// A text or a thought began.
+    Began { id: str, role: agents.TalkRole },
+    More { id: str, text: str },
+    /// It is all there: this is the whole text.
+    Ended { id: str, role: agents.TalkRole, text: str },
+    Tool { id: str, called: str },
+    Called { id: str, summary: str },
+    Gave { id: str, status: agents.ToolStatus, output: str },
+    Retries { message: str, why: str },
+    /// The entry of this name says something that is over.
+    Past(str),
+    /// Messages came that only a new reading of the newest gives.
+    Newest,
+    /// Messages went, so all has to be read.
+    All,
+    Asks(Permission),
+    AsksForm(Form),
+    /// The question of this name is over.
+    Answered(str),
+    /// Nothing that a talk shows.
+    Nothing,
+}
+
+/// One event, or None for one that is of no session.
+pub fn event_of(line: str) -> Option<Event> {
+    let v = std.json.Value.parse(line) ?? { return .None }
+    let (kind, data) = (text_in(v, "type")?, part_in(v, "data"))
+    if kind == "form.created" { let form = form_of(part_in(data, "form"))?; return .Some(Event { session: form.session.clone(), what: .AsksForm(form) }) }
+    .Some(Event { session: text_in(data, "sessionID")?, number: number_in(part_in(v, "durable"), "seq"), what: what_of(kind, data) ?? .Nothing })
+}
+
+/// Whether the stream says that nothing is missed from here on.
+priv fn is_connected(line: str) -> bool { text_in(std.json.Value.parse(line) ?? { return false }, "type") == Option.Some("server.connected") }
+
+/// Whether a talk with `root` may need it, before anybody knows whose session it is of.
+pub fn Event.matters_to(e: Event, root: str) -> bool {
+    e.session == root || (e.what is .Created(_) || e.what is .Works || e.what is .Rests { .. } || e.what is .Asks(_) || e.what is .AsksForm(_) || e.what is .Answered(_))
+}
+
+priv fn what_of(kind: str, data: std.json.Value) -> Option<What> {
+    if plain_what(kind) is .Some(what) { return .Some(what) }
+    if kind == "permission.asked" { return .Some(.Asks(permission_of(data)?)) }
+    if kind == "permission.replied" { return .Some(.Answered(text_in(data, "requestID")?)) }
+    if kind == "form.replied" || kind == "form.cancelled" { return .Some(.Answered(text_in(data, "id")?)) }
+    if kind.starts_with("session.tool.") { return tool_what(kind[13..], data) }
+    if kind.starts_with("session.text.") { return text_what(kind[13..], .Assistant, data) }
+    if kind.starts_with("session.reasoning.") { return text_what(kind[18..], .Thinking, data) }
+    session_what(kind, data)
+}
+
+/// Those that say it with their name alone.
+priv fn plain_what(kind: str) -> Option<What> {
+    match kind {
+        "session.deleted" => .Some(.Deleted),
+        "session.execution.started" => .Some(.Works),
+        "session.execution.succeeded" => .Some(.Rests { well: true }),
+        "session.execution.failed" | "session.execution.interrupted" => .Some(.Rests { well: false }),
+        "session.synthetic" | "session.skill.activated" | "session.shell.started" | "session.shell.ended" | "session.compaction.started" | "session.compaction.ended" | "session.compaction.failed" => .Some(.Newest),
+        "session.revert.staged" | "session.revert.cleared" | "session.revert.committed" | "session.message.content.updated" => .Some(.All),
+        _ => .None,
+    }
+}
+
+priv fn session_what(kind: str, data: std.json.Value) -> Option<What> {
+    match kind {
+        "session.created" => .Some(.Created(text_in(data, "parentID"))),
+        "session.renamed" => .Some(.Title(text_in(data, "title")?)),
+        "session.agent.selected" => .Some(.Agent(text_in(data, "agent")?)),
+        "session.model.selected" => .Some(.Model(model_in(data)?)),
+        "session.inbox.enqueued" => .Some(.Waits(waiting(part_in(data, "item"), text_in(data, "inboxID")?)?)),
+        "session.inbox.delivered" => .Some(.Taken(text_in(data, "inboxID")?)),
+        "session.inbox.cancelled" => .Some(.Cancelled(text_in(data, "inboxID")?)),
+        "session.step.started" => .Some(.Step { agent: text_in(data, "agent"), model: model_in(data) }),
+        "session.step.first-token" | "session.step.failed" | "session.step.ended" => .Some(.Past(retrying_id(text_in(data, "assistantMessageID")?))),
+        "session.retry.scheduled" => .Some(.Retries { message: text_in(data, "assistantMessageID")?, why: why_in(data)? }),
+        _ => .None,
+    }
+}
+
+priv fn text_what(kind: str, role: agents.TalkRole, data: std.json.Value) -> Option<What> {
+    let id = part_id(text_in(data, "assistantMessageID")?, role, number_in(data, "ordinal") ?? 0)
+    match kind {
+        "started" => .Some(.Began { id, role }),
+        "delta" => .Some(.More { id, text: text_in(data, "delta")? }),
+        "ended" => .Some(.Ended { id, role, text: text_in(data, "text")? }),
+        _ => .None,
+    }
+}
+
+priv fn tool_what(kind: str, data: std.json.Value) -> Option<What> {
+    let id = tool_id(text_in(data, "assistantMessageID")?, text_in(data, "id")?)
+    match kind {
+        "input.started" => .Some(.Tool { id, called: text_in(data, "name")? }),
+        "called" => if has_in(data, "input") { .Some(.Called { id, summary: summary(part_in(data, "input")) }) } else { .None },
+        "success" => .Some(.Gave { id, status: .Ok, output: output_in(data) }),
+        "failed" => .Some(.Gave { id, status: .Error, output: output_in(data) }),
+        _ => .None,
+    }
+}
+
+/// What waits for the agent, when a person is to see it.
+priv fn waiting(item: std.json.Value, id: str) -> Option<agents.Entry> {
+    match text_in(item, "type")? { "user" => prompt(part_in(item, "payload"), id, true), "synthetic" => notice(part_in(item, "payload"), id, true), _ => .None }
+}

@@ -1,0 +1,139 @@
+/// A talk with one session of OpenCode, through the API of its background service.
+///
+/// Its terminal program asks the same service, so both show one session, and what is said here is there too. The service
+/// says what happens in a stream that forgets: whoever was not connected has missed it. So a talk listens first and reads
+/// everything after that.
+///
+/// An agent may start others, each in a session of its own. What those ask and whether they work belongs to the talk;
+/// what they say does not.
+namespace opencode
+
+/// How long one request may take. Phux waits 10 s for a word while it loads.
+priv const ANSWERS_WITHIN: u64 = 8_000
+/// Most sessions whose parents are remembered, and most parents that one is looked for under.
+priv const MOST_KNOWN: u64 = 4096
+priv const MOST_DEPTH: u64 = 16
+
+/// Why it goes no further.
+pub struct Over { pub why: str, pub is_last: bool = false }
+
+priv fn gone() -> Over { Over { why: "this session is not there any more", is_last: true } }
+/// Another password may come, but not another right.
+priv fn over_of(f: Failed) -> Over { Over { why: f.why(), is_last: if f is .Refused { status, .. } { status == 403 } else { false } } }
+
+@derive(Copy, Eq)
+priv enum Stands {
+    /// Phux did not say yet which session it wants.
+    Waits,
+    /// It waits for what was said.
+    Loads,
+    Loaded,
+    /// It was told that all is another one now, and asks for that next.
+    Changed,
+}
+
+pub struct Talk {
+    pub wires: Wires = Wires {},
+    /// The session that the talk is with.
+    priv root: str = "",
+    /// How it begins, when it was not there at first.
+    priv begins: Option<Begins> = .None,
+    /// Which sessions belong to it, as far as somebody asked.
+    priv ours: std.BTreeMap<str, bool> = std.BTreeMap.new(),
+    /// Why nothing goes any more.
+    priv refused: Option<str> = .None,
+    /// Messages that are asked for at a time, fewer once that was too large.
+    priv page: u64 = PAGE,
+    priv asks: Asks = Asks {},
+    priv picture: agents.TalkPicture = agents.TalkPicture.new(),
+    priv parts: Parts = Parts {},
+    /// Those of its sessions whose agent works.
+    priv works: Vec<str> = [],
+    /// The number of the last event of the session that had one.
+    priv number: Option<u64> = .None,
+    priv stands: Stands = .Waits,
+    /// The request of phux that waits for what was said.
+    priv load: std.json.Value = .Null,
+    /// What a person wanted before phux named the session.
+    priv early: Vec<Line> = [],
+    /// All was read anew since phux was told.
+    priv is_new: bool = false,
+    /// What was told last of the questions.
+    priv asked: str = "[]",
+    /// When to connect again, and how long to wait the next time.
+    priv joins_at: Option<u64> = .None,
+    priv again: u64 = AGAIN,
+}
+
+// ---- Requests ----
+
+pub fn Talk.ask(mut t: Talk, how: str, path: str, body: str, until: u64) -> str needs { Far } fails { Failed } {
+    // It is still there, however much there is to read.
+    if t.stands == .Loads { t.updates("_phux_state", "") }
+    Far.ask(mut t.wires, how, path, body, std.num.min(until, Far.now() + ANSWERS_WITHIN))?
+}
+
+pub fn Talk.get(mut t: Talk, path: str) -> std.json.Value needs { Far } fails { Failed } {
+    std.json.Value.parse(t.ask("GET", path, "", Far.now() + ANSWERS_WITHIN)?) ?? { fail .Unreadable }
+}
+
+/// How OpenCode answers most questions.
+pub fn Talk.data(mut t: Talk, path: str) -> std.json.Value needs { Far } fails { Failed } {
+    let v = t.get(path)?
+    if !has_in(v, "data") { fail .Unreadable }
+    part_in(v, "data")
+}
+
+/// The same as a list.
+pub fn Talk.list(mut t: Talk, path: str) -> Vec<std.json.Value> needs { Far } fails { Failed } {
+    let v = t.get(path)?
+    if !(part_in(v, "data") is .List { .. }) { fail .Unreadable }
+    items_in(v, "data")
+}
+
+/// The same, or nothing when OpenCode answers but not with that.
+pub fn Talk.if_there(mut t: Talk, path: str) -> std.json.Value needs { Far } fails { Failed } {
+    match try t.data(path) {
+        .Ok(v) => v,
+        .Err(no) => match no { .Refused { .. } | .Unreadable | .TooLarge => .Null, _ => fail no },
+    }
+}
+
+priv fn in_session(session: str, what: str = "") -> str { "/session/${segment(session)}$what" }
+
+// ---- Its sessions ----
+
+pub fn Talk.known(t: Talk, session: str) -> Option<bool> { if session == t.root { .Some(true) } else { t.ours.get_cloned(session) } }
+
+pub fn Talk.know(mut t: Talk, session: str, is_ours: bool) {
+    if t.ours.len() >= MOST_KNOWN { t.ours = std.BTreeMap.new() }
+    let _ = t.ours.insert(session.clone(), is_ours)
+}
+
+/// Whether `session` is the one of this talk, or one that it started.
+pub fn Talk.is_ours(mut t: Talk, session: str) -> bool needs { Far } fails { Failed } {
+    let (path, next, is_ours): (Vec<str>, Option<str>, bool) = ([], .Some(session.clone()), false)
+    while path.len() < MOST_DEPTH {
+        let .Some(one) = next else { break }
+        if t.known(one) is .Some(known) { is_ours = known; break }
+        next = t.parent(one)?
+        path.push(one)
+    }
+    for one in path { t.know(one, is_ours) }
+    is_ours
+}
+
+pub fn Talk.parent(mut t: Talk, session: str) -> Option<str> needs { Far } fails { Failed } {
+    match try t.data(in_session(session)) { .Ok(v) => text_in(v, "parentID"), .Err(no) => if no.is_missing() { .None } else { fail no } }
+}
+
+/// Those of its sessions whose agent works now, itself last.
+pub fn Talk.active(mut t: Talk) -> Vec<str> needs { Far } fails { Failed } {
+    let all: Vec<str> = []
+    let is_root = false
+    for (session, _) in fields_of(t.data("/session/active")?) ?? { fail .Unreadable } {
+        if session == t.root { is_root = true } else if t.is_ours(session)? { all.push(session.clone()) }
+    }
+    if is_root { all.push(t.root.clone()) }
+    all
+}
