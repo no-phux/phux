@@ -122,7 +122,11 @@ async function words(p: Person): Promise<void> {
     has("the word alone", (await p.does("alone", ...args)).out, `${given}\n`);
   }
   same("no action of it", (await p.phux(["alone", "nothing"])).code, 2);
-  has("the help of its word", (await p.does("alone", "--help")).out, "Without an action it runs show");
+  has(
+    "the help of its word",
+    (await p.does("alone", "--help")).out,
+    "Without an action it runs show",
+  );
   await p.does("plugin", "unlink", "example.alone");
 
   const bad = await p.phux(["plugin", "link", plugin(p, "example.bad", "Bad Word")]);
