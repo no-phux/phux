@@ -13,8 +13,9 @@ struct AgentEntry: TimelineEntry {
     let date: Date
     /// Nil until the app has connected once on this phone.
     let presence: AgentPresence?
+    var stale: Bool { presence.map { date >= $0.staleDate } ?? false }
     var relevance: TimelineEntryRelevance? {
-        presence.map { TimelineEntryRelevance(score: Float($0.waiting)) }
+        presence.map { TimelineEntryRelevance(score: stale ? 0 : Float($0.waiting)) }
     }
 }
 
@@ -30,16 +31,22 @@ struct AgentProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (AgentEntry) -> Void) {
         completion(AgentEntry(date: .now, presence: AgentPresenceStore.read() ?? (context.isPreview ? Self.sample : nil)))
     }
-    /// The app reloads this kind when its agents move; between, nothing does.
+    /// The app reloads this kind when its agents move; between, what it
+    /// said only grows old.
     func getTimeline(in _: Context, completion: @escaping (Timeline<AgentEntry>) -> Void) {
-        completion(Timeline(entries: [AgentEntry(date: .now, presence: AgentPresenceStore.read())], policy: .never))
+        let now = AgentEntry(date: .now, presence: AgentPresenceStore.read())
+        var entries = [now]
+        if let presence = now.presence, !now.stale {
+            entries.append(AgentEntry(date: presence.staleDate, presence: presence))
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
 struct AgentWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: AgentPresenceStore.widgetKind, provider: AgentProvider()) { entry in
-            AgentWidgetView(presence: entry.presence)
+            AgentWidgetView(presence: entry.presence, stale: entry.stale)
                 .containerBackground(.background, for: .widget)
                 .widgetURL(entry.presence?.link ?? AgentPresence.inbox)
         }
@@ -53,6 +60,7 @@ struct AgentWidget: Widget {
 struct AgentWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let presence: AgentPresence?
+    let stale: Bool
 
     var body: some View {
         switch family {
@@ -63,7 +71,7 @@ struct AgentWidgetView: View {
                 AccessoryWidgetBackground()
                 VStack(spacing: 2) {
                     eyes.frame(height: 13)
-                    if let presence, !presence.quiet { Count(presence: presence, stale: false) }
+                    if let presence, !presence.quiet { Count(presence: presence, stale: stale) }
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -94,7 +102,7 @@ struct AgentWidgetView: View {
     }
 
     private var eyes: some View {
-        presence.map { FoxEyes($0) } ?? FoxEyes(.asleep)
+        presence.map { FoxEyes($0, stale: stale) } ?? FoxEyes(.asleep)
     }
 
     @ViewBuilder private var asOf: some View {
@@ -103,7 +111,7 @@ struct AgentWidgetView: View {
 
     @ViewBuilder private var headline: some View {
         if let presence, !presence.quiet {
-            Headline(presence: presence)
+            Headline(presence: presence, stale: stale)
         } else {
             Text(verbatim: words).font(.headline)
         }
@@ -111,6 +119,6 @@ struct AgentWidgetView: View {
 
     private var words: String {
         guard let presence else { return "Open phux" }
-        return presence.quiet ? "All quiet" : presence.headline
+        return presence.quiet ? "All quiet" : presence.headline(stale: stale)
     }
 }
