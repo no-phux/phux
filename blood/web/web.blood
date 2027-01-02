@@ -16,6 +16,10 @@ priv struct Tab {
     anew: bool = false,
     /// What the server said last was not looked at yet.
     greeted: bool = false,
+    /// Knows which keys the server has taken. Between the two are `phux web` and a network.
+    typing: bphux.net.Typing = bphux.net.Typing { on: true },
+    /// The person asked for this connection, and its session did not show yet: a line that they type is a new one.
+    asked: bool = false,
     /// More than what programs printed is to be drawn.
     whole: bool = true,
     /// When the clock was last drawn, in its seconds.
@@ -113,8 +117,9 @@ pub fn hear(handle: u64, frame: [u8], now_ns: u64) -> bool {
     try {
         // A message is a frame, neither more nor less.
         if frame.len() < 5 || bphux.frame_len(frame, 0)? != .Some(frame.len() - 4) { return false }
-        // It says that the server is there, and has said so by coming.
-        if frame[4] == bphux.PONG { return true }
+        // It says that the server is there, and how much of what was typed is too.
+        if frame[4] == bphux.PONG { t.typing.answered(bphux.uint(frame[5..], 1), mut t.core.out, now_ns); return true }
+        if frame[4] == bphux.HELLO_OK { t.typing.greets(bphux.server.had_come(frame[5..])) }
         t.core.apply(frame[4], frame[5..])?
         if frame[4] == bphux.HELLO_OK { t.greeted = true; t.learn() }
         true
@@ -168,17 +173,27 @@ pub fn lost(handle: u64, tries: u32) {
     let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
     defer std.hot.box_put<Tab>(handle, move t)
     if t.core.client.connection is .Ended { .. } { return }
-    if !(t.core.client.connection is .Lost { .. }) { t.core.line_over() }
+    if !(t.core.client.connection is .Lost { .. }) { t.typing.lost(); t.core.line_over() }
     let why = if t.core.restarts { "the server is starting again" } else { "the connection is gone" }
     t.core.client.connection = .Lost { why, tries: tries.to_u64() }
     t.whole = true
 }
 
-/// There is a new connection. What the person saw stays until the server has said more.
+/// There is a new connection. What the person saw stays until the server has said more. `asked`: the page was over, and
+/// the person wanted it back.
 @export("phux_again")
-pub fn again(handle: u64, seed: [u8], now_ns: u64) {
+pub fn again(handle: u64, seed: [u8], asked: bool, now_ns: u64) {
     let .Some(t) = std.hot.try_box_take<Tab>(handle) else { return }
     defer std.hot.box_put<Tab>(handle, move t)
+    // A connection that was left for another session had sent all. Any other may have taken keys with it.
+    if t.anew || t.core.go is .Some(_) { t.typing.anew() } else { t.typing.lost() }
+    t.typing.unsent += t.core.left_behind()
+    if asked {
+        t.asked = true
+        // The line that waited is over too.
+        t.typing.unsent += t.core.drop_typed()
+        if t.input.start_over() { t.typing.unsent += 1 }
+    }
     t.anew = false
     t.greeted = false
     let link = std.mem.take(mut t.core.link)
@@ -216,6 +231,7 @@ pub fn step(handle: u64, now_ns: u64, local_secs: i64) -> u32 {
     if std.mem.take(mut t.core.opening) is .Some(o) { t.open_page(o) }
     t.paint(local_secs)
     t.core.contents_shown()
+    t.typing.leaves(mut t.core.out, !(t.core.client.connection is .Lost { .. }), now_ns)
     t.send.push_bytes(t.core.out.view_of())
     t.core.out.clear()
     t.state()
@@ -225,11 +241,25 @@ pub fn step(handle: u64, now_ns: u64, local_secs: i64) -> u32 {
 priv fn Tab.act(mut t: Tab) {
     let now = t.core.now_ns
     if t.input.wake(t.core.client) is .Some(at) { if now >= at { for a in t.input.tick(t.core.client, now) { t.core.act(a); t.whole = true } } }
+    if t.core.placed { t.leave_out() }
     while t.core.placed && t.core.go is .None && t.input.next(t.core.client, t.screen, now) is .Some(acts) {
         // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
         if acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || t.reads_back() { t.whole = true }
         for a in acts { t.core.act(a) }
     }
+}
+
+/// When keys were lost with the connection, or are for a program that is gone, the rest of their line goes nowhere
+/// either: the end of a command must not run without its start.
+priv fn Tab.leave_out(mut t: Tab) {
+    let lost = !std.mem.take(mut t.typing.said).is_empty()
+    let other = std.mem.take(mut t.core.other_program)
+    let any = lost || other == .Some(true)
+    if !std.mem.replace(mut t.asked, false) {
+        if lost { let _ = t.core.drop_typed() }
+        if other is .Some(_) || lost { any = t.input.leave_out(any, t.core.now_ns) }
+    }
+    if any { t.core.say(.Warning, bphux.state.LEFT_OUT); t.whole = true }
 }
 
 /// Whether the pane that has the keyboard shows its history.
