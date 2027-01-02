@@ -198,6 +198,17 @@ async function values(p: Person): Promise<void> {
   );
   same("those of the server", (await p.phux(["data", "get", "acme/a"])).code, 1);
   await p.does("data", "rm", "acme/a", ...at);
+  // `yes` has no end.
+  const phux = `"${p.home.phux}" data set acme/a - -t keeper`;
+  const full = ["head -c 65536 /dev/zero", "yes"].map((from) =>
+    Bun.spawnSync(["sh", "-c", `${from} | ${phux}`], { env: p.home.env, timeout: 20_000 }),
+  );
+  same(
+    "the largest value, and one without an end",
+    full.map((one) => one.exitCode),
+    [0, 2],
+  );
+  await p.does("data", "rm", "acme/a", ...at);
   same("one that was removed", (await p.phux(["data", "get", "acme/a", ...at])).code, 1);
   same("a name of phux's own", (await p.phux(["data", "set", "phux.a", "x"])).code, 2);
   await p.does("kill", "--yes", "keeper");

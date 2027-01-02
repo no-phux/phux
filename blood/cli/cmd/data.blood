@@ -3,7 +3,7 @@ namespace phux.data
 
 /// Keep values with a session, a pane or the server
 ///
-/// A value is text under a name, such as the tasks of a session. It belongs to the server, or to the session, tab or
+/// A value is text of at most 64 KiB under a name, such as the tasks of a session. It belongs to the server, or to the session, tab or
 /// pane that `-t` names, and goes with it. Who may see that may read it, and who may change that may write it.
 ///
 /// A plugin begins its names with its own ID and a slash, such as `acme.notes/open`. Names that begin with `phux.` are
@@ -86,6 +86,9 @@ pub struct One { pub schema_version: u32 = 1, pub key: str, @std.Json(omit_empty
 
 priv const CHANGED: u8 = 3
 
+/// What the server takes. A pipe that does not end is read no further.
+priv const MOST: u64 = 65_536
+
 pub fn run(c: Data, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     match c {
         .List(one) => list(one, mut out)?,
@@ -99,7 +102,9 @@ pub fn run(c: Data, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
 }
 
 priv fn piped() -> Vec<u8> needs { std.sys.Stdio } fails { phux.Refusal } {
-    let all = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { e => fail phux.failed("reading the value from stdin: ${config.io_reason(e)}") }
+    let all = std.sys.Stdio.read_all_bytes(MOST) catch {
+        e => fail if e.kind is .Invalid { phux.refused("cli_error", "a value is at most 64 KiB", "", 2) } else { phux.failed("reading the value from stdin: ${config.io_reason(e)}") },
+    }
     all.view_of().to_vec()
 }
 
