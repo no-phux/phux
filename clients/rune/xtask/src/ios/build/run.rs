@@ -72,10 +72,15 @@ pub(crate) trait Host: Sized {
         Layout { repo, rune, ios }
     }
 
-    /// At most `limit` bytes from an HTTPS `url`.
+    /// At most `limit` bytes from an HTTPS `url`. curl writes them to a file
+    /// of its own: only there does it empty the half that a cut try left,
+    /// and in its stdout that half stays in front of the next answer.
     fn fetch(&mut self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        let line = "/usr/bin/curl -fsSL --retry 3 --retry-all-errors --proto =https --max-time 120 --max-filesize {} {}";
-        capture(&cmd(line, &[&limit.to_string(), &url]), None, 150)
+        let kept = tempfile::NamedTempFile::new()?;
+        let line = "/usr/bin/curl -fsSL --retry 3 --retry-all-errors --proto =https --max-time 120 --max-filesize {} -o {} {}";
+        let command = cmd(line, &[&limit.to_string(), &kept.path(), &url]);
+        capture(&command, None, 150)?;
+        Ok(fs::read(kept.path())?)
     }
 
     fn apple_environment(&mut self) -> Result<Env> {
