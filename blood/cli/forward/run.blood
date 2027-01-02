@@ -73,7 +73,7 @@ pub fn Forwards.run(mut f: Forwards, mut l: phux.link.Link, mut out: phux.Out) -
 }
 
 /// What the server says no to is all that a person has to read.
-pub fn said_no(why: phux.line.Trouble) -> phux.Refusal { if why is .Refused(no) { phux.Refusal { code: "", message: no.message.clone() } } else { phux.link.refusal(why) } }
+pub fn said_no(why: phux.line.Trouble) -> phux.Refusal { if why is .Refused(no) { phux.refused("cli_error", no.message, "", 1) } else { phux.link.refusal(why) } }
 
 /// The server, once it is there again. False with Ctrl-C.
 pub fn back(mut l: phux.link.Link, mut f: Forwards, mut poll: std.sys.Poller, mut out: phux.Out) -> bool needs { Runs } fails { phux.Refusal } {

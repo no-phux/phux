@@ -42,6 +42,12 @@ test "a row says on which computer each side is" {
     assert table([]) == ["No forward listeners on this server."]
 }
 
+test "what goes wrong is told as an error" {
+    assert wrong("nothing to forward", 2).code == "usage_error" && wrong("it is taken").code == "cli_error" && wrong("it is taken").exit == 1
+    let no = said_no(.Refused(server.Failed { code: .PermissionDenied, message: "not here" }))
+    assert no.code == "cli_error" && no.message == "not here"
+}
+
 test "an option of a subcommand may stand before it" {
     let root = phux.commands()
     let line = phux.read(root, ["forward", "--remote", "box", "ls", "--json"])

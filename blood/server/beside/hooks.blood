@@ -14,8 +14,10 @@ priv fn Hook.label(h: Hook) -> str { if h.owner is .Some(o) { "plugin.${o.id}.${
 /// Every one that is for it waits for its turn.
 pub fn Keeper.hear(mut k: Keeper, e: Heard) {
     for hook in k.plan.hooks_for(e) {
-        // `phux config check` names those that a server can do nothing for, and `noop` is meant to be nothing.
-        if hook.argv is .None { continue }
+        if hook.argv is .None {
+            if hook.is_meant_to_run { k.note("${hook.label()} did not run: its action is nothing that a server does. `phux config check` says more") }
+            continue
+        }
         if k.heard.len() >= MOST_WAITING { k.note("${hook.label()} did not run: too many are running"); continue }
         k.heard.push((hook.clone(), Heard { name: e.name.clone(), facts: e.facts.clone() }))
     }
