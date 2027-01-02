@@ -51,11 +51,12 @@ export const commands: Record<string, Command> = {
   },
   "web-app": {
     summary: "Build the client for a browser (blood/web)",
-    usage: "build DIRECTORY | page DIRECTORY | check | test . | try PHUX",
-    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `page` does the same for a phux.wasm that is there already. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
+    usage: "build DIRECTORY | page DIRECTORY | check | check-page | test . | try PHUX",
+    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `page` does the same for a phux.wasm that is there already. `check` checks the module, then the page; `check-page` only the page, without a compiler. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
     run(args) {
       if (args[0] === "build") return webBuild(required(args[1], "DIRECTORY"));
       if (args[0] === "page") return webPage(resolve(required(args[1], "DIRECTORY")));
+      if (args[0] === "check-page") return pageCheck();
       if (args[0] === "try") return webTry(required(args[1], "PHUX"));
       const code = desk(args, "web");
       return code === 0 && args[0] === "check" ? pageCheck() : code;
