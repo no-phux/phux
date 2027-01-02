@@ -167,6 +167,8 @@ until_ok is_from "$new" || fail "after phux upgrade the server runs $(runs)"
 goes_on "after phux upgrade" upgraded
 echo "ok    the new phux took the server over by itself"
 
+# Each app is kept with the name of the phux that came with it. In a try that one calls itself by its own version still.
+[ "$new" = "$served" ] || printf 'v%s' "$served" >"$work/apps/.phux-blood-previous/phux"
 # The server may stay with the later build, which then says so with a 2.
 phux update --rollback || [ "$?" -eq 2 ] || fail "phux update --rollback did not work"
 cmp "$work/before" "$bin/phux" || fail "phux is not that of $old again"
