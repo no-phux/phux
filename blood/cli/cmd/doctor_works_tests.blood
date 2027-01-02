@@ -58,9 +58,11 @@ test "one in the place of a server of 1.x is no trouble" {
 }
 
 test "only a dial tells whether others reach it" {
-    assert reachable(hears(slot("wss", "127.0.0.1:1", true))).status == "pass"
-    assert reachable(hears(slot("wss", "100.64.0.1:1", true))).status == "warn"
-    assert reachable(Heard { deaf: "no" }).status == "warn"
+    assert reachable(hears(slot("wss", "100.64.0.1:1", true))) is .None
+    let off = slot("wss", "100.64.0.1:1", false)
+    off.disabled_reason = .Some("policy_mode_refused")
+    assert reachable(hears(off)) is .Some(no) && no.status == "warn"
+    for h in [Heard { deaf: "no" }, hears(slot("quic", "100.64.0.1:1", true))] { assert reachable(h) is .Some(none) && none.status == "pass" }
 }
 
 test "replies that do not leave" {

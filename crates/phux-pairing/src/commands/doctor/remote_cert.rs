@@ -2,16 +2,17 @@
 
 use super::Check;
 
-pub(super) fn check_remote_cert() -> Check {
+#[must_use]
+pub fn check_remote_cert() -> Check {
     let (env_cert, env_key) =
-        phux_server::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
+        phux_edge::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
     let operator_cert = env_cert.is_some() || env_key.is_some();
-    let cert = env_cert.unwrap_or_else(phux_server::transport::tls::default_cert_path);
-    let key = env_key.unwrap_or_else(phux_server::transport::tls::default_key_path);
+    let cert = env_cert.unwrap_or_else(phux_edge::transport::tls::default_cert_path);
+    let key = env_key.unwrap_or_else(phux_edge::transport::tls::default_key_path);
     // Same overlay detection `phux pair` uses.
     let advertised: Vec<String> = phux_config::overlay::detect()
         .into_iter()
-        .map(phux_server::transport::tls::san_name)
+        .map(phux_edge::transport::tls::san_name)
         .collect();
     remote_cert_check(&cert, &key, &advertised, operator_cert)
 }
@@ -49,7 +50,7 @@ pub(super) fn remote_cert_check(
             "nothing to do unless you expected an overlay: check PHUX_OVERLAY_ADDRS or `tailscale ip -4`",
         );
     }
-    match phux_server::transport::tls::uncovered_names(cert, advertised) {
+    match phux_edge::transport::tls::uncovered_names(cert, advertised) {
         Err(err) => Check::fail(
             "remote-cert",
             format!("cannot read {}: {err}", cert.display()),
@@ -91,12 +92,13 @@ pub(super) fn remote_cert_check(
 /// Diagnose auto-provisioned server identity without touching the certificate,
 /// key, or CA. Operator TLS has its own trust policy and is not enrolled by
 /// the workload CA.
-pub(super) fn check_remote_cert_chain() -> Option<Check> {
+#[must_use]
+pub fn check_remote_cert_chain() -> Option<Check> {
     let operator_cert = std::env::var_os("PHUX_WS_TLS_CERT").is_some()
         || std::env::var_os("PHUX_WS_TLS_KEY").is_some();
-    let ca = phux_server::workload::WorkloadPaths::from_env().ca_cert;
+    let ca = phux_edge::workload::WorkloadPaths::from_env().ca_cert;
     remote_cert_chain_check(
-        &phux_server::transport::tls::default_cert_path(),
+        &phux_edge::transport::tls::default_cert_path(),
         &ca,
         operator_cert,
     )
@@ -113,7 +115,7 @@ pub(super) fn remote_cert_chain_check(
         return None;
     }
     let name = "remote-cert-chain";
-    let authority = match phux_server::workload::ca_fingerprint(ca) {
+    let authority = match phux_edge::workload::ca_fingerprint(ca) {
         Ok(authority) => authority,
         Err(error) => {
             return Some(Check::warn(
@@ -126,7 +128,7 @@ pub(super) fn remote_cert_chain_check(
             ));
         }
     };
-    match phux_server::transport::tls::presented_authority(cert) {
+    match phux_edge::transport::tls::presented_authority(cert) {
         Ok(Some(presented)) if presented == authority => Some(Check::pass(
             name,
             "auto-provisioned server certificate chains to the workload CA",

@@ -1,8 +1,6 @@
 /// `phux doctor`: why does this not work?
 ///
 /// A check that could not look says so with a warning, and never that all is well. Nothing here changes anything.
-/// What this phux can not look into yet: the settings, plugins, certificates, stores of keys,
-/// and a dial from outside. `unseen` says each of them.
 namespace phux.doctor
 
 /// Diagnose the install: config, socket, server
@@ -44,8 +42,6 @@ pub fn pass(name: str, detail: str) -> Check { Check { name: name.clone(), statu
 /// It could not be seen, or does not matter now. That is no failure, and no `pass` either.
 pub fn warn(name: str, detail: str, hint: str) -> Check { Check { name: name.clone(), status: "warn", detail: detail.clone(), hint: .Some(hint.clone()) } }
 pub fn bad(name: str, detail: str, hint: str) -> Check { Check { name: name.clone(), status: "fail", detail: detail.clone(), hint: .Some(hint.clone()) } }
-/// What the program in Rust looks into and this one does not yet.
-pub fn unseen(name: str, what: str) -> Check { warn(name, "${what}, which this phux can not check yet", "the phux of the stable channel checks it with `phux doctor`") }
 
 pub fn run(c: Doctor, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.reboot {
@@ -58,15 +54,18 @@ pub fn run(c: Doctor, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let heard = heard(mut out, socket)
     let all: Vec<Check> = [settings_check(), environment([k.clone() for (k, _) in std.sys.Env.vars()]), instance(), state(), socket_path(socket), server(socket, heard)]
     if supervised(socket, heard) is .Some(one) { all.push(one) }
-    if others(socket) is .Some(one) { all.push(one) }
+    all.append_cloned(others(out.socket, socket))
     all.append_cloned(too_old())
     all.append_cloned(privacy(mut out, heard))
-    all.append_cloned([shim(), skill(), plugins(), certificate(), tokens(), authority(), identities(settings), logs(), audit(socket, heard)])
-    all.append_cloned([listeners(socket, heard), reachable(heard)])
+    let reached = reachable(heard)
+    let by_edge = by_edge(heard, reached is .None)
+    all.append_cloned([shim(), skill(), plugins()])
+    all.append_cloned(of(by_edge, ["remote-cert", "token-store", "workload-authority"]))
+    all.append_cloned([identities(settings), logs(), audit(socket, heard), listeners(socket, heard, loads(by_edge))])
+    if reached is .Some(one) { all.push(one) } else { all.append_cloned(of(by_edge, ["remote-reachable"])) }
     all.push(edge())
     if replies(heard) is .Some(one) { all.push(one) }
-    if chain() is .Some(one) { all.push(one) }
-    if browser(settings) is .Some(one) { all.push(one) }
+    all.append_cloned(of(by_edge, ["remote-cert-chain", "browser-cert"]))
     let rules = rules()
     if policy(rules) is .Some(one) { all.push(one) }
     if rules is .Some(.Ok(r)) { r.change(mut all) }
