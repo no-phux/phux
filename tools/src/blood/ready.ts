@@ -62,6 +62,7 @@ const OF_A_BUILD =
 /** What this computer compiles Rust with. */
 export function rustHere(
   env: Readonly<Record<string, string | undefined>> = process.env,
+  ask: (argv: string[]) => string = (argv) => capture(argv, { cwd: ROOT }),
 ): string[] {
   const says = [
     ["rustc", "-vV"],
@@ -77,7 +78,7 @@ export function rustHere(
     .map((name) => join(env["CARGO_HOME"] ?? join(homedir(), ".cargo"), name))
     .filter((file) => existsSync(file))
     .map((file) => readFileSync(file, "utf8"));
-  return [...says.map((argv) => capture(argv, { cwd: ROOT })), ...set.toSorted(), ...own];
+  return [...says.map(ask), ...set.toSorted(), ...own];
 }
 
 /** This system as a release names it. */

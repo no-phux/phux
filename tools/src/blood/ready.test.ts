@@ -34,10 +34,12 @@ test("what is not committed counts, and git's own index stays as it is", () => {
 });
 
 test("another flag makes another build, and how many jobs there are does not", () => {
-  const plain = rustHere({});
-  expect(rustHere({ CARGO_BUILD_JOBS: "3", CARGO_TARGET_DIR: "/t", PATH: "/bin" })).toEqual(plain);
+  // No compiler is asked: the job that runs this has none.
+  const here = (env: Record<string, string>): string[] => rustHere(env, (argv) => argv.join(" "));
+  const plain = here({});
+  expect(here({ CARGO_BUILD_JOBS: "3", CARGO_TARGET_DIR: "/t", PATH: "/bin" })).toEqual(plain);
   for (const name of ["RUSTFLAGS", "CARGO_PROFILE_DEV_OPT_LEVEL", "CFLAGS", "GHOSTTY_DIR", "CC"])
-    expect(rustHere({ [name]: "x" })).not.toEqual(plain);
+    expect(here({ [name]: "x" })).not.toEqual(plain);
 });
 
 test("the page is made of the client and of what builds it, and of nothing else", () => {
