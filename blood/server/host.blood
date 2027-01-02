@@ -168,6 +168,8 @@ pub struct Host {
     /// The programs that make blocks and stay when this process is another one, with their numbers.
     pub goes_along: Vec<(wire.CreatorName, i32)> = [],
     pub rules: Rules = Rules {},
+    /// The last piece of each stream that a program of its own puts out.
+    streams: std.BTreeMap<(wire.BlockKey, wire.RunId, str), u64> = std.BTreeMap.new(),
     /// The shell of the person.
     pub shell: str = "/bin/sh",
     /// The settings are to be read again, and the calls that wait for that.

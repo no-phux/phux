@@ -16,6 +16,7 @@ mod flood;
 mod in_time;
 mod leaves;
 mod lines;
+mod mistakes;
 mod reads;
 mod ties;
 
