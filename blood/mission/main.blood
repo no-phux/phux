@@ -66,8 +66,7 @@ priv fn in_lines(all: Vec<Board>, ink: bool) -> Vec<str> needs { std.sys.Clock }
 }
 
 priv fn list_all(t: Typed, out: Out) -> u8 needs { Io } fails { No } {
-    let p = Phux.new(t.of("--remote") ?? "")
-    let named = t.of("--session")
+    let (p, named) = Phux.of(t)
     if t.on.contains("--watch") { return p.follow(named, out)? }
     let (all, _) = boards(p, named)?
     if out.json { out.answer(document(all)) } else { for l in in_lines(all, out.ink) { out.line(l) } }
@@ -111,9 +110,9 @@ priv fn draw(board: str, is_screen: bool, out: Out) needs { std.sys.Stdio } {
 
 priv fn new(t: Typed, out: Out) -> u8 needs { Io } fails { No } {
     let goal = one_line("the goal", t.words[0])?
-    let p = Phux.new(t.of("--remote") ?? "")
+    let (p, named) = Phux.of(t)
     let w = p.look()?
-    let (key, name) = p.for_goal(w, t.of("--session"), goal)?
+    let (key, name) = p.for_goal(w, named, goal)?
     p.set_goal(key, goal)?
     if out.json {
         if p.mission_at(key, name)? is .Some(m) { out.answer(document([p.board(w, m)])) }
@@ -150,9 +149,9 @@ priv fn on_mission(command: str, words: Vec<str>, out: Out) -> u8 needs { Io } f
     if !is_action(command) { fail misuse("`phux mission` has no action ${quoted(command)}", "") }
     let t = typed(command, words, takes(command))?
     if !t.rest.is_empty() && command != "start" && command != "done" { fail misuse("`phux mission $command` takes nothing after `--`", command) }
-    let p = Phux.new(t.of("--remote") ?? "")
+    let (p, named) = Phux.of(t)
     let w = p.look()?
-    let m = p.meant(w, t.of("--session"))?
+    let m = p.meant(w, named)?
     match command {
         "add" => add(p, m, t, out)?,
         "show" => show(p, w, m, t, out)?,
@@ -192,7 +191,7 @@ priv fn Phux.taker(p: Phux, w: World, named: Option<str>) -> std.json.Value need
         if w.me.block is .Null { fail no("ambiguous_target", "this is typed in no pane, so say which one does it", "`--block TARGET` names one", 2) }
         return w.me.block.clone()
     }
-    at(p.ask(["resource", "show", p.target(target), "--json"])?, "block")
+    p.as_here(at(p.ask(["resource", "show", p.target(target), "--json"])?, "block"), "at")
 }
 
 priv fn add(p: Phux, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { No } {

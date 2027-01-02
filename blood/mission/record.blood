@@ -97,6 +97,13 @@ pub fn number_of(key: str) -> Option<u64> {
     (try std.text.parse_u64(digits)).ok()
 }
 
+/// Only to be shown: what is kept has the numbers that its own computer gave.
+priv fn Task.as_here(t: Task, p: Phux) -> Task {
+    let v = with(t.v, "said", list([p.as_here(s, "by") for s in t.said()]))
+    if has(v, "done") { v = with(v, "done", p.as_here(at(v, "done"), "by")) }
+    Task { v }
+}
+
 /// The mission of a session, if it has one.
 pub fn Phux.mission_at(p: Phux, session: str, name: str) -> Option<Mission> needs { Io } fails { No } {
     let goal: Option<str> = .None
@@ -105,7 +112,7 @@ pub fn Phux.mission_at(p: Phux, session: str, name: str) -> Option<Mission> need
         if row.key == LINE { m.line = .Some(row.clone()); continue }
         if row.key == KEY { goal = .Some(text(std.json.Value.parse(row.value ?? "") ?? .Null, "goal") ?? UNREAD_GOAL.clone()); continue }
         let .Some(n) = number_of(row.key) else { continue }
-        if Task.read(row.value ?? "") is .Some(t) { m.tasks.push((n, t)) } else { m.unread.push(n) }
+        if Task.read(row.value ?? "") is .Some(t) { m.tasks.push((n, t.as_here(p))) } else { m.unread.push(n) }
     }
     m.goal = goal?
     std.sort.sort_by_key(mut m.tasks, { one => one.0 })

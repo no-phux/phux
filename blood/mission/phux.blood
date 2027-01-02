@@ -8,14 +8,25 @@ pub struct Phux {
     priv program: str,
     /// The computer that is meant. Empty for this one.
     pub there: str,
+    /// What its panes are called here: `box/@2`. Empty for who asks there, with `--remote`.
+    priv prefix: str,
     /// Where this was typed. A plugin's program starts in its own folder.
     pub folder: str,
 }
 
-pub fn Phux.new(there: str) -> Phux needs { Io } {
+/// The phux that is meant and the session there, which `-s box/work` names with its computer.
+pub fn Phux.of(t: Typed) -> (Phux, Option<str>) needs { Io } {
+    let named = t.of("--session")
+    if t.of("--remote") is .Some(there) { return (Phux.new(there, ""), named) }
+    let typed = named ?? ""
+    let i = typed.rfind("/") ?? { return (Phux.new("", ""), t.of("--session")) }
+    (Phux.new(typed[..i].clone(), "${typed[..i + 1]}"), .Some(typed[i + 1..].clone()))
+}
+
+priv fn Phux.new(there: str, prefix: str) -> Phux needs { Io } {
     let program = std.sys.Env.var("PHUX_BIN") ?? ""
     let typed = std.sys.Env.var("OLDPWD") ?? ""
-    Phux { program: if program.is_empty() { "phux" } else { program }, there: there.clone(), folder: if typed.is_empty() { std.sys.cwd() ?? "/" } else { typed } }
+    Phux { program: if program.is_empty() { "phux" } else { program }, there: there.clone(), prefix: prefix.clone(), folder: if typed.is_empty() { std.sys.cwd() ?? "/" } else { typed } }
 }
 
 /// What it says, or why not, with its own code.
@@ -53,6 +64,12 @@ pub fn Phux.ask(p: Phux, words: [str]) -> std.json.Value needs { Io } fails { No
 /// A target as it is named there.
 pub fn Phux.target(p: Phux, of: str) -> str { if p.there.is_empty() { of.clone() } else { "${p.there}/$of" } }
 
+/// Something with the number of a pane under `key`, as it is called here.
+pub fn Phux.as_here(p: Phux, v: std.json.Value, key: str) -> std.json.Value {
+    let at = text(v, key) ?? ""
+    if p.prefix.is_empty() || !at.starts_with("@") { v.clone() } else { with(v, key, word("${p.prefix}$at")) }
+}
+
 /// A value as it was read.
 pub struct Row { pub key: str, pub value: Option<str>, pub revision: u64 }
 
@@ -85,6 +102,8 @@ pub struct Me {
 pub fn Me.at(m: Me) -> Option<str> { text(m.block, "at") }
 
 pub struct World {
+    /// What stands before the number of its panes.
+    pub prefix: str,
     pub me: Me,
     pub sessions: Vec<(str, str)>,
     /// The keys of those that end with their last program.
@@ -101,7 +120,7 @@ pub fn Phux.look(p: Phux) -> World needs { Io } fails { No } {
     let ls = p.ask(all)?
     let sessions = [(text(s, "key") ?? "", text(s, "name") ?? "") for s in items(at(ls, "sessions"))]
     let ephemeral = [text(s, "key") ?? "" for s in items(at(ls, "sessions")) if text(s, "lifetime") == .Some("ephemeral")]
-    World { ephemeral, me: Me { block: at(who, "block"), person: person(who, p.there.is_empty()) }, sessions, blocks: items(at(ls, "blocks")) }
+    World { prefix: p.prefix.clone(), ephemeral, me: Me { block: at(who, "block"), person: person(who, p.there.is_empty()) }, sessions, blocks: [p.as_here(b, "at") for b in items(at(ls, "blocks"))] }
 }
 
 priv fn person(who: std.json.Value, is_here: bool) -> Option<(str, std.json.Value)> needs { std.sys.Env } {

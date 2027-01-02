@@ -171,8 +171,21 @@ pub fn guide() -> str {
         already doing in your own turn.
 
         For one agent, give it a branch of its own with
-        `phux worktree new BRANCH --json -- claude`, then prompt it. `phux launch --list`
-        names the kinds of agent that you can start.
+        `phux worktree new BRANCH --json -- claude`, then prompt it. For several on one
+        goal, keep a mission, which shows the human who does what:
+
+        ```sh
+        phux mission new "Ship the login page"   # this session gets the goal
+        phux launch --list                       # agent kinds you can start
+        phux mission add "Fix the flaky login test" \\
+          -m "Prove it with just test. Evidence: the failing CI run."   # prints its number
+        phux mission start 1 claude-code -c ../login-fix   # a new tab with an agent
+        phux mission --json                      # who does what, and what is proved
+        ```
+
+        If you do a task yourself: read it with `phux mission show N`, say in one line how
+        it goes with `phux mission say TEXT`, and end with `phux mission done -- CHECK`,
+        the command that proves it.
 
         When the human must decide, ask through phux and wait for the answer:
 

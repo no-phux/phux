@@ -8,7 +8,8 @@ pub struct Checked { pub failed: Option<str>, pub proof: std.json.Value }
 pub fn check(command: Vec<str>, folder: str, json: bool) -> Checked needs { Io } {
     let said = command_line(command)
     let before = tree(folder)
-    let argv: Vec<str> = if json { ["sh", "-c", "exec \"$@\" >&2", "sh"] } else { [] }
+    // A shell that finds no such program would say so itself, before the answer.
+    let argv: Vec<str> = if json { ["sh", "-c", "command -v \"$1\" >/dev/null 2>&1 || exit 127; exec \"$@\" >&2", "sh"] } else { [] }
     argv.append_cloned(command)
     let cmd = std.sys.argv_command(argv)
     cmd.cwd = folder.clone()

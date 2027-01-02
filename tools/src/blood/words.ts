@@ -108,7 +108,7 @@ async function words(p: Person): Promise<void> {
   for (const id of ["example.board", "example.other"]) has("two with one word", two.err, id);
   await p.does("plugin", "unlink", "example.other");
 
-  for (const word of ["ls", "new", "mission"]) {
+  for (const word of ["ls", "new"]) {
     const taken = await p.does("plugin", "link", plugin(p, "example.taken", word));
     has("a word that is phux's", taken.err, `\`phux ${word}\` is phux's own`);
     has("a word that is phux's", (await p.phux([word, "show"])).err, "phux: error");

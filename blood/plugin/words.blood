@@ -63,6 +63,15 @@ pub fn silent(all: Vec<Configured>, word: str, version: str) -> Vec<Manifest> ne
     out
 }
 
+/// Puts what phux brings along in place, if the config turns on the one that brings `word`. The server does it too, a
+/// moment after its first start. Says whether it is there now.
+pub fn bring_word(c: config.Config, word: str, version: str, state: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Carried } fails { config.Trouble } {
+    let on = own_on(c)
+    if !own_manifests(version).any({ one => one.1.command == .Some(word.clone()) && on.contains(one.0) }) { return false }
+    let _ = bring_to(own_root() ?? { return false }, version, state)?
+    true
+}
+
 /// What this program itself has of its plugins, by their names.
 pub fn own_manifests(version: str) -> Vec<(str, Manifest)> needs { std.sys.Fs, Carried } {
     let files = carried()

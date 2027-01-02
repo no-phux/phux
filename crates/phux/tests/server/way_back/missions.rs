@@ -61,6 +61,15 @@ fn nobodys_mission_is_lost() -> Tested {
     here.does(&["send-keys", &pane, "in Blood", "Enter"])?;
     let left = here.phux(&["snapshot", &tile])?;
     assert!(left.err.contains("Your tasks are kept."), "{left:?}");
+    // The plugin shows the same there, once it is on.
+    let off = here.phux(&["mission", "--json"])?;
+    assert!(off.err.contains("plugin_off"), "{off:?}");
+    here.does(&["plugin", "enable", "mission"])?;
+    let tasks = |said: &str| -> Tested<Value> {
+        let said: Value = serde_json::from_str(said)?;
+        Ok(said["missions"].clone())
+    };
+    assert_eq!(tasks(&board()?)?, tasks(&was)?);
     let mail = [
         "mail", "send", "bob", "-m", "hello", "-t", "a", "--as", "ann",
     ];

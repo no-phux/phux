@@ -1,9 +1,13 @@
 /// Which mission and which task is meant when nobody names it.
 namespace mission
 
+/// By its name, its key or a pane in it.
 pub fn World.session(w: World, name: str) -> (str, str) fails { No } {
-    for (key, one) in w.sessions { if one == name || name == "^$key" { return (key.clone(), one.clone()) } }
-    fail no("no_such_target", "there is no session called ${quoted(name)}", "`phux ls` lists the sessions", 1)
+    let whole = "${w.prefix}$name"
+    let of = name.clone()
+    for b in w.blocks { if text(b, "at") == .Some(whole.clone()) { of = "^${text(b, "session") ?? ""}" } }
+    for (key, one) in w.sessions { if one == of || of == "^$key" { return (key.clone(), one.clone()) } }
+    fail no("no_such_target", "there is no session ${quoted(whole)}", "`phux ls` lists the sessions", 1)
 }
 
 /// All missions that this one may read.
