@@ -57,7 +57,7 @@ async function types(home: Home, target: string, stop: { now: boolean }): Promis
  * Puts a build where `phux update` does. On a Mac the server runs from an app beside it, of which the one of before
  * is kept, so whoever has a 1.x server there still has its program.
  */
-function place(home: Home, build: string, name: string): void {
+export function place(home: Home, build: string, name: string): void {
   mkdirSync(dirname(home.phux), { recursive: true });
   copyFileSync(build, `${home.phux}.next`);
   renameSync(`${home.phux}.next`, home.phux);
@@ -83,12 +83,12 @@ const APP = "phux Server.app/Contents/MacOS/phux";
 const BACKUP = "bin/.phux-update-backup/phux";
 
 /** What a server of the newest build there is to run. */
-function installed(home: Home): string {
+export function installed(home: Home): string {
   return process.platform === "darwin" ? join(home.folder, APPS, "Current", APP) : home.phux;
 }
 
 /** What the servers and the programs that they tried have said. Nobody can look there once the folder is gone. */
-async function tells(home: Home): Promise<void> {
+export async function tells(home: Home): Promise<void> {
   const logs = [...new Bun.Glob("**/*.log").scanSync({ cwd: home.folder, dot: true })].sort();
   if (logs.length === 0) console.error(`no log in ${home.folder}`);
   for (const log of logs) {

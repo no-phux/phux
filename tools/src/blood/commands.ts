@@ -23,6 +23,7 @@ import { exitCheck } from "./outer-exits.ts";
 import { packedServerCheck } from "./packed-server.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
+import { markedCheck } from "./marked.ts";
 import { allCheck, backCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
 import { store } from "./store.ts";
@@ -244,18 +245,19 @@ export const commands: Record<string, Command> = {
   },
   "blood-upgrades": {
     summary: "Upgrade a server from one phux to a later one, and that one nine times to itself",
-    usage: "2.0|all|back OLDER NEWER",
+    usage: "2.0|all|back|marked OLDER NEWER",
     help:
       "OLDER and NEWER are programs of the next channel, as its archives have them.\n" +
       "`all` upgrades a 2.0 server beside one of the last 1.x (.config/old-phux.json), which goes on with\n" +
-      "its own program. `back`: NEWER fails to take over.",
+      "its own program. `back`: NEWER fails to take over. `marked`, on a Mac: NEWER as a\n" +
+      "browser leaves what it loads down, and a device reaches it.",
     async run(args) {
       const [line, older, newer, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const checks = { "2.0": upgradesCheck, all: allCheck, back: backCheck };
-      const which = required(line, "2.0, all or back");
-      if (which !== "2.0" && which !== "all" && which !== "back")
-        throw new UsageError(`${which} is not 2.0, all or back`);
+      const checks = { "2.0": upgradesCheck, all: allCheck, back: backCheck, marked: markedCheck };
+      const which = required(line, "2.0, all, back or marked");
+      const has = (word: string): word is keyof typeof checks => Object.hasOwn(checks, word);
+      if (!has(which)) throw new UsageError(`${which} is not 2.0, all, back or marked`);
       const programs = [required(older, "OLDER"), required(newer, "NEWER")] as const;
       const say = (said: string) => {
         console.log(said);
