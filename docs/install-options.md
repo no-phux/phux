@@ -77,6 +77,9 @@ carries `.deb` and `.rpm` files.
 brew install no-phux/tap/phux
 ```
 
+On a Mac, `brew install --cask no-phux/tap/phux` brings the [desktop app](#desktop-app)
+and `phux` with it. `brew upgrade` brings the newest of both.
+
 ## Nix
 
 The flake builds `phux`. To use prebuilt binaries,
@@ -161,7 +164,7 @@ Use Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ## Desktop app
 
-The [desktop app](./blood-desktop.md), Phux Blood, needs macOS 14.4 on Apple
+The [desktop app](./blood-desktop.md), Phux, needs macOS 14.4 on Apple
 silicon, or Linux with Vulkan and glibc 2.35. To type with an input method on
 X11, also install `libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu);
 Wayland needs nothing more.
@@ -181,9 +184,16 @@ last version of phux came with, also with `--applications-dir`. An app that came
 with another copy of phux, or that you moved, stays as it is, and `phux update`
 names it. With `--version`, `phux update` changes the CLI alone.
 
-Links that begin with `phux://` go on opening the app that had them. Use
-"Open phux Links with Phux Blood" in the app to change that. To remove the app
-from a Mac, delete `Phux Blood.app` and `.phux-blood-previous` beside it. On
+On a Mac the app is `Phux.app`. Up to 2.1.0 it was `Phux Blood.app`, and `phux update`
+or the installer renames it. Going back to such a version gives it that name again.
+
+The desktop app before it was called Phux too, and does not work with phux 2.0. Its
+`Phux.app` or `Phux Rune.app`, or its menu entry on Linux, is renamed to `.phux-older-app` where it
+was, and `phux://` links open the new app. Delete it when you like. Any other app with
+the name `Phux.app` stays, and ours then stays `Phux Blood.app`.
+
+To remove the app
+from a Mac, delete `Phux.app` and `.phux-blood-previous` beside it. On
 Linux delete `phux-blood`, `.phux-blood-previous` and
 `applications/sh.phux.blood.desktop` from the data directory. phux and its
 sessions stay.
@@ -335,9 +345,8 @@ directory (default `~/.local/bin`). Keep config and state for a reinstall.
 Before deleting data, back up the [files](./reference/files.md) you need.
 On macOS the server bundle lives in `~/Library/Application Support/sh.phux/Server`.
 Use `brew uninstall phux`, `sudo apt remove phux`, or `sudo dnf remove phux`
-for a package install. On macOS, remove `Phux.app` from its
-[install directory](#desktop-app) (`Phux Rune.app` for older releases).
-On Linux, remove the `phux-rune` launcher from `~/.local/bin` or your
+for a package install. [Remove the desktop app](#desktop-app) too.
+Of the app before it, on Linux, remove the `phux-rune` launcher from `~/.local/bin` or your
 `--install-dir` and the `phux-rune` folder from the app directory. Remove
 `applications/sh.phux.rune.desktop` from the Linux data directory even if
 you chose a custom app directory. On Windows, delete `phux.ps1` and
