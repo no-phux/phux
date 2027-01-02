@@ -66,7 +66,16 @@ test("a server that still runs the program of before counts as no upgrade", asyn
     env: { ...process.env, BUN_BE_BUN: "1" },
   });
   try {
-    await runsFrom(server.pid, program);
+    // Right after the start it is still a copy of this process, until the program takes its place.
+    for (let tries = 0; ; tries++) {
+      try {
+        await runsFrom(server.pid, program);
+        break;
+      } catch (why) {
+        if (tries === 200) throw why;
+        await Bun.sleep(10);
+      }
+    }
     copyFileSync(process.execPath, `${program}.next`);
     renameSync(`${program}.next`, program);
     await expect(runsFrom(server.pid, program)).rejects.toThrow(`not ${program}`);
