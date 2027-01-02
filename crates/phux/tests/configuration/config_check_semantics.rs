@@ -101,3 +101,29 @@ fn key_mode_mistakes_are_located() {
     let (code, stdout) = run_check(&tmp, "", false);
     assert_eq!(code, 0, "the shipped modes check clean:\n{stdout}");
 }
+
+/// Keys that only phux 1.x used: no server starts when they are wrong.
+#[test]
+fn what_is_no_longer_used_has_to_be_right_too() {
+    let tmp = TempDir::new().expect("tempdir");
+    for (config, key, fault) in [
+        (
+            "[limits]\nclient-buffer-bytes = 5\n",
+            "limits.client-buffer-bytes",
+            "unknown key",
+        ),
+        ("[voice]\nenabled = true\n", "voice.enabled", "unknown key"),
+        (
+            "[defaults]\nretain-on-exit = \"x\"\n",
+            "defaults.retain-on-exit",
+            "bad value",
+        ),
+    ] {
+        let (code, stdout) = run_check(&tmp, config, false);
+        assert_eq!(code, 1, "{stdout}");
+        let line = format!("{key}: {fault}: ");
+        assert!(stdout.contains(&line), "missing {line}in:\n{stdout}");
+    }
+    let (code, stdout) = run_check(&tmp, "[defaults]\nretain-on-exit = true\n", false);
+    assert_eq!(code, 0, "{stdout}");
+}

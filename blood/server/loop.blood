@@ -81,6 +81,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
         for one in l.shells.looks() { files.look(one.0, one.1.clone()) }
         l.shells.gives_talks(mut host, files)
+        if std.mem.take(mut host.has_new_rules) { l.shells.follows(host.rules); host.shell = l.shells.shell() }
         if host.rereads_now() is .Some(path) { files.give(.Reread(path)) }
         if std.mem.take(mut host.installed.is_due) { beside.tell(.LookFor(host.shell.clone(), host.installed.names.clone())) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
@@ -118,7 +119,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
                 // It took too long, and the server has begun without it.
                 .Old(_) => {},
                 .Tried(said) => l.was_tried(mut host, said, now),
-                .Settings(read) => { host.took_rules(read); l.shells.follows(host.rules); host.shell = l.shells.shell() },
+                .Settings(read) => host.took_rules(read),
                 .Talk(number, goes) => if l.shells.talks_on(number, goes) { host.asks_once_more(number) },
                 .Note(why) => host.notes.push(why),
                 .Port(did) => l.ports.did(mut host, did, now),

@@ -5,6 +5,7 @@
 //! of a server ([`phux_edge::process`]).
 
 mod by_address;
+mod doctor;
 mod enroll;
 mod join;
 mod mail;
@@ -54,7 +55,7 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
 fn logs(words: &Words) -> impl Sized + use<> {
     if matches!(
         words.first(),
-        "pipe" | "sign-in" | "start" | "looks-again" | "joined"
+        "doctor" | "pipe" | "sign-in" | "start" | "looks-again" | "joined"
     ) {
         return None;
     }
@@ -73,6 +74,7 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("pipe", "--quic" | "--ws" | "--ssh") => by_address::pipe,
         ("sign-in", "--ssh") => sign_in::over_ssh,
         ("sign-in", "--remote") => sign_in::adds,
+        ("doctor", _) => doctor::run,
         ("enroll", _) => enroll::over_ssh,
         ("enroll-link", _) => enroll::with_a_link,
         ("join", _) => join::run,

@@ -47,6 +47,7 @@ pub fn compared(old: store.OldStore, files: str, standing: Vec<(str, Vec<str>)>)
     }
     c.counts(old.intake)
     for s in c.sessions { c.of_session(s, old.intake) }
+    c.of_entries(standing)
     c.of_others()
     c.of_numbers()
     c.report
@@ -104,19 +105,30 @@ priv fn Compared.of_tab(mut c: Compared, session: str, key: wire.SessionKey, tab
     if (now ?? "") != (tab.name ?? "") { c.report.tells("renamed_tab", .Changed, if now is .Some(said) { "$name is now called ${std.json.encode(said)}" } else { "$name has no name now: nothing in it could be shown" }) }
 }
 
+/// Sessions called as an entry of the config that phux opens one for, and not left out as that one.
+priv fn Compared.of_entries(mut c: Compared, standing: Vec<(str, Vec<str>)>) {
+    for s in c.sessions {
+        if !standing.any({ one => one.0 == s.name }) || !c.came.seed.rows.sessions.any({ now => now.key == s.key }) { continue }
+        let why = if c.resources.any({ r => r.session == s.key }) { "holds something phux did not put there, or not what the entry says now" } else { "is empty" }
+        c.report.tells("not_standing", .Look, "session ${called(s.name)} has the name of an entry in your config but $why. It stays, and phux opens the entry beside it")
+    }
+}
+
 /// Documents, pages and programs without a terminal.
 priv fn Compared.of_others(mut c: Compared) {
     let n = c.came.along.others
     if n > 0 { c.report.tells("no_terminal", .Look, "${count_in_words(n, NO_PANES)} ${stays(n)}") }
 }
 
-/// Terminals that go by another number now, and those that were in more than one spot.
+/// Terminals that go by another number or name now, and those that were in more than one spot.
 priv fn Compared.of_numbers(mut c: Compared) {
     let (seen, twice): (Vec<wire.BlockKey>, Vec<wire.BlockKey>) = ([], [])
     for one in c.layouts { for tab in one.groups { for spot in spots_of(tab.tree) { if spot.block is .Some(key) { if seen.contains(key) { if !twice.contains(key) { twice.push(key) } } else { seen.push(key) } } } } }
     for b in c.came.seed.rows.blocks {
         if twice.contains(b.key) { c.report.tells("only_first_spot", .Changed, "@${b.alias.n} was in more than one spot, and is only in the first") }
         let i = c.resources.find_index({ r => r.key == b.key }) ?? { continue }
+        let had = c.resources[i].name ?? ""
+        if had != (b.name ?? "") { c.report.tells("renamed_block", .Changed, if b.name is .Some(said) { "@${b.alias.n} is now called ${std.json.encode(said)}" } else { "@${b.alias.n} has no name now: nothing in it could be shown" }) }
         let .Terminal(launch) = c.resources[i].launch else { continue }
         let said = terminal.read_options(std.bytes.of_str(launch)) ?? { continue }
         if old_command(said.argv) is .Some(words) { c.report.tells("old_command", .Look, "@${b.alias.n}: it was started with `$words`, which may not work when it is started again") }

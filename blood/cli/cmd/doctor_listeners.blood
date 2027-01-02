@@ -33,7 +33,7 @@ priv fn edge() -> Check needs { inside.Writes, std.sys.Env } {
     }
 }
 
-priv fn listeners(socket: str, h: Heard) -> Check needs { phux.Io } {
+priv fn listeners(socket: str, h: Heard, loads: bool) -> Check needs { phux.Io } {
     if h.absent { return warn("remote-listeners", "no server to ask about remote listeners", START) }
     if h.no is .Some(no) {
         let is_gone = place.not_a_socket(socket) is .None && phux.probe.look(socket) is .Stale
@@ -42,11 +42,11 @@ priv fn listeners(socket: str, h: Heard) -> Check needs { phux.Io } {
     }
     if !h.deaf.is_empty() { return warn("remote-listeners", "could not ask the server about remote listeners: ${h.deaf}", "see the server log for why this request failed") }
     if !h.unavailable.is_empty() { return bad("remote-listeners", "nobody can connect from outside: ${h.unavailable}", "mend that, and then run `phux upgrade`") }
-    listening(h.listeners, !may_be(in_state("PHUX_WS_TOKENS", "remote-tokens")))
+    listening(h.listeners, loads)
 }
 
-/// `no_store` is that no credential store is there, which is as good as one that loads.
-pub fn listening(said: Option<Vec<Slot>>, no_store: bool) -> Check {
+/// `loads` is whether the credential store does.
+pub fn listening(said: Option<Vec<Slot>>, loads: bool) -> Check {
     let .Some(all) = said else { return pass("remote-listeners", "server did not publish a remote-listener report (no remote transport configured, or an older server)") }
     if all.is_empty() { return pass("remote-listeners", "no remote listeners were configured or auto-bound") }
     let down = [s.clone() for s in all if s.is_down()]
@@ -58,16 +58,16 @@ pub fn listening(said: Option<Vec<Slot>>, no_store: bool) -> Check {
     parts.append_cloned(stand_ins(all))
     let detail = "remote surface down: ${std.text.join(parts, "; ")}"
     // One that still tries heals by itself.
-    if down.all({ s => s.waiting is .Some(_) }) { warn("remote-listeners", detail, remedy(down, no_store)) } else { bad("remote-listeners", detail, remedy(down, no_store)) }
+    if down.all({ s => s.waiting is .Some(_) }) { warn("remote-listeners", detail, remedy(down, loads)) } else { bad("remote-listeners", detail, remedy(down, loads)) }
 }
 
 /// For the cause that says most.
-priv fn remedy(down: Vec<Slot>, no_store: bool) -> str {
+priv fn remedy(down: Vec<Slot>, loads: bool) -> str {
     if down.any({ s => s.disabled_reason == .Some("policy_mode_refused") }) {
         return "the server resumed across an upgrade with no [policy] mode admitting a remote listener, and kept its panes by leaving them unbound: set [policy] mode = \"paired\" in config.toml (or remove the listener), then `phux upgrade` so they bind with panes intact"
     }
     if down.any({ s => s.disabled_reason == .Some("token_store_load_failed") }) {
-        if no_store { return "the credential store loads now, but this server disabled the listeners at boot — restart or `phux upgrade` so they re-bind" }
+        if loads { return "the credential store loads now, but this server disabled the listeners at boot — restart or `phux upgrade` so they re-bind" }
         return "fix the credential store (remove a pre-versioned file and pair again), then restart or `phux upgrade` the server"
     }
     if down.any({ s => s.transport == "relay" }) {
@@ -87,25 +87,23 @@ pub fn replies(h: Heard) -> Option<Check> {
         "the listener and the pairing are fine: this host has no working route back to that peer. Check which route it takes (`route -n get <peer>` on macOS, `ip route get <peer>` on Linux) and that the overlay's routes are installed (`tailscale status`); a LAN or VPN route covering the overlay's range is the usual cause. No re-pair or restart is needed"))
 }
 
-/// Whether a packet from elsewhere would arrive. Only a dial can tell, and nothing dials in this phux yet.
-pub fn reachable(h: Heard) -> Check {
+/// Whether a packet from elsewhere would arrive, as far as the server says. Nothing when only a dial can tell, which the
+/// edge does.
+pub fn reachable(h: Heard) -> Option<Check> {
     let absent = pass("remote-reachable", "this server has no wss listener; nothing routable to probe")
-    if h.absent { return absent }
-    if h.no is .Some(_) || !h.deaf.is_empty() { return unseen("remote-reachable", "whether other computers can reach the server") }
+    if h.absent || h.no is .Some(_) || !h.deaf.is_empty() { return .Some(absent) }
     let all = h.listeners ?? []
-    let .Some(at) = all.find_index { s => s.transport == "wss" } else { return absent }
+    let .Some(at) = all.find_index { s => s.transport == "wss" } else { return .Some(absent) }
     let s = all[at].clone()
-    if s.waiting is .Some(_) { return absent }
+    if s.waiting is .Some(_) { return .Some(absent) }
     if s.is_down() {
-        let .Some(reason) = s.disabled_reason else { return absent }
-        return warn("remote-reachable", "nothing is listening on this server's wss listener", match reason {
+        let .Some(reason) = s.disabled_reason else { return .Some(absent) }
+        return .Some(warn("remote-reachable", "nothing is listening on this server's wss listener", match reason {
             "token_store_load_failed" => "the running server disabled wss because the credential store failed to load at boot — fix the store, then restart or `phux upgrade`",
             "policy_mode_refused" => "the running server left wss unbound because no [policy] mode admits it — set [policy] mode = \"paired\" in config.toml, then `phux upgrade`",
             _ => "the running server reports wss disabled (${reason}) — check the server log, then restart or `phux upgrade` after fixing it",
-        })
+        }))
     }
-    if !s.bound { return absent }
-    let addr = (s.addr ?? "unknown").clone()
-    if addr.starts_with("127.") || addr.starts_with("[::1]") { return pass("remote-reachable", "wss is bound on loopback only; inbound host-firewall rules do not apply") }
-    unseen("remote-reachable", "whether a firewall keeps other computers from wss://${addr}")
+    if !s.bound { return .Some(absent) }
+    .None
 }

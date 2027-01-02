@@ -256,8 +256,8 @@ test "the edge answers what it was asked, or why it can not" {
         let all: Vec<(str, str, Option<str>)> = [
             ("host.computers", "{\"computers\":[{\"name\":\"box\"}],\"why\":null,\"ask\":1}", .Some("[{\"name\":\"box\"}]")),
             ("host.computers", "{\"computers\":[],\"why\":\"broken\",\"ask\":1}", .None),
-            ("host.reload", "{\"config\":true,\"why\":null,\"ask\":1}", .Some("{\"changed\":[],\"waiting\":[]}")),
-            ("host.reload", "{\"config\":false,\"why\":\"broken\",\"ask\":1}", .None),
+            ("host.reload", "{\"config\":true,\"why\":null,\"ask\":4294967294}", .Some("{\"changed\":[\"defaults\"],\"waiting\":[]}")),
+            ("host.reload", "{\"config\":false,\"why\":\"broken\",\"ask\":4294967294}", .None),
         ]
         for (method, line, hears) in all {
             let h = bare_host()?
@@ -271,7 +271,10 @@ test "the edge answers what it was asked, or why it can not" {
             if method == "host.reload" {
                 calls(mut h, id, 1, method, "{}")
                 let _ = h.rereads_now()
-                h.took_rules(.Ok(h.rules.now.clone()))
+                let other = h.rules.now.clone()
+                other.defaults.attach_session = .Some("mine")
+                h.took_rules(.Ok(other.clone()))
+                assert h.rules.now.defaults.attach_session is .None
             } else { h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: method.clone(), args: json_of("{}") })) }
             assert h.clients[0].out.is_empty() && p.heard(mut h, mut conns) is .Ok(_)
             p.says(line)
@@ -281,6 +284,8 @@ test "the edge answers what it was asked, or why it can not" {
                 .Failed(no) => assert hears is .None && no.message == "broken",
                 _ => assert false,
             }
+            // What the edge can't go by, nobody goes by.
+            if method == "host.reload" { assert (h.rules.now.defaults.attach_session is .Some(_)) == (hears is .Some(_)) && h.has_new_rules == (hears is .Some(_)) }
             // Without one nobody waits.
             h.edge = EdgeSeen {}
             h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.computers", args: json_of("{}") }))

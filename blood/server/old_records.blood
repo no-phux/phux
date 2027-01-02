@@ -15,7 +15,7 @@ pub enum OldLaunch { Terminal(str), Agent, Other }
 
 pub struct OldResource {
     pub key: wire.BlockKey, pub kind: OldKind, pub launch: OldLaunch, pub session: wire.SessionKey, pub parent: Option<wire.BlockKey>, pub by: wire.PrincipalId,
-    name: Option<str>, run: Option<OldRun>, on_end: wire.OnEnd, revision: wire.Revision,
+    pub name: Option<str>, run: Option<OldRun>, on_end: wire.OnEnd, revision: wire.Revision,
 }
 
 /// How it stands in the store.

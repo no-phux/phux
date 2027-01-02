@@ -14,7 +14,7 @@ pub struct PluginRows { pub schema_version: u32 = 1, pub plugins: Vec<std.json.V
 
 /// The profiles that plugins declare, for the tool.
 @derive(phux.Verb)
-@phux.Verb(name: "profiles", hidden: true, tool: "reads", tool_name: "phux_plugin_profile",
+@phux.Verb(name: "profiles", hidden: true, alone: true, tool: "reads", tool_name: "phux_plugin_profile",
     says: "List configured plugin profiles: the manifest-level agents, actions, events, and pane roles that compose an agent bench.",
     schema: r#"{"properties":{"socket":null}}"#)
 pub struct Profiles {

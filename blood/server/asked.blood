@@ -166,7 +166,7 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
         .Grant { why } => return h.grant_is(call, why),
         .Listeners(_) => .Ok(h.listeners_text()),
         .Computers { all, why } => if why is .Some(no) { .Err(no.clone()) } else { .Ok(all.clone()) },
-        .Config { why } => { let own = h.was_reread(call); if why is .Some(no) { .Err(no.clone()) } else { .Ok(own) } },
+        .Config { why } => return h.weighed_by_edge(call, why),
         .Door(door) => door.clone(),
     }
     h.answered(call, match text { .Ok(json) => .Ok(json_of(json)), .Err(why) => .Err(misasked(why)) })
@@ -180,8 +180,7 @@ pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
         .Everybody => return,
         .Grant(_) => return h.grant_is(number, .Some("nothing can be posted from this computer now; the log of its server says why")),
         .Computers => .Ok(json_of("[]")),
-        // The next one reads it when it starts.
-        .Config => .Ok(json_of(h.was_reread(number))),
+        .Config => return h.weighed_by_edge(number, .None),
         .Door { .. } => .Err(misasked("nobody else can connect to that computer now; the log of its server says why")),
     })
 }

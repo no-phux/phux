@@ -16,7 +16,6 @@ use crate::commands::cli_runtime;
 
 mod agents;
 mod audit;
-mod browser_cert;
 mod checklist;
 mod credentials;
 mod other_host;
@@ -24,7 +23,6 @@ mod permissions;
 mod plugins;
 mod policy;
 mod remote;
-mod remote_cert;
 mod render;
 mod server_health;
 mod state;
@@ -35,95 +33,19 @@ pub(crate) mod too_old;
 use agents::shim_check;
 use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
-use credentials::{check_client_certs, check_token_store, check_workload_authority};
+use credentials::check_client_certs;
 use permissions::check_permissions;
+pub(crate) use phux_pairing::commands::doctor::{Check, Status, count};
+use phux_pairing::commands::doctor::{
+    check_browser_cert, check_remote_cert, check_remote_cert_chain, check_remote_reachable,
+    check_token_store, check_workload_authority,
+};
 use plugins::check_plugins;
 use policy::{check_machine_policy, respect_policy};
-use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
-use remote_cert::{check_remote_cert, check_remote_cert_chain};
-pub(crate) use render::count;
+use remote::{check_remote_listeners, check_remote_replies, server_wss_offer};
 use server_health::check_behind;
 use state::check_state;
 use supervision::check_supervision;
-
-/// The outcome of one check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Status {
-    /// Verified working.
-    Pass,
-    /// Could not be verified, or is inapplicable right now. Not a failure,
-    /// and deliberately not a pass either.
-    Warn,
-    /// Verified broken.
-    Fail,
-}
-
-impl Status {
-    const fn mark(self) -> render::Mark {
-        match self {
-            Self::Pass => render::Mark::OK,
-            Self::Warn => render::Mark::WARN,
-            Self::Fail => render::Mark::FAIL,
-        }
-    }
-
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pass => "pass",
-            Self::Warn => "warn",
-            Self::Fail => "fail",
-        }
-    }
-}
-
-/// One line of the report.
-#[derive(Debug, Clone)]
-pub(crate) struct Check {
-    /// Short stable identifier, usable as a grep target and a JSON key.
-    pub(crate) name: &'static str,
-    pub(crate) status: Status,
-    /// One line: what was found, and where.
-    pub(crate) detail: String,
-    /// What to do about it. Only set when there is something to do.
-    pub(crate) hint: Option<String>,
-}
-
-impl Check {
-    pub(crate) fn pass(name: &'static str, detail: impl Into<String>) -> Self {
-        Self {
-            name,
-            status: Status::Pass,
-            detail: detail.into(),
-            hint: None,
-        }
-    }
-
-    pub(crate) fn warn(
-        name: &'static str,
-        detail: impl Into<String>,
-        hint: impl Into<String>,
-    ) -> Self {
-        Self {
-            name,
-            status: Status::Warn,
-            detail: detail.into(),
-            hint: Some(hint.into()),
-        }
-    }
-
-    pub(crate) fn fail(
-        name: &'static str,
-        detail: impl Into<String>,
-        hint: impl Into<String>,
-    ) -> Self {
-        Self {
-            name,
-            status: Status::Fail,
-            detail: detail.into(),
-            hint: Some(hint.into()),
-        }
-    }
-}
 
 /// Exit codes: 0 when nothing failed (warnings do not fail the run), 1 when
 /// any check failed.
@@ -153,11 +75,11 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         check_logs(),
         check_audit(&socket_path),
         check_remote_listeners(&socket_path),
-        check_remote_reachable(&socket_path),
+        check_remote_reachable(server_wss_offer(&socket_path)),
     ]);
     checks.extend(check_remote_replies(&socket_path));
     checks.extend(check_remote_cert_chain());
-    checks.extend(browser_cert::check_browser_cert());
+    checks.extend(check_browser_cert());
     let policy = phux_config::machine_policy::MachinePolicy::read();
     checks.extend(check_machine_policy(&policy));
     respect_policy(&mut checks, &policy);
@@ -397,7 +319,7 @@ fn check_rows(checks: &[Check], color: bool) -> Vec<crate::human::Row> {
         .iter()
         .zip(&labels)
         .map(|(check, label)| render::Row {
-            mark: check.status.mark(),
+            mark: render::Mark::of(check.status),
             name: label,
             detail: &check.detail,
             label: "hint",

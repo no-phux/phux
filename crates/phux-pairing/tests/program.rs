@@ -164,6 +164,26 @@ fn it_says_beforehand_why_it_would_not_start() -> Tested {
     Ok(())
 }
 
+/// Settings that are no longer used have to be right all the same.
+#[test]
+fn it_says_which_settings_it_would_not_start_with() -> Tested {
+    let home = tempfile::tempdir()?;
+    let file = home.path().join("some.toml");
+    let reads = |text: &str| {
+        std::fs::write(&file, text)?;
+        let mut program = Command::new(edge_bin());
+        program.env_clear().env("HOME", home.path());
+        program.args(["reads".as_ref(), file.as_os_str()]).output()
+    };
+    let starts = reads("[defaults]\nretain-on-exit = true\n")?;
+    assert!(starts.status.success(), "{starts:?}");
+    let said = reads("[voice]\nenabled = true\n")?;
+    assert_eq!(said.status.code(), Some(1), "{said:?}");
+    let why = String::from_utf8_lossy(&said.stderr);
+    assert!(why.contains("some.toml: voice.enabled: unknown"), "{why}");
+    Ok(())
+}
+
 #[test]
 fn without_its_server_it_is_gone() -> Tested {
     let home = tempfile::tempdir()?;

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { DESKTOP } from "./desk.ts";
-import { allowedSkips, elsewhere, idleWaits, isGood, summary } from "./desk-run.ts";
+import { elsewhere, idleWaits, isGood, reasons, summary } from "./desk-run.ts";
 
 const passed = { name: "tabs", status: "passed" } as const;
 const skipped = { name: "far", status: "skipped", why: "phux has no `host-pipe`" } as const;
@@ -16,13 +16,22 @@ test("a skipped script is named with its reason and never counted as passed", ()
 });
 
 test("in CI a skip fails, unless the workflow says why it may be", () => {
-  const allowed = allowedSkips(["far=no ssh there"]);
+  const allowed = reasons(["far=no ssh there"], "--may-skip");
   expect(isGood([passed, skipped], none, "here")).toBe(true);
   expect(isGood([passed, skipped], none, "ci")).toBe(false);
   expect(isGood([passed, skipped], allowed, "ci")).toBe(true);
   expect(isGood([passed, failed], none, "here")).toBe(false);
   expect(summary([skipped], allowed)[0]).toContain("(allowed: no ssh there)");
-  expect(() => allowedSkips(["far"])).toThrow();
+  expect(() => reasons(["far"], "--may-skip")).toThrow("--may-skip needs");
+});
+
+test("one that is red for now has to be, or it comes off the list", () => {
+  const red = reasons(["rows=not written yet"], "--red");
+  expect(isGood([passed, failed], none, "ci", red)).toBe(true);
+  expect(isGood([passed, { ...failed, name: "other" }], none, "ci", red)).toBe(false);
+  expect(isGood([{ ...passed, name: "rows" }], none, "ci", red)).toBe(false);
+  expect(summary([failed], none, red)[0]).toContain("(allowed: not written yet)");
+  expect(summary([{ ...passed, name: "rows" }], none, red)[0]).toContain("take it out");
 });
 
 test("a script for one system runs there alone, and says why", () => {

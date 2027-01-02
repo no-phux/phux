@@ -161,14 +161,34 @@ assert identical bounds across the interaction.
 
 ## Agents and authority
 
-The server derives agent state on a tick from the foreground process and
-manifest rules, with hysteresis; a host lifecycle stream outranks detection.
-The record is published as `phux.agent/v1` metadata. Authority is checked on
-every dispatch, not only admission: the kind catalog classifies each frame and
-the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Mail
+The server checks authority on every dispatch. The kind catalog classifies
+each frame and the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Mail
 and claims have a store of their own
 ([organization](./organization.md#mail-and-claims),
 [substrate](./substrate.md)).
+
+### How the server chooses agent activity
+
+When a pane shows unexpected activity, check the occupant first, then the
+evidence for its state, then what the program reports about itself.
+
+1. The [terminal detector](../crates/phux-terminal/src/agent_detect/publish.rs)
+   tracks the foreground process group and its start time when available.
+   Restarting the same kind of agent can change the occupant and restart
+   the startup grace period. The detector retracts the identity after two
+   consecutive observations of a non-agent. Failed process queries do not count
+   ([occupancy tests](../crates/phux-terminal/src/agent_detect/tests/occupancy.rs)).
+2. A [session stream](../crates/phux-terminal/src/agent_detect/detector.rs)
+   takes precedence over hook reports and screen rules. While the session
+   is live, a screen match cannot displace `working` or `blocked`. After
+   the stream reports `done`, only an explicit idle match can move it to
+   `idle`. If no rule matches, the detector keeps `done`
+   ([stream tests](../crates/phux-terminal/src/agent_detect/tests/stream.rs)).
+3. The server [builds the terminal block's status](../crates/phux-server/src/server/terminal/found.rs)
+   from detector events, then [applies OSC 7501 program status](../crates/phux-server/src/server/terminal/own.rs).
+   With an active session, it skips records with a nonempty `id` unless
+   they report `blocked`. This lets another conversation ask for help
+   without replacing the visible conversation's activity on every update.
 
 ### Plan usage snapshots
 

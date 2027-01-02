@@ -3,10 +3,9 @@
 //! column: a status mark, the name, the detail, then any hints or fixes
 //! under the detail. Only the mark is coloured.
 
-use std::fmt::Display;
-
 use anstyle::AnsiColor;
 
+use super::Status;
 use crate::human;
 
 /// A row's status mark and the colour it wears when colour is on.
@@ -29,6 +28,14 @@ impl Mark {
     pub(super) const WAITING: Self = Self::new('…', Some(AnsiColor::Cyan));
     /// A capability that could not be checked.
     pub(super) const UNKNOWN: Self = Self::new('?', Some(AnsiColor::Yellow));
+
+    pub(super) const fn of(status: Status) -> Self {
+        match status {
+            Status::Pass => Self::OK,
+            Status::Warn => Self::WARN,
+            Status::Fail => Self::FAIL,
+        }
+    }
 
     const fn new(glyph: char, color: Option<AnsiColor>) -> Self {
         Self { glyph, color }
@@ -88,21 +95,10 @@ pub(super) fn lines_text(lines: Vec<String>) -> String {
     lines.into_iter().map(|line| line + "\n").collect()
 }
 
-/// `n` and the noun that agrees with it: `1 session`, `2 sessions`.
-pub(crate) fn count<N>(n: N, one: &str, many: &str) -> String
-where
-    N: Copy + Display + PartialEq + From<u8>,
-{
-    if n == N::from(1) {
-        format!("{n} {one}")
-    } else {
-        format!("{n} {many}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Mark, Row, count, rows, text};
+    use super::super::count;
+    use super::{Mark, Row, rows, text};
 
     fn row<'a>(mark: Mark, name: &'a str, detail: &'a str, notes: &[&str]) -> Row<'a> {
         Row {

@@ -88,7 +88,8 @@ fn address(name: &str, value: OsString) -> Result<SocketAddr, String> {
 /// With `--check` in front of that it only says why it could not be. With
 /// `--log DIR` it keeps the audit log there instead. With `pipe HOST` it is
 /// the way of one program to another computer, and `sign-in HOST` only opens that.
-/// `is-old HOST` says by its exit code whether a 1.x server answers there.
+/// `is-old HOST` says by its exit code whether a 1.x server answers there, and
+/// `reads FILE` why no edge would start with those settings.
 pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     let work = match Work::of(words) {
         Ok(work) => work,
@@ -107,6 +108,7 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
         }
         Work::SignIn(host) => does(async { sign_in(&host).await }),
         Work::IsOld(host) => says_if_old(&host),
+        Work::Reads(file) => reads(&file),
     }
 }
 
@@ -128,6 +130,17 @@ fn says_if_old(host: &str) -> ExitCode {
     }
 }
 
+/// `phux config check` asks this, as a server starts with an edge.
+fn reads(file: &Path) -> ExitCode {
+    match phux_config::loader::load_from(file) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(why) => {
+            complain(&format!("phux-edge: {why}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// What this process is for.
 enum Work {
     Edge(Asked, (OwnedFd, OwnedFd)),
@@ -136,6 +149,7 @@ enum Work {
     Pipe(String, NoServer, OwnedFd),
     SignIn(String),
     IsOld(String),
+    Reads(PathBuf),
 }
 
 impl Work {
@@ -169,6 +183,9 @@ impl Work {
         if is("is-old") {
             let host = one("`is-old` needs a computer", words)?;
             return Ok(Self::IsOld(text("is-old", host)?));
+        }
+        if is("reads") {
+            return Ok(Self::Reads(one("`reads` needs a file", words)?.into()));
         }
         Ok(Self::Edge(Asked::of(words)?, sockets(words_and_hands)?))
     }

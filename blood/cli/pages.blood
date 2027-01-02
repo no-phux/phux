@@ -199,8 +199,6 @@ pub const ENVIRONMENT: str = """
                         does.
       PHUX_LOG          Write logs to this file (the server tees to it; the client
                         writes only here).
-      PHUX_DEV          Set to `1`, `true`, `yes`, or `on` to enable dev telemetry:
-                        server heap accounting. Off by default.
       PHUX_LOG_FORMAT   `text` (default) or `json`: the log line format.
       RUST_LOG          How much is logged: `off`, `error`, `warn`, `info`, `debug` or
                         `trace`. `phux-edge`, the part that speaks to the network,

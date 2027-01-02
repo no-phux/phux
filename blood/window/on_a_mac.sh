@@ -170,9 +170,8 @@ said $? "it knows what this Mac allows"
 if [ "$throwaway" = 1 ]; then
     [ "$(grep -o '"granted"' "$here/allowed" | wc -l)" -ge 2 ]
     said $? "and has what phux Server.app was given"
-    at=$(opens)
+    at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
     said $? "TextEdit is a tile of this server too"
-    cat "$here/refused"
     check "with its picture" pictured
 fi
 "$phux" server stop --yes

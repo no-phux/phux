@@ -23,16 +23,6 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - name: The phux before
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PHUX_PROFILE: mac-before
-        run: |
-          mkdir "$RUNNER_TEMP/before"
-          gh run download 53296864964 -R no-phux/phux --name cli-aarch64-apple-darwin --dir "$RUNNER_TEMP/before"
-          tar -xzf "$RUNNER_TEMP"/before/phux-next.*.tar.gz -C "$RUNNER_TEMP/before"
-          sh blood/window/on_a_mac.sh --throwaway "$(find "$RUNNER_TEMP/before" -name phux -type f | head -n 1)"
       # A release carries the edge, which reads what an administrator of the Mac forbids.
       - name: Install Rust
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal

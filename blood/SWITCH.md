@@ -42,6 +42,12 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   rehearsal before `next` switches, and not first with what `next` gives out.
 - The iPhone app at this server, over QUIC and over WSS, left and opened again.
 
+## To be mended after `next` and before `stable`
+
+What 2.2.2 does and this phux does not yet:
+
+- `phux attach --ws ws://…` hints at `phux pair`, where `wss://` is what is missing.
+
 ## Goes in with the switch itself
 
 - `blood.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.

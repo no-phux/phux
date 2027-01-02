@@ -41,6 +41,12 @@ that is not 0:
 What is refused is `{"error":…}` as above: with the code `permission_denied` and exit code 2 where forwarding is turned off,
 else with 1. A policy that can't be read or trusted turns it off.
 
+**For `phux doctor`**:
+
+| Words | The answer |
+| --- | --- |
+| `doctor` | `{"checks":[{"name":"remote-cert","status":"pass","detail":"…","hint":null},…]}`: what `phux doctor` says of the certificates and of who may come in. `status` is `pass`, `warn` or `fail`. `remote-cert-chain` and `browser-cert` are only there when they have something to say. With `--wss IP:PORT`, where the server listens, also `remote-reachable`, for which it dials that for 4 seconds at most. |
+
 **On other computers**, with the same kind of answer:
 
 | Words | The answer |
