@@ -75,6 +75,7 @@ pub fn ensure(mut out: phux.Out, socket: str, begins: Begins) -> How needs { phu
     if place.not_a_socket(socket) is .Some(what) { fail NoServer { why: "${what}; ${phux.met.ANOTHER_PATH}" } }
     if place.forbidden(socket) is .Some(why) { fail NoServer { why } }
     if place.shared(socket) is .Some(why) { fail NoServer { why } }
+    outwaits(mut out, socket)
     if phux.probe.settled(socket) is .Live { phux.service.sweep(socket); return .Reused }
     // Reading the settings may take long, and nobody waits for that.
     let first: Option<Seed> = if begins.seeds { .Some(seed()) } else { .None }
@@ -82,6 +83,15 @@ pub fn ensure(mut out: phux.Out, socket: str, begins: Begins) -> How needs { phu
     let done = try in_turn(mut out, socket, first, begins.is_login)
     if move held is .Some(t) { (move t).end() }
     done?
+}
+
+/// One that fell still accepts while the system writes its crash report, and answers nobody.
+priv fn outwaits(mut out: phux.Out, socket: str) needs { phux.Io } {
+    let (begun, is_told) = (std.sys.Clock.now(), false)
+    while place.holder.of("${socket}.lock") is .Some(h) && h.is_ending && std.sys.Clock.now() - begun < place.holder.ENDS_WITHIN {
+        if !is_told && std.sys.Clock.now() - begun >= phux.SECOND / 2 { is_told = true; out.say(.Info, "waiting for ${h.to_end()}") }
+        phux.probe.pause(LOOK_AGAIN)
+    }
 }
 
 /// What a new server begins with.

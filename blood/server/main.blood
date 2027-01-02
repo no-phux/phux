@@ -149,6 +149,7 @@ priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, 
     if !edge.is_empty() { let _ = puts_edge(edge[0]) ?? false }
     let unasked = is_allowed(edge)?
     is_for_us_alone(place.state_dir())
+    waits_for_store(store_at(address.path)?)
     let (kept, host) = open(address.path, asked.own, brings(store_at(address.path)?, files))?
     host.rules = rules
     if unasked is .Some(why) { host.notes.push("nobody knows yet whether the settings let anybody in from outside, as $why") }
