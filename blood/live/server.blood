@@ -1,0 +1,1378 @@
+/// In-memory Protocol 2 server for the live in-browser phux workspace. Speaks the real wire
+/// protocol that `bphux.state.Core` consumes: `HELLO_OK`, `HOST_VIEW`, `SESSION_VIEW`, `EVENT`,
+/// `APPLIED`, `VIEW_OPENED`, `CUT_BEGIN`/`CUT_CHUNK`/`CUT_READY`, `OUTPUT`, and `ANSWERED`.
+namespace live
+
+priv const HOST_LOCAL: bphux.server.Key = bphux.server.Key { hi: 0x70687578_0001_0001, lo: 1 }
+priv const SERVER_KEY: bphux.server.Key = bphux.server.Key { hi: 0x70687578_0001_0002, lo: 1 }
+priv const CLIENT_ID: u64 = 1
+
+/// What interactive behaviour a pane runs inside the live server.
+@derive(Copy, Eq)
+pub enum PaneKind {
+    Shell,
+    Agent,
+    Events,
+    Remote,
+    Build,
+}
+
+/// One pending question on a pane, matching `bphux.server.Ask`.
+pub struct Ask {
+    pub id: str,
+    pub revision: u64 = 1,
+    pub title: str,
+    pub body: str,
+    pub options: Vec<(str, str, str)> = [],
+}
+
+/// A live block managed by the in-memory server.
+pub struct Pane {
+    pub key: bphux.server.Key,
+    pub alias: u64,
+    pub session: bphux.server.Key,
+    pub name: str,
+    pub title: str,
+    pub directory: str,
+    pub activity: str = "idle",
+    pub agent: str = "",
+    pub foreground: str = "zsh",
+    pub branch: str = "main",
+    pub own_shell: bool = true,
+    pub notices: str = "on",
+    pub detached: str = "",
+    pub popup_client: u64 = 0,
+    pub kind: PaneKind = .Shell,
+    pub ask: Option<Ask> = .None,
+    pub unseen: Option<(str, u64)> = .None,
+    pub created: u64 = 1700000000000,
+    pub revision: u64 = 1,
+    pub cols: u64 = 80,
+    pub rows: u64 = 24,
+    pub stream: u64 = 0,
+    pub cut: u64 = 0,
+    pub seq: u64 = 0,
+    pub buf: std.bytes.Bytes,
+    pub line: str = "",
+    pub history: Vec<str> = [],
+    pub hist_pos: u64 = 0,
+    pub agent_stage: u64 = 0,
+}
+
+/// One tab inside a session.
+pub struct ServerTab {
+    pub key: bphux.server.Key,
+    pub session: bphux.server.Key,
+    pub name: str,
+    pub locked: bool = false,
+    pub layout: bphux.server.Layout,
+    pub revision: u64 = 1,
+}
+
+/// One session on the in-memory server.
+pub struct Session {
+    pub key: bphux.server.Key,
+    pub name: str,
+    pub directory: str,
+    pub tabs: Vec<ServerTab> = [],
+    pub view_ver: u64 = 1,
+    pub live_ver: u64 = 0,
+    pub revision: u64 = 1,
+    pub created: u64 = 1700000000000,
+    pub shown: u64 = 1700000000000,
+}
+
+/// A pending undoable close, matching `bphux.server.Close`.
+@derive(Copy, Eq)
+pub struct Close {
+    pub key: bphux.server.Key,
+    pub session: bphux.server.Key,
+    pub target: bphux.server.Target,
+    pub until: u64,
+}
+
+/// The pure-Blood in-memory Protocol 2 server.
+pub struct Server {
+    pub sessions: Vec<Session> = [],
+    pub panes: Vec<Pane> = [],
+    pub closes: Vec<Close> = [],
+    pub events_pane: bphux.server.Key = bphux.server.Key {},
+    pub active_session: Option<bphux.server.Key> = .None,
+    pub active_tab: Option<bphux.server.Key> = .None,
+    pub active_pane: Option<bphux.server.Key> = .None,
+    pub host_live: u64 = 1,
+    pub next_key: u64 = 100,
+    pub next_alias: u64 = 1,
+    pub next_stream: u64 = 1,
+    pub event_count: u64 = 0,
+    pub subscribed: bool = false,
+    pub out: std.bytes.Bytes,
+}
+
+pub fn Server.new() -> Server {
+    let s = Server { out: std.bytes.Bytes.new() }
+    s.seed_workspace()
+    s
+}
+
+/// Resets per-connection view streams when the in-process client reconnects to another session.
+pub fn Server.reset_connection(mut s: Server) {
+    s.subscribed = false
+    for p in mut s.panes { p.stream = 0 }
+    s.out.clear()
+}
+
+pub fn Server.fresh_key(mut s: Server, tag: u64) -> bphux.server.Key {
+    s.next_key += 1
+    bphux.server.Key { hi: 0x70687578_0000_0000 | tag, lo: s.next_key }
+}
+
+pub fn Server.fresh_alias(mut s: Server) -> u64 {
+    let id = s.next_alias
+    s.next_alias += 1
+    id
+}
+
+/// Handles one complete Protocol 2 frame from the client (`kind` + `body`).
+pub fn Server.receive(mut s: Server, kind: u8, body: [u8], now_ns: u64) {
+    if kind == bphux.HELLO { s.on_hello(); return }
+    if kind == bphux.PING { bphux.pong(mut s.out, bphux.uint(body, 1)); return }
+    if kind == bphux.DETACH { s.emit_detached(0); return }
+    if kind == bphux.server.SUBSCRIBE { s.subscribed = true; return }
+    if kind == bphux.server.HOST_READ { s.on_host_read(bphux.uint(body, 1).to_u32()); return }
+    if kind == bphux.server.SESSION_READ { s.on_session_read(body); return }
+    if kind == bphux.server.VIEW_OPEN { s.on_view_open(body); return }
+    if kind == bphux.server.VIEW_CLOSE { s.on_view_close(bphux.uint(body, 2)); return }
+    if kind == bphux.server.RESIZE { s.on_resize(body); return }
+    if kind == bphux.server.SHOWING { s.on_showing(body); return }
+    if kind == bphux.server.INPUT { s.on_input(body, now_ns); return }
+    if kind == bphux.server.APPLY { s.on_apply(body, now_ns); return }
+    if kind == bphux.server.ASK_ANSWER { s.on_ask_answer(body, now_ns); return }
+    if kind == bphux.server.CREATORS_READ { s.on_creators_read(bphux.uint(body, 1).to_u32()); return }
+    if kind == bphux.server.SIZE_CLAIM || kind == bphux.server.LEASE_CLAIM || kind == bphux.server.BLOCK_CALL {
+        s.emit_done(bphux.uint(body, 1).to_u32())
+        return
+    }
+    if kind == bphux.server.BLOCK_READ { s.on_block_read(bphux.uint(body, 1).to_u32()); return }
+}
+
+priv fn put_word(mut out: std.bytes.Bytes, word: str) {
+    out.push_u16_be(word.len().to_u16())
+    out.push_str(word)
+}
+
+priv fn Server.on_hello(mut s: Server) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 5, SERVER_KEY.bytes())
+    bphux.put_field(mut body, 12, HOST_LOCAL.bytes())
+    bphux.put_field(mut body, 13, bphux.be(CLIENT_ID, 4))
+    bphux.put_field(mut body, 14, std.bytes.of_str("{\"party\":{\"principal\":\"owner\"}}"))
+    let free = std.bytes.Bytes.new()
+    for cap in ["inventory", "observe", "input", "create", "organize", "terminate"] { put_word(mut free, cap) }
+    bphux.put_field(mut body, 18, free)
+    bphux.put_field(mut body, 19, b"")
+    bphux.put_frame(mut s.out, bphux.HELLO_OK, body)
+}
+
+priv fn Server.emit_detached(mut s: Server, reason: u64) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(reason, 1))
+    bphux.put_frame(mut s.out, bphux.DETACHED, body)
+}
+
+priv fn Server.emit_done(mut s: Server, request: u32) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_frame(mut s.out, bphux.server.DONE, body)
+}
+
+priv fn Server.emit_error(mut s: Server, request: u32, code: u64, msg: str) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 2, bphux.be(code, 2))
+    bphux.put_field(mut body, 3, std.bytes.of_str(msg))
+    bphux.put_frame(mut s.out, bphux.ERROR, body)
+}
+
+priv fn Server.on_creators_read(mut s: Server, request: u32) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 4, std.bytes.of_str("{\"creators\":[]}"))
+    bphux.put_frame(mut s.out, bphux.server.CREATORS, body)
+}
+
+priv fn Server.on_block_read(mut s: Server, request: u32) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 2, bphux.be(7, 2))
+    bphux.put_field(mut body, 3, std.bytes.of_str("method not supported in live demo"))
+    bphux.put_field(mut body, 4, std.bytes.of_str("{\"reason\":\"not_found\"}"))
+    bphux.put_frame(mut s.out, bphux.ERROR, body)
+}
+
+priv fn Server.on_host_read(mut s: Server, request: u32) {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_u64("live", s.host_live)
+    w.field_str("opens", "work")
+    w.key("sessions")
+    w.begin_array()
+    for i in 0..s.sessions.len() { s.write_line(mut w, i) }
+    w.end_array()
+    w.key("clients")
+    w.begin_array()
+    if s.active_session is .Some(sk) {
+        w.begin_object()
+        w.key("client")
+        w.begin_object()
+        w.field_u64("id", CLIENT_ID)
+        w.end_object()
+        w.field_str("session", sk.text())
+        w.end_object()
+    }
+    w.end_array()
+    w.key("hosts")
+    w.begin_array()
+    w.end_array()
+    w.end_object()
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 4, w.view_of())
+    bphux.put_field(mut body, 5, [0])
+    bphux.put_frame(mut s.out, bphux.server.HOST_VIEW, body)
+}
+
+priv fn Server.on_session_read(mut s: Server, body: [u8]) {
+    let request = bphux.uint(body, 1).to_u32()
+    let key = try { bphux.server.Key.of(bphux.field(body, 4) ?? b"")? } catch { std.Malformed { .. } => bphux.server.Key {} }
+    let name = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
+    let idx = s.find_session(key, name) ?? {
+        s.emit_error(request, 102, "no such session")
+        return
+    }
+    let json = s.session_view_json(idx)
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut out, 4, std.bytes.of_str(json))
+    bphux.put_field(mut out, 5, [0])
+    bphux.put_frame(mut s.out, bphux.server.SESSION_VIEW, out)
+}
+
+priv fn Server.find_session(s: Server, key: bphux.server.Key, name: str) -> Option<u64> {
+    if key != (bphux.server.Key {}) {
+        for i in 0..s.sessions.len() { if s.sessions[i].key == key { return .Some(i) } }
+        return .None
+    }
+    if !name.is_empty() {
+        for i in 0..s.sessions.len() { if s.sessions[i].name == name { return .Some(i) } }
+        return .None
+    }
+    if !s.sessions.is_empty() { .Some(0) } else { .None }
+}
+
+pub fn Server.session_index(s: Server, key: bphux.server.Key) -> Option<u64> {
+    s.sessions.find_index { x => x.key == key }
+}
+
+pub fn Server.pane_index(s: Server, key: bphux.server.Key) -> Option<u64> {
+    s.panes.find_index { p => p.key == key }
+}
+
+priv fn Server.pane_by_stream(s: Server, stream: u64) -> Option<u64> {
+    if stream == 0 { return .None }
+    s.panes.find_index { p => p.stream == stream }
+}
+
+priv fn Server.on_view_open(mut s: Server, body: [u8]) {
+    let request = bphux.uint(body, 1).to_u32()
+    let at = bphux.field(body, 4) ?? b""
+    if at.len() < 32 { s.emit_error(request, 7, "bad block key"); return }
+    let block = try { bphux.server.Key.of(at[16..32])? } catch { std.Malformed { .. } => { s.emit_error(request, 7, "bad block key"); return } }
+    let .Some(i) = s.pane_index(block) else { s.emit_error(request, 7, "block not found"); return }
+    if bphux.server.sized(bphux.field(body, 7) ?? b"") is .Some((cols, rows)) {
+        s.panes[i].cols = cols
+        s.panes[i].rows = rows
+    }
+    let stream = s.next_stream
+    s.next_stream += 1
+    s.panes[i].stream = stream
+    s.panes[i].cut += 1
+    let cut = s.panes[i].cut
+    let seq = s.panes[i].seq
+    let cols = s.panes[i].cols
+    let rows = s.panes[i].rows
+
+    // 1. VIEW_OPENED
+    let opened = std.bytes.Bytes.new()
+    bphux.put_field(mut opened, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut opened, 2, bphux.be(stream, 8))
+    bphux.put_field(mut opened, 5, std.bytes.of_str(bphux.server.VT))
+    let inputs = std.bytes.Bytes.new()
+    put_word(mut inputs, "terminal.event/1")
+    put_word(mut inputs, "terminal.bytes/1")
+    put_word(mut inputs, "terminal.colors/1")
+    bphux.put_field(mut opened, 7, inputs)
+    bphux.put_frame(mut s.out, bphux.server.VIEW_OPENED, opened)
+
+    // 2. CUT_BEGIN
+    let size = std.bytes.Bytes.new()
+    size.push_u32_be(cols.to_u32())
+    size.push_u32_be(rows.to_u32())
+    size.push_u32_be(0)
+    size.push_str("cells")
+    let begin = std.bytes.Bytes.new()
+    bphux.put_field(mut begin, 2, bphux.be(stream, 8))
+    bphux.put_field(mut begin, 4, bphux.be(cut, 4))
+    bphux.put_field(mut begin, 5, bphux.be(seq, 8))
+    bphux.put_field(mut begin, 6, size)
+    bphux.put_frame(mut s.out, bphux.server.CUT_BEGIN, begin)
+
+    // 3. CUT_CHUNK
+    if !s.panes[i].buf.is_empty() {
+        let chunk = std.bytes.Bytes.new()
+        bphux.put_field(mut chunk, 2, bphux.be(stream, 8))
+        bphux.put_field(mut chunk, 4, bphux.be(cut, 4))
+        bphux.put_field(mut chunk, 5, bphux.be(0, 4))
+        bphux.put_field(mut chunk, 6, s.panes[i].buf.view_of())
+        bphux.put_frame(mut s.out, bphux.server.CUT_CHUNK, chunk)
+    }
+
+    // 4. CUT_READY
+    let ready = std.bytes.Bytes.new()
+    bphux.put_field(mut ready, 2, bphux.be(stream, 8))
+    bphux.put_field(mut ready, 4, bphux.be(cut, 4))
+    bphux.put_frame(mut s.out, bphux.server.CUT_READY, ready)
+}
+
+priv fn Server.on_view_close(mut s: Server, stream: u64) {
+    if s.pane_by_stream(stream) is .Some(i) { s.panes[i].stream = 0 }
+}
+
+priv fn Server.on_resize(mut s: Server, body: [u8]) {
+    let .Some(i) = s.pane_by_stream(bphux.uint(body, 2)) else { return }
+    if bphux.server.sized(bphux.field(body, 4) ?? b"") is .Some((cols, rows)) {
+        s.panes[i].cols = cols
+        s.panes[i].rows = rows
+    }
+}
+
+priv fn Server.on_showing(mut s: Server, body: [u8]) {
+    let sk: Option<bphux.server.Key> = try { .Some(bphux.server.Key.of(bphux.field(body, 4) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    let tk: Option<bphux.server.Key> = try { .Some(bphux.server.Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    let bk: Option<bphux.server.Key> = try { .Some(bphux.server.Key.of(bphux.field(body, 6) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    if sk is .Some(_) { s.active_session = sk }
+    if tk is .Some(_) { s.active_tab = tk }
+    if bk is .Some(_) { s.active_pane = bk }
+    // Clear unseen marks on visible panes.
+    let vis = bphux.field(body, 8) ?? b""
+    let at: u64 = 0
+    while at + 16 <= vis.len() {
+        let k = try { bphux.server.Key.of(vis[at..at + 16])? } catch { std.Malformed { .. } => { break } }
+        at += 16
+        if s.pane_index(k) is .Some(i) {
+            if s.panes[i].unseen is .Some(_) {
+                s.panes[i].unseen = .None
+                let session = s.panes[i].session
+                s.emit_live_event(session, "{\"change\":{\"unseen\":{\"block\":\"${k.text()}\"}}}")
+            }
+        }
+    }
+}
+
+priv fn Server.on_input(mut s: Server, body: [u8], now_ns: u64) {
+    let stream = bphux.uint(body, 2)
+    let act = bphux.uint(body, 5).to_u8()
+    let format = bphux.uint(body, 6)
+    if format != 0 { return }
+    let .Some(i) = s.pane_by_stream(stream) else { return }
+    let ev = bphux.field(body, 7) ?? b""
+    if ev.is_empty() { return }
+    if act == bphux.server.TYPED && ev[0] == 0 {
+        s.decode_key_event(i, ev[1..], now_ns)
+    } else if act == bphux.server.PASTED && ev[0] == 3 {
+        s.decode_paste_event(i, ev[1..], now_ns)
+    }
+}
+
+priv fn Server.decode_key_event(mut s: Server, pane_idx: u64, ev: [u8], now_ns: u64) {
+    let at: u64 = 0
+    try {
+        let press = bphux.read_uint(ev, mut at, 4)?
+        if press == 0 { return }
+        let code = bphux.read_uint(ev, mut at, 4)?.to_u32()
+        let mods = bphux.read_uint(ev, mut at, 2)?.to_u16()
+        let _ = bphux.read_uint(ev, mut at, 2)?
+        let _ = bphux.read_uint(ev, mut at, 1)?
+        let text = if bphux.read_some(ev, mut at)? { bphux.read_text(ev, mut at)? } else { "" }
+        let unshifted: u32 = if bphux.read_some(ev, mut at)? { bphux.read_uint(ev, mut at, 4)?.to_u32() } else { 0 }
+        s.handle_key(pane_idx, code, mods, text, unshifted, now_ns)
+    } catch { std.Malformed { .. } => s.log_event("input_err", "{\"kind\":\"key\"}") }
+}
+
+priv fn Server.decode_paste_event(mut s: Server, pane_idx: u64, ev: [u8], now_ns: u64) {
+    let at: u64 = 0
+    try {
+        let _ = bphux.read_uint(ev, mut at, 1)?
+        let text = bphux.read_text(ev, mut at)?
+        s.handle_paste(pane_idx, text, now_ns)
+    } catch { std.Malformed { .. } => s.log_event("input_err", "{\"kind\":\"paste\"}") }
+}
+
+priv fn Server.on_ask_answer(mut s: Server, body: [u8], now_ns: u64) {
+    let request = bphux.uint(body, 1).to_u32()
+    let at = bphux.field(body, 4) ?? b""
+    let ask_id = std.text.from_utf8_lossy(bphux.field(body, 5) ?? b"")
+    let reply = std.text.from_utf8_lossy(bphux.field(body, 8) ?? b"")
+    if at.len() < 32 { s.emit_error(request, 7, "bad block key"); return }
+    let block = try { bphux.server.Key.of(at[16..32])? } catch { std.Malformed { .. } => { s.emit_error(request, 7, "bad block key"); return } }
+    let .Some(i) = s.pane_index(block) else { s.emit_error(request, 7, "pane not found"); return }
+    // Acknowledge verdict = 1 (Taken).
+    let ans = std.bytes.Bytes.new()
+    bphux.put_field(mut ans, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut ans, 4, bphux.be(1, 1))
+    bphux.put_frame(mut s.out, bphux.server.ANSWERED, ans)
+    s.resolve_agent_ask(i, ask_id, reply, now_ns)
+}
+
+/// Appends raw ANSI/VT bytes to a pane's buffer and streams an `OUTPUT` frame if its view is open.
+pub fn Server.write_pane(mut s: Server, pane_idx: u64, text: str) {
+    if pane_idx >= s.panes.len() || text.is_empty() { return }
+    let bytes = std.bytes.of_str(text)
+    s.panes[pane_idx].buf.push_bytes(bytes)
+    // Trim very old scrollback if buffer grows huge.
+    if s.panes[pane_idx].buf.len() > 65536 {
+        let kept = s.panes[pane_idx].buf.view_of()[s.panes[pane_idx].buf.len() - 49152..].to_vec()
+        s.panes[pane_idx].buf.clear()
+        s.panes[pane_idx].buf.push_bytes(kept)
+    }
+    s.panes[pane_idx].seq += 1
+    let stream = s.panes[pane_idx].stream
+    if stream == 0 { return }
+    let cut = s.panes[pane_idx].cut
+    let seq = s.panes[pane_idx].seq
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 2, bphux.be(stream, 8))
+    bphux.put_field(mut out, 4, bphux.be(cut, 4))
+    bphux.put_field(mut out, 5, bphux.be(seq, 8))
+    bphux.put_field(mut out, 6, bytes)
+    bphux.put_frame(mut s.out, bphux.server.OUTPUT, out)
+}
+
+/// Emits an atomic batch of stored session changes (advances `view_ver` once).
+priv fn Server.emit_view_events(mut s: Server, session_idx: u64, changes: Vec<str>) {
+    if session_idx >= s.sessions.len() || changes.is_empty() { return }
+    s.sessions[session_idx].view_ver += 1
+    let ver = s.sessions[session_idx].view_ver
+    let key = s.sessions[session_idx].key
+    if !s.subscribed { return }
+    for i in 0..changes.len() {
+        let more: u64 = if i + 1 < changes.len() { 1 } else { 0 }
+        let out = std.bytes.Bytes.new()
+        bphux.put_field(mut out, 5, key.bytes())
+        bphux.put_field(mut out, 6, bphux.be(ver, 8))
+        bphux.put_field(mut out, 8, std.bytes.of_str(changes[i]))
+        if more != 0 { bphux.put_field(mut out, 10, [1]) }
+        bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+    }
+}
+
+/// Emits one live session event (advances `live_ver` once).
+priv fn Server.emit_live_event(mut s: Server, session_key: bphux.server.Key, change_json: str) {
+    let .Some(si) = s.session_index(session_key) else { return }
+    s.sessions[si].live_ver += 1
+    let live = s.sessions[si].live_ver
+    if !s.subscribed { return }
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 5, session_key.bytes())
+    bphux.put_field(mut out, 7, bphux.be(live, 8))
+    bphux.put_field(mut out, 8, std.bytes.of_str(change_json))
+    bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+}
+
+/// Emits an atomic batch of live session events (advances `live_ver` once).
+pub fn Server.emit_live_events(mut s: Server, session_key: bphux.server.Key, changes: Vec<str>) {
+    if changes.is_empty() { return }
+    let .Some(si) = s.session_index(session_key) else { return }
+    s.sessions[si].live_ver += 1
+    let live = s.sessions[si].live_ver
+    if !s.subscribed { return }
+    for i in 0..changes.len() {
+        let out = std.bytes.Bytes.new()
+        bphux.put_field(mut out, 5, session_key.bytes())
+        bphux.put_field(mut out, 7, bphux.be(live, 8))
+        bphux.put_field(mut out, 8, std.bytes.of_str(changes[i]))
+        if i + 1 < changes.len() { bphux.put_field(mut out, 10, [1]) }
+        bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+    }
+}
+
+/// Emits a host list update event (`line`) for session `si`.
+pub fn Server.emit_host_line(mut s: Server, si: u64) {
+    if si >= s.sessions.len() { return }
+    s.host_live += 1
+    if !s.subscribed { return }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("line")
+    s.write_line(mut w, si)
+    w.end_object()
+    w.end_object()
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 7, bphux.be(s.host_live, 8))
+    bphux.put_field(mut out, 8, w.view_of())
+    bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+}
+
+priv fn Server.emit_host_line_gone(mut s: Server, session_key: bphux.server.Key) {
+    s.host_live += 1
+    if !s.subscribed { return }
+    let json = "{\"change\":{\"line_gone\":{\"session\":\"${session_key.text()}\"}}}"
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 7, bphux.be(s.host_live, 8))
+    bphux.put_field(mut out, 8, std.bytes.of_str(json))
+    bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+}
+
+priv fn Server.emit_applied(mut s: Server, request: u32, session: Option<bphux.server.Key>, blocks: Vec<bphux.server.Key>, tabs: Vec<bphux.server.Key>, views: Vec<(bphux.server.Key, u64)>) {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    if session is .Some(sk) { w.field_str("session", sk.text()) }
+    w.key("blocks")
+    w.begin_array()
+    for bk in blocks {
+        w.begin_object()
+        w.key("block")
+        w.begin_object()
+        w.field_str("host", HOST_LOCAL.text())
+        w.field_str("block", bk.text())
+        w.end_object()
+        w.end_object()
+    }
+    w.end_array()
+    w.key("tabs")
+    w.begin_array()
+    for tk in tabs { w.str(tk.text()) }
+    w.end_array()
+    w.key("views")
+    w.begin_array()
+    for v in views {
+        w.begin_object()
+        w.field_str("session", v.0.text())
+        w.field_u64("view", v.1)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut out, 4, w.view_of())
+    bphux.put_frame(mut s.out, bphux.server.APPLIED, out)
+}
+
+/// Logs a structured Protocol 2 / mux event line into the live `events` inspector pane.
+pub fn Server.log_event(mut s: Server, verb: str, detail_json: str) {
+    s.event_count += 1
+    let .Some(i) = s.pane_index(s.events_pane) else { return }
+    let seq = s.event_count
+    let pad = if seq < 10 { "00${seq}" } else if seq < 100 { "0${seq}" } else { "${seq}" }
+    let line = "\x1b[2m#${pad}\x1b[0m \x1b[36m${verb}\x1b[0m \x1b[38;5;248m${detail_json}\x1b[0m\r\n"
+    s.write_pane(i, line)
+}
+
+// --- JSON serialization for Protocol 2 records ---
+
+priv fn Server.write_line(s: Server, mut w: std.json.Writer, si: u64) {
+    let sess: view Session = s.sessions[si]
+    let blocks: u64 = 0
+    let waiting: u64 = 0
+    let unseen: u64 = 0
+    for p in s.panes {
+        if p.session != sess.key { continue }
+        blocks += 1
+        if p.ask is .Some(_) || p.activity == "needs_you" { waiting += 1 }
+        if p.unseen is .Some(_) { unseen += 1 }
+    }
+    w.begin_object()
+    w.field_str("host", HOST_LOCAL.text())
+    w.key("session")
+    s.write_session_record(mut w, si)
+    w.field_u64("blocks", blocks)
+    w.field_u64("needs_you", waiting)
+    w.field_u64("unseen", unseen)
+    w.field_u64("shown_at", sess.shown)
+    w.end_object()
+}
+
+priv fn Server.write_session_record(s: Server, mut w: std.json.Writer, si: u64) {
+    let sess: view Session = s.sessions[si]
+    w.begin_object()
+    w.field_str("key", sess.key.text())
+    w.field_str("name", sess.name)
+    w.key("tabs")
+    w.begin_array()
+    for t in sess.tabs { w.str(t.key.text()) }
+    w.end_array()
+    w.key("attrs")
+    w.begin_object()
+    if !sess.directory.is_empty() { w.field_str("directory", sess.directory) }
+    w.end_object()
+    w.field_u64("created", sess.created)
+    w.field_u64("revision", sess.revision)
+    w.end_object()
+}
+
+priv fn write_layout(mut w: std.json.Writer, l: bphux.server.Layout) {
+    w.begin_object()
+    match l {
+        .Leaf { stack } => {
+            w.key("leaf")
+            w.begin_object()
+            w.key("blocks")
+            w.begin_array()
+            for k in stack.blocks { w.str(k.text()) }
+            w.end_array()
+            w.field_u64("front", stack.front)
+            w.end_object()
+        },
+        .Split { dir, share, first, second } => {
+            w.key("split")
+            w.begin_object()
+            w.field_str("axis", if dir is .Horizontal { "row" } else { "column" })
+            w.field_u64("share", share)
+            w.key("first")
+            write_layout(mut w, first)
+            w.key("second")
+            write_layout(mut w, second)
+            w.end_object()
+        },
+    }
+    w.end_object()
+}
+
+priv fn write_tab_record(mut w: std.json.Writer, t: ServerTab) {
+    w.begin_object()
+    w.field_str("key", t.key.text())
+    w.field_str("session", t.session.text())
+    if !t.name.is_empty() { w.field_str("name", t.name) }
+    w.field_bool("locked", t.locked)
+    w.key("layout")
+    write_layout(mut w, t.layout)
+    w.field_u64("revision", t.revision)
+    w.end_object()
+}
+
+priv fn write_block_record(mut w: std.json.Writer, p: Pane) {
+    w.begin_object()
+    w.field_str("key", p.key.text())
+    w.field_u64("alias", p.alias)
+    w.field_str("session", p.session.text())
+    w.field_str("home", "here")
+    w.field_bool("borrowed", false)
+    w.key("made_by")
+    w.begin_object()
+    w.field_str("creator", bphux.server.TERMINAL)
+    w.field_str("flavor", bphux.server.SHELL)
+    w.end_object()
+    if !p.name.is_empty() { w.field_str("name", p.name) }
+    w.field_str("notices", p.notices)
+    if !p.detached.is_empty() {
+        w.key("detached")
+        w.begin_object()
+        w.key("why")
+        if p.detached == "popup" {
+            w.begin_object()
+            w.key("popup")
+            w.begin_object()
+            w.field_str("client", "${p.popup_client}")
+            w.end_object()
+            w.end_object()
+        } else {
+            w.str(p.detached)
+        }
+        w.end_object()
+    }
+    w.key("facts")
+    w.begin_object()
+    w.field_bool("can_run_again", true)
+    w.field_bool("converses", false)
+    w.end_object()
+    w.key("run")
+    w.begin_object()
+    w.field_u64("id", 1)
+    w.field_str("state", "running")
+    w.field_str("server", SERVER_KEY.text())
+    w.end_object()
+    w.field_u64("created", p.created)
+    w.field_u64("revision", p.revision)
+    w.end_object()
+}
+
+priv fn write_status_record(mut w: std.json.Writer, p: Pane) {
+    w.begin_object()
+    if !p.title.is_empty() { w.field_str("title", p.title) }
+    w.field_str("activity", p.activity)
+    if !p.directory.is_empty() { w.field_str("directory", p.directory) }
+    w.key("detail")
+    w.begin_object()
+    if !p.agent.is_empty() { w.field_str("agent", p.agent) }
+    w.key("occupant")
+    w.begin_object()
+    if !p.foreground.is_empty() { w.field_str("foreground", p.foreground) }
+    w.field_bool("is_pane_shell", p.own_shell)
+    if !p.branch.is_empty() { w.field_str("branch", p.branch) }
+    w.end_object()
+    w.end_object()
+    w.end_object()
+}
+
+priv fn write_ask_record(mut w: std.json.Writer, a: Ask) {
+    w.begin_object()
+    w.field_str("id", a.id)
+    w.field_u64("revision", a.revision)
+    w.field_str("title", a.title)
+    w.field_str("body", a.body)
+    w.field_bool("answerable", true)
+    w.key("form")
+    if a.options.is_empty() {
+        w.str("confirm")
+    } else {
+        w.begin_object()
+        w.key("choice")
+        w.begin_object()
+        w.field_bool("many", false)
+        w.field_bool("custom", false)
+        w.key("options")
+        w.begin_array()
+        for opt in a.options {
+            w.begin_object()
+            w.field_str("id", opt.0)
+            w.field_str("label", opt.1)
+            if !opt.2.is_empty() { w.field_str("note", opt.2) }
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        w.end_object()
+    }
+    w.end_object()
+}
+
+priv fn write_row_record(mut w: std.json.Writer, p: Pane) {
+    w.begin_object()
+    w.key("block")
+    write_block_record(mut w, p)
+    w.key("status")
+    write_status_record(mut w, p)
+    if p.unseen is .Some(u) {
+        w.key("unseen")
+        w.begin_object()
+        w.field_str("what", u.0)
+        w.field_u64("since", u.1)
+        w.end_object()
+    }
+    if p.ask is .Some(a) {
+        w.key("asks")
+        w.begin_array()
+        write_ask_record(mut w, a)
+        w.end_array()
+    }
+    w.end_object()
+}
+
+priv fn write_close_record(mut w: std.json.Writer, c: Close) {
+    w.begin_object()
+    w.field_str("close", c.key.text())
+    w.key("target")
+    w.begin_object()
+    match c.target {
+        .Block { key } => w.field_str("block", key.text()),
+        .Tab { key } => w.field_str("tab", key.text()),
+        .Session { key } => w.field_str("session", key.text()),
+    }
+    w.end_object()
+    w.field_u64("until", c.until)
+    w.end_object()
+}
+
+priv fn Server.session_view_json(s: Server, si: u64) -> str {
+    let sess: view Session = s.sessions[si]
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("host", HOST_LOCAL.text())
+    w.field_str("server", SERVER_KEY.text())
+    w.field_u64("view", sess.view_ver)
+    w.field_u64("live", sess.live_ver)
+    w.key("session")
+    s.write_session_record(mut w, si)
+    w.key("tabs")
+    w.begin_array()
+    for t in sess.tabs { write_tab_record(mut w, t) }
+    w.end_array()
+    w.key("blocks")
+    w.begin_array()
+    for p in s.panes { if p.session == sess.key { write_row_record(mut w, p) } }
+    w.end_array()
+    w.key("closes")
+    w.begin_array()
+    for c in s.closes { if c.session == sess.key { write_close_record(mut w, c) } }
+    w.end_array()
+    w.key("left")
+    w.begin_array()
+    w.end_array()
+    w.end_object()
+    w.finish()
+}
+
+priv fn change_block_json(p: Pane) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("block")
+    write_block_record(mut w, p)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+priv fn change_tab_json(t: ServerTab) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("tab")
+    write_tab_record(mut w, t)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+priv fn Server.change_session_json(s: Server, si: u64) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("session")
+    s.write_session_record(mut w, si)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+priv fn change_closing_json(c: Close) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("closing")
+    write_close_record(mut w, c)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+pub fn change_status_json(p: Pane) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("status")
+    w.begin_object()
+    w.field_str("block", p.key.text())
+    w.key("status")
+    write_status_record(mut w, p)
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+// --- Layout tree helpers ---
+
+priv fn layout_split_beside(move l: bphux.server.Layout, target: bphux.server.Key, added: bphux.server.Key, side: str) -> bphux.server.Layout {
+    match move l {
+        .Leaf { stack } => {
+            if !stack.holds(target) { return .Leaf { stack } }
+            let leaf_new = bphux.server.Layout.Leaf { stack: bphux.server.Stack { blocks: [added], front: 0 } }
+            let leaf_old = bphux.server.Layout.Leaf { stack }
+            let dir: bphux.state.SplitDir = if side == "right" || side == "left" { .Horizontal } else { .Vertical }
+            let before = side == "left" || side == "above"
+            if before {
+                .Split { dir, share: 5000, first: leaf_new, second: leaf_old }
+            } else {
+                .Split { dir, share: 5000, first: leaf_old, second: leaf_new }
+            }
+        },
+        .Split { dir, share, first, second } => {
+            if first.holds(target) {
+                let a = layout_split_beside(move first, target, added, side)
+                .Split { dir, share, first: a, second }
+            } else if second.holds(target) {
+                let b = layout_split_beside(move second, target, added, side)
+                .Split { dir, share, first, second: b }
+            } else {
+                .Split { dir, share, first, second }
+            }
+        },
+    }
+}
+
+priv fn Server.find_tab_of_block(s: Server, block: bphux.server.Key) -> Option<(u64, u64)> {
+    for si in 0..s.sessions.len() {
+        for ti in 0..s.sessions[si].tabs.len() {
+            if s.sessions[si].tabs[ti].layout.holds(block) { return .Some((si, ti)) }
+        }
+    }
+    .None
+}
+
+priv fn Server.find_tab(s: Server, tab: bphux.server.Key) -> Option<(u64, u64)> {
+    for si in 0..s.sessions.len() {
+        for ti in 0..s.sessions[si].tabs.len() {
+            if s.sessions[si].tabs[ti].key == tab { return .Some((si, ti)) }
+        }
+    }
+    .None
+}
+
+// --- APPLY command dispatcher ---
+
+priv fn Server.on_apply(mut s: Server, body: [u8], now_ns: u64) {
+    let request = bphux.uint(body, 1).to_u32()
+    let raw = bphux.field(body, 5) ?? b""
+    try {
+        let root = std.json.Cursor.new(raw)
+        let scan = root
+        let .Some(f) = scan.next_field()? else { s.emit_error(request, 2, "empty apply"); return }
+        let op = f.key_str()?
+        let arg = root.field(op)?
+        if op == "open" { s.apply_open(request, arg, now_ns)?; return }
+        if op == "tab_open" { s.apply_tab_open(request, arg)?; return }
+        if op == "set_divider" { s.apply_set_divider(request, arg)?; return }
+        if op == "close" { s.apply_close(request, arg, now_ns)?; return }
+        if op == "undo_close" { s.apply_undo_close(request, arg)?; return }
+        if op == "place" { s.apply_place(request, arg)?; return }
+        if op == "block_rename" { s.apply_block_rename(request, arg)?; return }
+        if op == "tab_rename" { s.apply_tab_rename(request, arg)?; return }
+        if op == "session_rename" { s.apply_session_rename(request, arg)?; return }
+        if op == "tab_lock" { s.apply_tab_lock(request, arg)?; return }
+        if op == "tab_move" { s.apply_tab_move(request, arg)?; return }
+        if op == "block_notices" { s.apply_block_notices(request, arg)?; return }
+        if op == "session_ensure" { s.apply_session_ensure(request, arg)?; return }
+        s.emit_error(request, 2, "unsupported op ${op}")
+    } catch {
+        std.json.Bad => s.emit_error(request, 2, "bad json"),
+        std.Malformed { .. } => s.emit_error(request, 2, "bad key"),
+    }
+}
+
+priv fn Server.apply_open(mut s: Server, request: u32, arg: std.json.Cursor, _now_ns: u64) fails { std.json.Bad, std.Malformed } {
+    let blk = arg.field("block")?
+    let custom_name = blk.opt_str("name")? ?? ""
+    let at = arg.field("at")?
+    if at.opt_field("beside")? is .Some(beside) {
+        let target = bphux.server.Key.parse(beside.field("block")?.as_str()?)?
+        let side = beside.field("side")?.as_str()?
+        let .Some((si, ti)) = s.find_tab_of_block(target) else { s.emit_error(request, 7, "pane not found"); return }
+        let sk = s.sessions[si].key
+        let dir = s.sessions[si].directory.clone()
+        let pane = s.new_shell_pane(sk, if custom_name.is_empty() { "shell" } else { custom_name }, dir)
+        let key = pane.key
+        let alias = pane.alias
+        s.panes.push(move pane)
+        let old = std.mem.replace(mut s.sessions[si].tabs[ti].layout, bphux.server.Layout.Leaf { stack: bphux.server.Stack { blocks: [key], front: 0 } })
+        s.sessions[si].tabs[ti].layout = layout_split_beside(move old, target, key, side)
+        s.sessions[si].tabs[ti].revision += 1
+        let pi = s.panes.len() - 1
+        let blk_ev = change_block_json(s.panes[pi])
+        let tab_ev = change_tab_json(s.sessions[si].tabs[ti])
+        s.emit_view_events(si, [blk_ev, tab_ev])
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [key], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("split", "{\"side\":\"${side}\",\"pane\":\"@${alias}\",\"session\":\"${s.sessions[si].name}\"}")
+        return
+    }
+    if at.opt_field("detached")? is .Some(det) {
+        let sk = bphux.server.Key.parse(det.field("session")?.as_str()?)?
+        let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+        let dir = s.sessions[si].directory.clone()
+        let pane = s.new_shell_pane(sk, if custom_name.is_empty() { "popup" } else { custom_name }, dir)
+        pane.detached = "popup"
+        pane.popup_client = CLIENT_ID
+        let key = pane.key
+        s.panes.push(move pane)
+        let pi = s.panes.len() - 1
+        s.emit_view_events(si, [change_block_json(s.panes[pi])])
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [key], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("popup", "{\"session\":\"${s.sessions[si].name}\"}")
+        return
+    }
+    s.emit_error(request, 2, "unsupported open placement")
+}
+
+priv fn Server.apply_tab_open(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let sk = bphux.server.Key.parse(arg.field("session")?.as_str()?)?
+    let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+    let tab_spec = arg.field("tab")?
+    let tab_name = tab_spec.opt_str("name")? ?? ""
+    let dir = s.sessions[si].directory.clone()
+    let n = s.sessions[si].tabs.len() + 1
+    let name = if tab_name.is_empty() { "tab-${n}" } else { tab_name }
+    let pane = s.new_shell_pane(sk, "shell", dir)
+    let bk = pane.key
+    let alias = pane.alias
+    s.panes.push(move pane)
+    let tk = s.fresh_key(2)
+    let tab = ServerTab { key: tk, session: sk, name: name.clone(), layout: .Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } } }
+    let idx = arg.opt_u64("index")? ?? s.sessions[si].tabs.len()
+    let at = std.num.min(idx, s.sessions[si].tabs.len())
+    s.sessions[si].tabs.insert(at, move tab) ?? {}
+    s.sessions[si].revision += 1
+    let pi = s.panes.len() - 1
+    let blk_ev = change_block_json(s.panes[pi])
+    let tab_ev = change_tab_json(s.sessions[si].tabs[at])
+    let sess_ev = s.change_session_json(si)
+    s.emit_view_events(si, [blk_ev, tab_ev, sess_ev])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [bk], [tk], [(sk, ver)])
+    s.emit_host_line(si)
+    s.log_event("tab_open", "{\"tab\":\"${name}\",\"pane\":\"@${alias}\",\"session\":\"${s.sessions[si].name}\"}")
+}
+
+priv fn Server.apply_set_divider(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let between = arg.field("between")?
+    let .Some(fa) = between.next_elem()? else { s.emit_error(request, 2, "missing divider"); return }
+    let .Some(fb) = between.next_elem()? else { s.emit_error(request, 2, "missing divider"); return }
+    let a = bphux.server.Key.parse(fa.as_str()?)?
+    let b = bphux.server.Key.parse(fb.as_str()?)?
+    let share = std.num.clamp(arg.field("share")?.as_u64()?, 500, 9500)
+    let .Some((si, ti)) = s.find_tab_of_block(a) else { s.emit_error(request, 7, "pane not found"); return }
+    s.sessions[si].tabs[ti].layout.set_divider(a, b, share)
+    s.sessions[si].tabs[ti].revision += 1
+    let sk = s.sessions[si].key
+    let tab_ev = change_tab_json(s.sessions[si].tabs[ti])
+    s.emit_view_events(si, [tab_ev])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("resize", "{\"share\":${share},\"session\":\"${s.sessions[si].name}\"}")
+}
+
+priv fn Server.apply_close(mut s: Server, request: u32, arg: std.json.Cursor, now_ns: u64) fails { std.json.Bad, std.Malformed } {
+    let target = arg.field("target")?
+    let undo_ms = arg.u64_or("undo_for_ms", 0)?
+    if target.opt_str("block")? is .Some(raw) {
+        let bk = bphux.server.Key.parse(raw)?
+        let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+        let sk = s.panes[pi].session
+        let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+        let alias = s.panes[pi].alias
+        // Prevent closing the very last open pane in the only tab of a session if undo_ms == 0,
+        // or honour undoable close cleanly just like real phux-server.
+        if undo_ms > 0 {
+            let ck = s.fresh_key(9)
+            let close = Close { key: ck, session: sk, target: .Block { key: bk }, until: now_ns / 1_000_000 + undo_ms }
+            s.closes.push(close)
+            s.emit_view_events(si, [change_closing_json(close)])
+            let ver = s.sessions[si].view_ver
+            s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+            s.log_event("close", "{\"pane\":\"@${alias}\",\"undo_ms\":${undo_ms}}")
+            return
+        }
+        s.remove_block_now(si, bk)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("close", "{\"pane\":\"@${alias}\"}")
+        return
+    }
+    if target.opt_str("tab")? is .Some(raw) {
+        let tk = bphux.server.Key.parse(raw)?
+        let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+        let sk = s.sessions[si].key
+        let tab_name = s.sessions[si].tabs[ti].name.clone()
+        if undo_ms > 0 {
+            let ck = s.fresh_key(9)
+            let close = Close { key: ck, session: sk, target: .Tab { key: tk }, until: now_ns / 1_000_000 + undo_ms }
+            s.closes.push(close)
+            s.emit_view_events(si, [change_closing_json(close)])
+            let ver = s.sessions[si].view_ver
+            s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+            s.log_event("close_tab", "{\"tab\":\"${tab_name}\",\"undo_ms\":${undo_ms}}")
+            return
+        }
+        let blocks = s.sessions[si].tabs[ti].layout.blocks()
+        let _ = s.sessions[si].tabs.remove(ti) ?? { return }
+        let changes: Vec<str> = ["{\"change\":{\"tab_gone\":{\"tab\":\"${tk.text()}\"}}}"]
+        for bk in blocks {
+            s.panes.retain { p => p.key != bk }
+            changes.push("{\"change\":{\"block_gone\":{\"block\":\"${bk.text()}\"}}}")
+        }
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("close_tab", "{\"tab\":\"${tab_name}\"}")
+        return
+    }
+    if target.opt_str("session")? is .Some(raw) {
+        let sk = bphux.server.Key.parse(raw)?
+        let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+        if s.sessions.len() <= 1 { s.emit_error(request, 3, "cannot close last session"); return }
+        let name = s.sessions[si].name.clone()
+        s.emit_view_events(si, ["{\"change\":\"session_gone\"}"])
+        s.panes.retain { p => p.session != sk }
+        s.closes.retain { c => c.session != sk }
+        let _ = s.sessions.remove(si) ?? { return }
+        s.emit_applied(request, .Some(sk), [], [], [])
+        s.emit_host_line_gone(sk)
+        s.log_event("close_session", "{\"session\":\"${name}\"}")
+        return
+    }
+    s.emit_error(request, 2, "bad close target")
+}
+
+priv fn Server.remove_block_now(mut s: Server, si: u64, bk: bphux.server.Key) {
+    let changes: Vec<str> = []
+    if s.find_tab_of_block(bk) is .Some((_, ti)) {
+        let without = s.sessions[si].tabs[ti].layout.without([bk])
+        match move without {
+            .Some(next) => {
+                s.sessions[si].tabs[ti].layout = move next
+                s.sessions[si].tabs[ti].revision += 1
+                changes.push(change_tab_json(s.sessions[si].tabs[ti]))
+            },
+            .None => {
+                let tk = s.sessions[si].tabs[ti].key
+                let _ = s.sessions[si].tabs.remove(ti) ?? { return }
+                changes.push("{\"change\":{\"tab_gone\":{\"tab\":\"${tk.text()}\"}}}")
+                changes.push(s.change_session_json(si))
+            },
+        }
+    }
+    s.panes.retain { p => p.key != bk }
+    changes.push("{\"change\":{\"block_gone\":{\"block\":\"${bk.text()}\"}}}")
+    s.emit_view_events(si, changes)
+}
+
+priv fn Server.apply_undo_close(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let ck = bphux.server.Key.parse(arg.field("close")?.as_str()?)?
+    let .Some(ci) = s.closes.find_index({ c => c.key == ck }) else { s.emit_error(request, 7, "close not found"); return }
+    let sk = s.closes[ci].session
+    let _ = s.closes.remove(ci) ?? { return }
+    let .Some(si) = s.session_index(sk) else { return }
+    s.emit_view_events(si, ["{\"change\":{\"closing_over\":{\"close\":\"${ck.text()}\"}}}"])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("undo_close", "{\"session\":\"${s.sessions[si].name}\"}")
+}
+
+priv fn Server.apply_place(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let bk = bphux.server.Key.parse(arg.field("block")?.as_str()?)?
+    let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+    let sk = s.panes[pi].session
+    let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+    let at = arg.field("at")?
+    let changes: Vec<str> = []
+    // Detach from old tab if currently in one.
+    if s.find_tab_of_block(bk) is .Some((_, old_ti)) {
+        match s.sessions[si].tabs[old_ti].layout.without([bk]) {
+            .Some(next) => {
+                s.sessions[si].tabs[old_ti].layout = move next
+                s.sessions[si].tabs[old_ti].revision += 1
+                changes.push(change_tab_json(s.sessions[si].tabs[old_ti]))
+            },
+            .None => {
+                let tk = s.sessions[si].tabs[old_ti].key
+                let _ = s.sessions[si].tabs.remove(old_ti) ?? { return }
+                changes.push("{\"change\":{\"tab_gone\":{\"tab\":\"${tk.text()}\"}}}")
+            },
+        }
+    }
+    if at.opt_field("beside")? is .Some(beside) {
+        let target = bphux.server.Key.parse(beside.field("block")?.as_str()?)?
+        let side = beside.field("side")?.as_str()?
+        let .Some((_, ti)) = s.find_tab_of_block(target) else { s.emit_error(request, 7, "target not found"); return }
+        s.panes[pi].detached = ""
+        let old = std.mem.replace(mut s.sessions[si].tabs[ti].layout, bphux.server.Layout.Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } })
+        s.sessions[si].tabs[ti].layout = layout_split_beside(move old, target, bk, side)
+        s.sessions[si].tabs[ti].revision += 1
+        changes.push(change_block_json(s.panes[pi]))
+        changes.push(change_tab_json(s.sessions[si].tabs[ti]))
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.log_event("place", "{\"pane\":\"@${s.panes[pi].alias}\",\"side\":\"${side}\"}")
+        return
+    }
+    if at.opt_field("new_tab")? is .Some(_) {
+        s.panes[pi].detached = ""
+        let tk = s.fresh_key(2)
+        let tab = ServerTab { key: tk, session: sk, name: s.panes[pi].name.clone(), layout: .Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } } }
+        s.sessions[si].tabs.push(move tab)
+        let ti = s.sessions[si].tabs.len() - 1
+        changes.push(change_block_json(s.panes[pi]))
+        changes.push(change_tab_json(s.sessions[si].tabs[ti]))
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [tk], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("pane_to_tab", "{\"pane\":\"@${s.panes[pi].alias}\"}")
+        return
+    }
+    if at.opt_field("detached")? is .Some(_) {
+        s.panes[pi].detached = "hidden"
+        changes.push(change_block_json(s.panes[pi]))
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.log_event("hide", "{\"pane\":\"@${s.panes[pi].alias}\"}")
+        return
+    }
+    s.emit_error(request, 2, "unsupported place")
+}
+
+priv fn Server.apply_block_rename(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let bk = bphux.server.Key.parse(arg.field("block")?.as_str()?)?
+    let name = arg.opt_str("name")? ?? ""
+    let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+    let sk = s.panes[pi].session
+    let .Some(si) = s.session_index(sk) else { return }
+    s.panes[pi].name = name.clone()
+    s.panes[pi].revision += 1
+    s.emit_view_events(si, [change_block_json(s.panes[pi])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("rename_pane", "{\"pane\":\"@${s.panes[pi].alias}\",\"name\":${std.json.encode(name)}}")
+}
+
+priv fn Server.apply_tab_rename(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let tk = bphux.server.Key.parse(arg.field("tab")?.as_str()?)?
+    let name = arg.opt_str("name")? ?? ""
+    let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+    s.sessions[si].tabs[ti].name = name.clone()
+    s.sessions[si].tabs[ti].revision += 1
+    let sk = s.sessions[si].key
+    s.emit_view_events(si, [change_tab_json(s.sessions[si].tabs[ti])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("rename_tab", "{\"name\":${std.json.encode(name)}}")
+}
+
+priv fn Server.apply_session_rename(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let sk = bphux.server.Key.parse(arg.field("session")?.as_str()?)?
+    let name = arg.opt_str("name")? ?? ""
+    let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+    if !name.is_empty() { s.sessions[si].name = name.clone() }
+    s.sessions[si].revision += 1
+    s.emit_view_events(si, [s.change_session_json(si)])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.emit_host_line(si)
+    s.log_event("rename_session", "{\"name\":${std.json.encode(name)}}")
+}
+
+priv fn Server.apply_tab_lock(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let tk = bphux.server.Key.parse(arg.field("tab")?.as_str()?)?
+    let locked = arg.field("locked")?.as_bool()?
+    let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+    s.sessions[si].tabs[ti].locked = locked
+    s.sessions[si].tabs[ti].revision += 1
+    let sk = s.sessions[si].key
+    s.emit_view_events(si, [change_tab_json(s.sessions[si].tabs[ti])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+}
+
+priv fn Server.apply_tab_move(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let tk = bphux.server.Key.parse(arg.field("tab")?.as_str()?)?
+    let idx = arg.field("index")?.as_u64()?
+    let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+    let tab = s.sessions[si].tabs.remove(ti) ?? { return }
+    let at = std.num.min(idx, s.sessions[si].tabs.len())
+    s.sessions[si].tabs.insert(at, move tab) ?? {}
+    s.sessions[si].revision += 1
+    let sk = s.sessions[si].key
+    s.emit_view_events(si, [s.change_session_json(si)])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+}
+
+priv fn Server.apply_block_notices(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let bk = bphux.server.Key.parse(arg.field("block")?.as_str()?)?
+    let notices = arg.field("notices")?.as_str()?
+    let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+    let sk = s.panes[pi].session
+    let .Some(si) = s.session_index(sk) else { return }
+    s.panes[pi].notices = notices
+    s.panes[pi].revision += 1
+    s.emit_view_events(si, [change_block_json(s.panes[pi])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+}
+
+priv fn Server.apply_session_ensure(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad } {
+    let raw_name = arg.opt_str("name")? ?? ""
+    let name = if raw_name.is_empty() { "session-${s.sessions.len() + 1}" } else { raw_name }
+    if s.sessions.find_index({ x => x.name == name }) is .Some(si) {
+        let sk = s.sessions[si].key
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        return
+    }
+    let (sk, tk, bk, si) = s.create_session(name, "~/phux")
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [bk], [tk], [(sk, ver)])
+    s.emit_host_line(si)
+    s.log_event("session_new", "{\"session\":${std.json.encode(name)}}")
+}
+
+/// Creates a new session with a single interactive shell tab and returns `(session_key, tab_key, block_key, session_idx)`.
+pub fn Server.create_session(mut s: Server, name: str, directory: str) -> (bphux.server.Key, bphux.server.Key, bphux.server.Key, u64) {
+    let sk = s.fresh_key(1)
+    let tk = s.fresh_key(2)
+    let pane = s.new_shell_pane(sk, "shell", directory)
+    let bk = pane.key
+    s.panes.push(move pane)
+    let tab = ServerTab { key: tk, session: sk, name: "main", layout: .Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } } }
+    let created = 1700000000000 + s.sessions.len() * 1000
+    s.sessions.push(Session { key: sk, name: name.clone(), directory: directory.clone(), tabs: [move tab], created, shown: created })
+    let si = s.sessions.len() - 1
+    (sk, tk, bk, si)
+}
+
+/// Compact JSON summary for the host page's minimal chrome.
+pub fn Server.summary_json(s: Server) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    let active_name = ""
+    if s.active_session is .Some(sk) {
+        if s.session_index(sk) is .Some(si) { active_name = s.sessions[si].name.clone() }
+    } else if !s.sessions.is_empty() {
+        active_name = s.sessions[0].name.clone()
+    }
+    w.field_str("active_session", active_name)
+    w.field_u64("events", s.event_count)
+    w.key("sessions")
+    w.begin_array()
+    for sess in s.sessions {
+        let panes: u64 = 0
+        for p in s.panes { if p.session == sess.key { panes += 1 } }
+        w.begin_object()
+        w.field_str("name", sess.name)
+        w.field_u64("tabs", sess.tabs.len())
+        w.field_u64("panes", panes)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    w.finish()
+}

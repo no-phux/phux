@@ -1,0 +1,8 @@
+/// `live`: the live in-browser phux workspace. The real `bphux` client wired directly to an
+/// in-memory Protocol 2 server inside a single WebAssembly module.
+Package {
+    name: "live"
+    version: "0.1.0"
+    deps: [Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }]
+    ffi: Ffi { symbols: ["phux_*"] }
+}
