@@ -5,8 +5,10 @@ wait $
 sh phux new -s other --json
 wait ended 0
 wait other, text
-type printf '\033[?1004h'; cat -v
+# The line after the request shows that the server has heard it. A pane that is left before that is told nothing.
+type printf '\033[?1004h'; echo asked-$((1+1)); cat -v
 key enter
+wait asked-2
 run show session=other
 gone cat -v
 wait $
