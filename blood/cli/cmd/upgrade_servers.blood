@@ -139,7 +139,8 @@ pub fn runs_at(socket: str) -> Runs needs { phux.Io } {
         let now = std.sys.Clock.now()
         if now >= until { return .Other(pid) }
         match try phux.met.tried(socket, "", until - now) {
-            .Ok(_) | .Err(.Newer) | .Err(.Refused(_)) => return .Two,
+            .Ok(l) => { l.close(); return .Two },
+            .Err(.Newer) | .Err(.Refused(_)) => return .Two,
             .Err(why) => if !why.is_lost() { return .Other(pid) },
         }
         std.sys.Clock.sleep(std.time.Duration { ns: (50 * phux.MS).to_i64() })
