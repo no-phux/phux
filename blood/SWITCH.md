@@ -79,6 +79,18 @@ What 2.2.2 does and this phux does not yet:
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 
+## Said in the release note
+
+What scripts, or a person with an unusual setup, may notice:
+
+- `phux preview-upgrade` for a 1.x server on a socket of its own says "look" and ends with 10, where 2.2.2 said that all comes over
+  and ended with 0. Only the sessions of the usual socket come along by themselves.
+- `phux snapshot --json` with `--format html` or `vt` also fills `lines`, which was empty.
+- `phux agent tree mirror` and `phux agent surface mirror`, two hidden commands that no longer work, end with 2 also where no server
+  runs. That was 1.
+- Phux makes its runtime folder private when others could write to it, as before. If something in it can't be looked at, that counts
+  as somebody else's: phux leaves the folder as it is and doesn't start.
+
 ## If `next` has to go back
 
 The switch of `next` lands as one commit, so that one commit takes it back:
