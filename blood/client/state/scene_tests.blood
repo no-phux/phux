@@ -108,10 +108,18 @@ pub fn Core.serves_again(mut c: Core, name: str, panes: [u32]) {
 }
 
 /// The program in each pane of this session is a new one now.
-pub fn Core.runs_anew(mut c: Core) {
+pub fn Core.runs_anew(mut c: Core) { c.runs(bphux.server.Run { id: 2, state: "running" }) }
+
+/// The program in each pane of this session ended, `how` as the server says it, and can run again.
+pub fn Core.has_ended(mut c: Core, how: str) {
+    c.runs(bphux.server.Run { id: 1, state: "ended", how: how.clone(), server: bphux.server.Key { hi: 7, lo: 7 } })
+    c.show_session()
+}
+
+priv fn Core.runs(mut c: Core, run: bphux.server.Run) {
     let l = std.mem.take(mut c.link) ?? { return }
     let v = std.mem.take(mut l.mirror.view) ?? { return }
-    for r in mut v.blocks { r.block.run = .Some(bphux.server.Run { id: 2, state: "running" }) }
+    for r in mut v.blocks { r.block.run = .Some(run.clone()); r.block.can_run_again = true }
     l.mirror.view = .Some(move v)
     c.link = .Some(move l)
 }
