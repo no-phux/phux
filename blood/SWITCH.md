@@ -62,6 +62,11 @@ What 2.2.2 does and this phux does not yet:
 - `phux mcp` describes what the tools for mail and claims answer.
 - `phux forward -R` with a port that is taken says so without the number of the error, and `-L '*:PORT'` has other words.
 
+To be tried once in both, before `stable`:
+
+- On a Mac: a compiled Lua module that a person's own configuration asks for with `require`. By the rules of the hardened
+  runtime macOS should refuse it in this phux and in 2.2.2 alike. Nobody has looked.
+
 What this phux is to do better, whatever 2.2.2 does:
 
 - When the line to OpenCode breaks while it asks and nobody looks at the chat, the question is gone from the list, though OpenCode
