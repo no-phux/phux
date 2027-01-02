@@ -52,8 +52,10 @@ jobs:
         run: |
           # It was linked in the shell that this fetches.
           nix develop -c true
-          tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+          tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux-edge
+          strip target/debug/phux-edge
+          bun tools/main.ts blood-ready phux target/blood/phux --without-page --edge target/debug/phux-edge
+          echo "$PWD/target/blood" >> "$GITHUB_PATH"
       - name: Lint our Blood
         if: inputs.part == 'tests'
         run: bun tools/main.ts blood-lint
@@ -116,7 +118,8 @@ jobs:
       - name: Run the scripts
         if: inputs.part != 'tests'
         run: |
-          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk BPHUX=$GHOSTTY_DIR/bin/bphux
+          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk BPHUX=$GHOSTTY_DIR/bin/bphux \
+            PHUX=$GITHUB_WORKSPACE/target/blood/phux
           bun tools/main.ts desk build desk.main -o "$DESK"
           set -o pipefail
           # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON

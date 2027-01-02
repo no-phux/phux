@@ -1,9 +1,10 @@
 // `check`: the ci.yml lanes that this checkout's changes need, run here through the same recipes.
 import { Failure } from "../lib/command.ts";
-import { git } from "../lib/git.ts";
 import { inherit } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
+import { testedOf } from "../blood/ready.ts";
 import { Classifier } from "./classify.ts";
+import { mainBase, workingChanges } from "./detect.ts";
 import { checkMerge } from "./merge-check.ts";
 import { CI_ONLY, LANE_RECIPES, LANES, plan, type Plan } from "./plan.ts";
 
@@ -14,13 +15,6 @@ export interface CheckOptions {
   readonly base: string | undefined;
   readonly dryRun: boolean;
   readonly preflightOnly: boolean;
-}
-
-/** Files that differ between `base` and the working tree, untracked included. */
-function workingChanges(base: string): string[] {
-  const tracked = git(["diff", "--no-renames", "--name-only", base, "--"]);
-  const untracked = git(["ls-files", "--others", "--exclude-standard"]);
-  return [...new Set(`${tracked}\n${untracked}`.split("\n").filter(Boolean))];
 }
 
 /** The env `just test` and `just e2e` read for a plan's test scope. */
@@ -67,17 +61,21 @@ function report(base: string, p: Plan, lanes: readonly Lane[]): void {
 export function localCheck({ base, dryRun, preflightOnly }: CheckOptions): number {
   if (!dryRun) preflight(base ?? "origin/main", preflightOnly);
   if (preflightOnly) return 0;
-  const from = base ?? git(["merge-base", "origin/main", "HEAD"]).trim();
+  const from = base ?? mainBase();
   const paths = workingChanges(from);
   const p = plan(new Classifier().classify(paths), "pull_request", {
     scope: { kind: "diff", paths },
   });
   const lanes = LANES.filter((lane) => p.lanes.has(lane));
   report(from, p, lanes);
+  const blood = testedOf(paths);
+  if (blood.length > 0) console.log(`and the tests of blood/{${blood.join(",")}}`);
   if (dryRun) return 0;
   const local = lanes.filter((lane) => !CI_ONLY.has(lane));
   const env = { ...process.env, ...testEnv(p) };
   for (const lane of local) runLane(lane, env);
+  if (blood.length > 0 && inherit(["just", "test-blood", ...blood], { cwd: ROOT, env }) !== 0)
+    throw new Failure("just test-blood failed");
   console.log(`\nall ${local.length} local lanes passed`);
   return 0;
 }

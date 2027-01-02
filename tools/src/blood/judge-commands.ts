@@ -4,6 +4,7 @@ import { required, UsageError, type Command } from "../lib/command.ts";
 import { oldPhux, readPin, RELEASED_PIN } from "../dev/old-phux.ts";
 import { besideStable } from "./beside-stable.ts";
 import { EVERY, judge, judgeCli, parseShard, type Shard } from "./judge.ts";
+import { forJudges } from "./ready.ts";
 import { policyCheck } from "./policy.ts";
 import { countSwitch } from "./switch-count.ts";
 import { judgeSwitch } from "./switch-judge.ts";
@@ -50,6 +51,7 @@ export const judges: Record<string, Command> = {
         throw new UsageError("--shard goes with --listed");
       const server = resolve(required(values.server, "--server"));
       const listed = values.listed || (values.late && filter === undefined);
+      forJudges();
       const how = { late: values.late, shard: shardOf(values.shard) };
       return judge(server, listed ? "listed" : (filter ?? "all()"), how);
     },
@@ -66,6 +68,7 @@ export const judges: Record<string, Command> = {
       });
       const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
+      forJudges();
       return judgeCli(resolve(required(values.cli, "--cli")), filter, shardOf(values.shard));
     },
   },
@@ -85,6 +88,7 @@ export const judges: Record<string, Command> = {
       });
       const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
+      forJudges();
       return judgeSwitch(resolve(required(values.phux, "--phux")), filter, {
         shard: shardOf(values.shard),
         count: values.count,

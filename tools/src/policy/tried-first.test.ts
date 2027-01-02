@@ -12,23 +12,26 @@ import { job, run, steps, workflow } from "./workflows.ts";
 const MAC = "aarch64-apple-darwin";
 
 test("whoever publishes asks for what was tried before anything is signed", () => {
-  const upgrade = job(workflow("build-cli.yml"), "mac-upgrade");
-  expect(upgrade["if"]).toBe("inputs.sign");
-  expect(upgrade["continue-on-error"]).toBeUndefined();
-  const all = steps(upgrade);
-  const tries = all.findIndex((step) => run(step).includes("upgrade-published.sh"));
-  const leaves = all.findIndex(
-    (step) => table(step["with"] ?? {})["name"] === "cli-tried-${{ env.TARGET }}",
-  );
-  expect(tries).toBeGreaterThan(-1);
-  expect(leaves).toBeGreaterThan(tries);
-  expect(all[leaves]?.["if"]).toBeUndefined();
-  // Marked as downloaded, and Apple knows each program. Without a signature it is red, and never left out.
-  const marked = all.findIndex((step) => run(step).includes("as-downloaded.sh packed"));
-  expect(marked).toBeGreaterThan(tries);
-  expect(leaves).toBeGreaterThan(marked);
-  expect(all[marked]?.["if"]).toBeUndefined();
-  expect(all[marked]?.["continue-on-error"]).toBeUndefined();
+  for (const build of ["build-cli.yml", "build-rust.yml"]) {
+    const upgrade = job(workflow(build), "mac-upgrade");
+    expect(upgrade["if"]).toBe("inputs.sign");
+    expect(upgrade["continue-on-error"]).toBeUndefined();
+    expect(JSON.stringify(upgrade)).not.toContain("secrets");
+    const all = steps(upgrade);
+    const tries = all.findIndex((step) => run(step).includes("upgrade-published.sh"));
+    const leaves = all.findIndex(
+      (step) => table(step["with"] ?? {})["name"] === "cli-tried-${{ env.TARGET }}",
+    );
+    expect(tries).toBeGreaterThan(-1);
+    expect(leaves).toBeGreaterThan(tries);
+    expect(all[leaves]?.["if"]).toBeUndefined();
+    // Marked as downloaded, and Apple knows each program. Without a signature it is red, and never left out.
+    const marked = all.findIndex((step) => run(step).includes("as-downloaded.sh packed"));
+    expect(marked).toBeGreaterThan(tries);
+    expect(leaves).toBeGreaterThan(marked);
+    expect(all[marked]?.["if"]).toBeUndefined();
+    expect(all[marked]?.["continue-on-error"]).toBeUndefined();
+  }
   for (const [file, name, id] of [
     ["blood-publish.yml", "publish", "next.$GITHUB_SHA"],
     ["release.yml", "cli", "$TAG"],

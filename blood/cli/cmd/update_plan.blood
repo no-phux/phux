@@ -112,10 +112,10 @@ pub fn planned(w: Wish, here: Here) -> Plan needs { Outside, std.sys.Fs, std.sys
     if pin is .Some(version) {
         let target = Build.Numbered(version)
         let named: Option<Entry> = match latest { .Ok(e) => .Some(e), .Err(_) => .None }
-        return Plan { install: here.install.clone(), current, channel, latest: named, change: change_of(installed, target, own_name().ancestors), installed, target, pinned: true, computer }
+        return Plan { install: here.install.clone(), current, channel, latest: named, change: change_of(installed, target, place.own_name().ancestors), installed, target, pinned: true, computer }
     }
     let entry = latest?
     let app: Option<Build> = match body { .Ok(text) => published_app(text, channel), .Err(_) => .None }
     let target = entry.build.clone()
-    Plan { install: here.install.clone(), current, channel, latest: .Some(entry), change: change_of(installed, target, own_name().ancestors), installed, target, app, computer }
+    Plan { install: here.install.clone(), current, channel, latest: .Some(entry), change: change_of(installed, target, place.own_name().ancestors), installed, target, app, computer }
 }
