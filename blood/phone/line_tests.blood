@@ -1,0 +1,108 @@
+/// The line of a conversation in a view at rest: what is typed there is drawn with the turn that follows it.
+namespace phone
+
+/// Gives a phone that its own app has opened the conversation of an agent, with the keyboard on its line.
+priv fn with_talk(handle: u64) {
+    let c = bphux.state.Core.new(80, 24, [1, 2])
+    c.serves_talk("work", [1, 2])
+    with_core(handle, move c)
+    // All is at once where it goes, so that a view which is drawn again has a reason for it.
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.surface.window.prefer(.Instant)
+    std.hot.box_put<Held>(handle, move h)
+}
+
+/// The turn that the phone's app asks for after each of its calls, without the servers, the fonts and the pixels. The
+/// line as the view draws it then, with `|` for the caret after what an input method still puts together. None when the
+/// view is left as it was.
+priv fn drawn(handle: u64) -> Option<str> {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return .None }
+    defer std.hot.box_put<Held>(handle, move h)
+    let changed = h.fit()
+    if h.app.tick() { changed = true }
+    if h.app.catch_up(changed) { changed = true }
+    if h.pace.draws(h.app.news(changed), h.app.now) { h.surface.window.invalidate() }
+    if !h.surface.window.wants_frame_now() { return .None }
+    let _ = h.surface.window.step_with(h.app, mut h.view, ui.OutlineText {}, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+    let f: view desk.base.Facts = h.app.windows[0].facts
+    let x = f.share(f.focus.clone()?)?
+    let l: view bphux.input.Line = x.line?
+    .Some("${l.text[..l.at]}${x.composing}|${l.text[l.at..]}")
+}
+
+/// What stands under the line, when it is drawn.
+priv fn said(handle: u64) -> str {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return "" }
+    defer std.hot.box_put<Held>(handle, move h)
+    let f: view desk.base.Facts = h.app.windows[0].facts
+    if f.focus is .Some(on) && f.share(on) is .Some(x) { x.says.clone() } else { "" }
+}
+
+test "each letter on the line of a conversation at rest is drawn with its own turn, and a turn without one draws nothing" {
+    provide { std.sys.Host } {
+        let (cmd, shift, ctrl): (u32, u32, u32) = (1, 2, 8)
+        let (z, e): (i32, i32) = (122, 101)
+        let wrong: Vec<str> = []
+        // Both phones take the same turn. The key that does again is the one of a Mac on the iPhone, and of Linux on Android.
+        for (phone, again) in [("the iPhone", cmd | shift), ("Android", ctrl | shift)] {
+            let none: [u8] = []
+            let handle = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            with_talk(handle)
+            while drawn(handle) is .Some(_) {}
+            let steps: Vec<(str, str)> = [
+                ("h", "h|"), ("i", "hi|"), ("j", "hij|"), ("k", "hijk|"), ("Backspace", "hij|"), ("a second row", "hij\n|"), ("m", "hij\nm|"),
+                ("the caret", "hij\n|m"), ("한", "hij\n한|m"), ("marked に", "hij\n한に|m"), ("marked にほ", "hij\n한にほ|m"), ("marked no more", "hij\n한|m"),
+                ("a paste", "hij\n한two|m"), ("undo", "hij\n한|m"), ("redo", "hij\n한two|m"),
+            ]
+            for (what, line) in steps {
+                match what {
+                    "Backspace" => event(handle, ui.engine.EV_KEY, 0, ui.engine.HOST_KEY_BACKSPACE, 0, 1),
+                    "a second row" => event(handle, ui.engine.EV_KEY, shift, ui.engine.HOST_KEY_ENTER, 0, 1),
+                    "the caret" => event(handle, ui.engine.EV_KEY, 0, ui.engine.HOST_KEY_LEFT, 0, 1),
+                    "marked に" => write(handle, std.bytes.of_str("に"), false, 3, 3),
+                    "marked にほ" => write(handle, std.bytes.of_str("にほ"), false, 6, 6),
+                    "marked no more" => write(handle, b"", false, 0, 0),
+                    "a paste" => paste(handle, b"two"),
+                    "undo" => event(handle, ui.engine.EV_KEY, ctrl, z, 0, 1),
+                    "redo" => event(handle, ui.engine.EV_KEY, again, z, 0, 1),
+                    letter => write(handle, std.bytes.of_str(letter), true, 0, 0),
+                }
+                let now = drawn(handle) ?? "not drawn"
+                if now != line { wrong.push("${phone}, ${what}: ${now}") }
+                // The view is at rest again, and stays so.
+                if drawn(handle) is .Some(_) { wrong.push("${phone}, ${what}: drawn twice") }
+            }
+            // A key that comes up, and a caret that is at the end already, change nothing.
+            event(handle, ui.engine.EV_KEY_UP, 0, z, 0, 1)
+            if drawn(handle) is .Some(_) { wrong.push("${phone}, a key that came up: drawn") }
+            event(handle, ui.engine.EV_KEY, ctrl, e, 0, 1)
+            let _ = drawn(handle)
+            event(handle, ui.engine.EV_KEY, ctrl, e, 0, 1)
+            if drawn(handle) is .Some(_) { wrong.push("${phone}, a caret that stayed: drawn") }
+            std.hot.box_drop<Held>(handle)
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    }
+}
+
+test "Enter on a line whose agent can't be reached is answered with its own turn: why nothing was sent" {
+    provide { std.sys.Host } {
+        let none: [u8] = []
+        let handle = open(true, true, none)
+        with_talk(handle)
+        write(handle, b"h", true, 0, 0)
+        while drawn(handle) is .Some(_) {}
+        if std.hot.try_box_take<Held>(handle) is .Some(h) {
+            h.app.lines[0].core.agent_talks[0].talk.state.phase = .Away
+            std.hot.box_put<Held>(handle, move h)
+        }
+        write(handle, b"\n", true, 0, 0)
+        std.test.assert_eq("the line", drawn(handle) ?? "not drawn", "h|")
+        std.test.assert_eq("under it", said(handle), "Not sent. The agent can't be reached now.")
+        // Said once, it stands there once it has come to rest, and Enter again draws nothing.
+        while drawn(handle) is .Some(_) {}
+        write(handle, b"\n", true, 0, 0)
+        assert drawn(handle) is .None
+        std.hot.box_drop<Held>(handle)
+    }
+}

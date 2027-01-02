@@ -20,7 +20,8 @@ fn the_audit_log_says_who_gave_the_clipboard_and_who_may_not() {
     let server = Server::new();
     let mut owner = Client::new(&server.socket());
     let work = session(&mut owner, "work");
-    let reads = "stty raw -echo; echo ready; head -c 11 | cat -v; exec cat";
+    // One program reads all of it: `head` also takes what comes after its bytes, if that is there.
+    let reads = "stty raw -echo; echo ready; exec cat -v";
     let program = command(&["/bin/sh", "-c", reads]);
     let block = made(&owner.done(&Request::open_tab(work, None, &OpenTab::of(program))));
     let view = owner.open_view(block, Some((80, 24)));
@@ -39,7 +40,8 @@ fn the_audit_log_says_who_gave_the_clipboard_and_who_may_not() {
         let given = owner.call(Target::Block(at), CLIPBOARD, args.clone(), once, false);
         given.unwrap();
     }
-    owner.type_in(view, "end");
+    // It writes at the end of a line.
+    owner.type_in(view, "end\n");
     owner.shows(view, "^[]52;c;aGk=");
     owner.shows(view, "end");
     assert_eq!(owner.views[&view].text().matches("aGk=").count(), 1);

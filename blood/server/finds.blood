@@ -2,6 +2,8 @@
 namespace phuxd
 
 priv const PORTS: str = "ports"
+/// Without output for so long, a command may have ended.
+pub const SETTLED_NS: u64 = 30_000_000
 
 /// What is known of the branch of a terminal's folder.
 @derive(Copy, Eq)
@@ -54,6 +56,14 @@ pub fn Shells.found(mut s: Shells, whom: For, said: Result<machine.Said, machine
         .Branch(n) => s.found_branch(n, said),
         .Host(_) => {},
     }
+}
+
+/// It fell quiet, so a command may have ended: not every shell marks that. It may have gone to another folder, or to
+/// another branch in this one.
+pub fn Shells.settles(mut s: Shells, i: u64) needs { Shelled } {
+    s.all[i].settles_at = .None
+    if s.ts.processes(s.all[i].n) is .Some((child, _)) { s.finds_folder(i, child) }
+    s.all[i].branch_is = s.all[i].branch_is.again()
 }
 
 priv fn Shells.found_ports(mut s: Shells, number: u32, said: Result<machine.Said, machine.Unsaid>) {

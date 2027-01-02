@@ -32,6 +32,8 @@ type leaked
 sleep 1200
 click Approve
 gone Asked by client
+# Until the server has said what came of it, its sheet is there, and back would close that.
+gone Sending…
 wait before
 gone leaked
 run back

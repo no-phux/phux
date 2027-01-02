@@ -219,10 +219,10 @@ pub fn Host.approval_expired(mut h: Host, id: wire.OperationId) {
     h.approvals_changed()
 }
 
-/// The next server can't know what the owner was shown. Whoever waits hears that it may ask again.
+/// The next server can't know what the owner was shown. Whoever waits hears that it may ask again. The owner is told of no
+/// empty list: what was held last stays on their screen, and says that this server is away, until another one has a list.
 pub fn Host.refuse_held(mut h: Host) {
     for one in move std.mem.take(mut h.approvals.all) { h.logs_decided(one.shown, one.client, .None, "withdrawn"); h.says_no_to(one, denied("withdrawn", "the server ended meanwhile; ask again")) }
-    h.approvals_changed()
 }
 
 /// A client left, and with it what it asked.
