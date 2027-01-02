@@ -85,6 +85,7 @@ fn linking_host(root: &Path) -> Fake {
     ] {
         fs::write(ios.join(file), "").unwrap();
     }
+    fs::write(ios.join("ScrawlKit-LICENSE.txt"), "MIT\n").unwrap();
     fs::write(rune.join("assets/fonts/Font.ttf"), "").unwrap();
     let stale = rune.join("target/aarch64-apple-ios-sim/debug/libphux_rune_ios.a");
     fs::create_dir_all(stale.parent().unwrap()).unwrap();
@@ -236,7 +237,11 @@ fn assert_evidence(host: &Fake, swift: &[String], out: &Path, app: &Path) {
     );
     assert!(info.contains_key("CFBundleIcons"));
     let notices = fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt")).unwrap();
-    assert_eq!(notices, "bridge notices\n\nSDK notices");
+    let kit = "ScrawlKit (github.com/kitlangton/scrawl)\n\nMIT\n";
+    assert_eq!(
+        notices,
+        format!("bridge notices\n\n{kit}\nSDK notices")
+    );
 }
 
 #[test]

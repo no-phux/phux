@@ -78,6 +78,9 @@ process.stdout.write(renderNotices(crates, read, 'Phux') + identityNotices() + e
         if notices.trim().is_empty() {
             bail!("empty third-party notices");
         }
+        // The strip, the pen and the ink of Show Agent (Sources/ShowAgent*.swift).
+        let kit = fs::read_to_string(self.layout.ios.join("ScrawlKit-LICENSE.txt"))?;
+        let notices = format!("{notices}\nScrawlKit (github.com/kitlangton/scrawl)\n\n{kit}");
         fs::write(app.join("THIRD-PARTY-NOTICES.txt"), notices)?;
         Ok(fonts
             .iter()

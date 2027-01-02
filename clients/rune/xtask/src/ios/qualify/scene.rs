@@ -14,6 +14,8 @@ pub(super) const HAND_PICTURES: &[&str] = &[
     "ios-hand-list",
     "ios-hand-input",
     "ios-hand-scroll",
+    "ios-show-agent",
+    "ios-show-agent-sent",
     "ios-hand-selection",
     "ios-hand",
     "ios-hand-away",

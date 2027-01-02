@@ -83,6 +83,7 @@ extension HandSurface {
         try await picture("ios-hand-scroll", probe)
         await touch(line(from: place, by: -far))
         try await until("the newest line after a scroll back") { try await self.wordAboveCaret() } is: { $0 == marker }
+        try await showAgent(probe)
         try await select(at: aboveCaret(), probe: probe, expected: marker)
         try await picture("ios-hand", probe)
         try await keyboardKey(probe)

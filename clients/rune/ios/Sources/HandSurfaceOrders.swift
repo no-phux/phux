@@ -14,6 +14,21 @@ extension HandSurface {
         return CGRect(x: safeAreaInsets.left + 8, y: bounds.height - keyboardRoom - 52, width: side, height: side)
     }
 
+    /// What has a name on the screen now, in the window.
+    var named: [ShowAgent.Place] {
+        reader.elements.compactMap { one in
+            guard let name = one.accessibilityLabel, !name.isEmpty else { return nil }
+            return ShowAgent.Place(frame: convert(one.accessibilityFrameInContainerSpace, to: window), name: name)
+        }
+    }
+
+    /// The sheet that writes down speech has the microphone.
+    var dictates: Bool {
+        var top = window?.rootViewController
+        while let over = top?.presentedViewController { top = over }
+        return top is DictationSheet
+    }
+
     func answer(_ n: UInt32, _ text: String?) {
         let bytes = Array((text ?? "").utf8)
         phux_native_answer(handle, n, text != nil, bytes, bytes.count)

@@ -43,6 +43,7 @@ final class HandOrders {
         case "copy": UIPasteboard.general.string = order.text
         case "paste": paste(order.n)
         case "attach": attachments.show(request: order.n, over: surface, at: surface.attachFrom)
+        case "show-agent": showAgent(order.n)
         case "link": open(order.text)
         case "computers": surface.computersRequested?()
         case "old": surface.olderServer?(order.text)
@@ -91,6 +92,24 @@ final class HandOrders {
         made.waits = { [weak surface] n, says in surface?.answer(n, Self.json(["waits": says])) }
         made.picked = { [weak surface] n, all in surface?.answer(n, Self.answer(all)) }
         return made
+    }
+
+    /// The person shows something, and the answer comes once they are done. See ShowAgent.swift.
+    private func showAgent(_ n: UInt32) {
+        ShowAgent.shared.begin(ShowAgent.Job(
+            surface: surface,
+            places: { [weak surface] in surface?.named ?? [] },
+            listens: { [weak surface] in surface?.dictates ?? false },
+            haptic: { [weak surface] in surface?.haptics.play([$0]) },
+            waits: { [weak surface] says in surface?.answer(n, Self.json(["waits": says])) },
+            done: { [weak surface] outcome in
+                let said: [String: Any] = switch outcome {
+                case let .files(all): ["files": all]
+                case .nothing: ["files": [String]()]
+                case let .fault(why): ["fault": why]
+                }
+                surface?.answer(n, Self.json(said))
+            }))
     }
 
     /// The paths of all that was picked, or of none: half of it would look like all.

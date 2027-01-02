@@ -22,6 +22,24 @@ pick goes to the pane's computer, and its path is typed at the prompt. A file
 can have up to 48 MB. A photo in a format that agents can't read becomes JPEG,
 and a video that is too large is made smaller.
 
+## Show an agent what you mean on iPhone
+
+Turn on **Settings → Labs → Show Agent**. In the session of the agent, tap
+**More → Show Agent**. A strip comes to the edge of the screen, and you go on
+using Phux while you talk.
+
+| Strip | What it does |
+| --- | --- |
+| Red dot | Hold it for the time. Drag it to move the strip. |
+| Pencil | Stops the screen so that you can draw on it with a finger. Tap it again to go on. |
+| ✕ | Discards it. **Undo** stays for 4 seconds. |
+| Arrow | Gets the pictures ready for the agent. |
+
+The agent gets an overview, notes with what you said and tapped, and up to
+8 full pictures with your ink. What you say becomes text on the phone. The
+pictures show only Phux, and a grey panel where the keyboard is. One showing
+takes at most 10 minutes.
+
 ## Start an agent by voice on iPhone
 
 Choose **Settings → Action Button → Shortcut → Phux → Talk to Phux**. What you
