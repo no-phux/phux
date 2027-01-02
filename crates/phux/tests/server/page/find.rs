@@ -28,8 +28,10 @@ pub(super) const PAGE: &str = "<!doctype html><title>new</title><body>\
 pub(super) const LARGE: &str = "<!doctype html><title>large</title><body><script>\
     document.body.innerHTML = '<p>one <b>nee</b>dle of many</p>'.repeat(30000)</script>";
 
-/// White, with clouds beside the word far below. A click there says where it was.
+/// White, with a word at its top and clouds beside the word far below. A click
+/// there says where it was.
 pub(super) const DEEP: &str = "<!doctype html><title>deep</title><body style='margin:0;height:9000px'>\
+    <p style='position:absolute;top:0;margin:0'>above</p>\
     <canvas id=c width=400 height=300 style='position:absolute;left:0;top:6000px'></canvas>\
     <p style='position:absolute;top:6100px;background:white'>a needle</p><script>\
     const on = c.getContext('2d'), all = on.createImageData(400, 300);\
@@ -54,6 +56,9 @@ fn a_page_is_looked_through_whole() {
     let page = here.open("find");
     let client = &mut here.client;
     says(client, page, "0 top");
+    // Before anything moves: a wheel still plays when the title says where it
+    // went, and a picture from then is of no page that stands still.
+    let before = read(client, page, "look");
     until("the frame of another site", || {
         (find(client, page, "framed", 0)["of"] == 2).then_some(())
     });
@@ -64,7 +69,6 @@ fn a_page_is_looked_through_whole() {
     let to_top = json!({"dx": 0, "dy": -9000});
     call(client, page, "scroll", &to_top).unwrap();
     says(client, page, "0 top");
-    let before = read(client, page, "look");
 
     assert_eq!(find(client, page, "NEEDLE", 0), found(1, 6, false));
     let marked = read(client, page, "look");
@@ -239,12 +243,14 @@ fn whoever_goes_to_a_match_sees_it() {
     let client = &mut here.client;
     says(client, page, "deep");
     for (scale, width, height) in [(100, 400, 300), (200, 800, 600)] {
+        // To the top by a search: the page is there when that is answered. A
+        // wheel still plays then, and takes the page from the match again.
+        assert_eq!(find(client, page, "above", 0), found(1, 1, false));
         assert_eq!(find(client, page, "", 0), found(0, 0, false));
-        call(client, page, "scroll", &json!({"dx": 0, "dy": -99999})).unwrap();
         let stream = look(client, page, "image/png", pixels(width, height, scale));
         picture_of(client, stream, (width, height));
         assert_eq!(find(client, page, "needle", 0), found(1, 1, false));
-        // White is a few hundred bytes.
+        // The top is white but for its word, and far smaller.
         until("the clouds", || {
             (picture(client, stream).len() > 100_000).then_some(())
         });
