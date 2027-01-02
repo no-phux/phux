@@ -451,9 +451,15 @@ fn doctor_names_a_plugin_that_is_broken() -> Tested {
     };
     let path = source.display().to_string();
     phux(&server, &["plugin", "install", &path, "--yes"]).ok();
-    assert_eq!(says(), Some((json!("pass"), "\"2 plugins\"".to_owned())));
-
     let listed = phux(&server, &["plugin", "list", "--json"]).json();
+    // This one, and those of phux that are on from the start.
+    let count = listed["plugins"].as_array().map_or(0, Vec::len);
+    assert!(count >= 2, "{listed}");
+    assert_eq!(
+        says(),
+        Some((json!("pass"), format!("\"{count} plugins\"")))
+    );
+
     let installed = listed["plugins"][0]["plugin_root"].as_str();
     let installed = PathBuf::from(installed.ok_or("no plugin_root")?);
     std::fs::write(installed.join("payload"), "changed since")?;
