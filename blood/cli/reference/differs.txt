@@ -15,6 +15,7 @@
 # widgets.md
 # hooks.md
 # exit-codes.md
++ | `3` | Somebody else was there first: `phux data` was given a revision, and the value is another by now. Read it again. |
 # environment.md
 - | `RUST_LOG` | tracing level filter, e.g. `phux=debug`. |
 + | `RUST_LOG` | How much is logged: `off`, `error`, `warn`, `info`, `debug` or `trace`. `phux-edge`, the part that speaks to the network, takes a filter by module too: `info,phux_edge::auth=debug`. |
@@ -47,10 +48,16 @@
 - `phux omarchy remove`
 - `phux omarchy setup`
 - `phux omarchy status`
++ `phux data`
++ `phux data get`
++ `phux data list`
++ `phux data rm`
++ `phux data set`
 + `phux theme off`
   # Command line
 + A plugin may bring a word of its own, with its own help: `phux omarchy` is that of the plugin `omarchy`, which comes with phux.
   `phux`
++   data          Keep values with a session, a pane or the server
 -   mission       See who does what for one goal, and what is done
 -   omarchy       Fit phux into an Omarchy desktop
   `phux agent explain`
