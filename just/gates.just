@@ -149,9 +149,11 @@ shellcheck:
 
 # The tools package (build and CI logic, ADR-0184): format, types, lint, tests.
 # Its tests hold the routing table, the lane plan, and the workflow policy.
+# The page of the client for a browser is checked the same way, which takes a second.
 [group('gates')]
 tools-check:
     cd tools && bun install --frozen-lockfile && bun run check
+    bun tools/main.ts web-app check-page
 
 
 # Check documentation links, commands, crate maps, code citations, and llms.txt.
