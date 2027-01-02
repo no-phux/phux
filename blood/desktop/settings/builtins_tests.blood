@@ -147,3 +147,14 @@ test "the sections open as they are named, also for who had the old app" {
     }
     assert rows[s.at] == "plugin-browser"
 }
+
+test "a switch that fails for a wrong line says so over the line, and no more once that is right" {
+    let s = loaded("nope = [\n", "")
+    let f = facts()
+    let out = desk.base.Out {}
+    assert fault_of(s).contains("Line ")
+    heard(mut s, f, .Ran { what: "plugin:usage", status: .Some(1), out: "", err: "unclosed array" }, mut out)
+    assert fault_of(s) == "Could not switch Plan Usage: unclosed array"
+    heard(mut s, f, .Loaded { what: "file", text: .Some("# right\n"), fault: "" }, mut out)
+    assert fault_of(s).is_empty()
+}
