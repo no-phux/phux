@@ -30,6 +30,7 @@ on:
       - nix/**
       - .github/workflows/port.yml
       - .github/workflows/blood-judge.yml
+      - .github/workflows/blood-desktop.yml
       - .github/workflows/build-edge.yml
   pull_request:
     paths: *paths
@@ -158,6 +159,15 @@ jobs:
   judge:
     needs: tests
     uses: ./.github/workflows/blood-judge.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+  # All scripts of the desktop app, against the server in Blood.
+  app:
+    needs: tests
+    uses: ./.github/workflows/blood-desktop.yml
+    with:
+      part: blood
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
@@ -403,7 +413,7 @@ jobs:
 
   # Nobody looks at a run that nobody started.
   report:
-    needs: [engine, packages, tests, judge, mac, edge, edge-mac, program, archive, nix]
+    needs: [engine, packages, tests, judge, app, mac, edge, edge-mac, program, archive, nix]
     if: ${{ !cancelled() && github.event_name == 'schedule' && github.repository == 'no-phux/phux' }}
     permissions:
       actions: read
