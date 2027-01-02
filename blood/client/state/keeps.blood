@@ -23,6 +23,8 @@ priv struct Missed {
 priv fn Missed.is_asked(m: Missed) -> bool { m.of_key != 0 || m.of_line != 0 || m.of_list != 0 }
 
 priv const MOST_LINE: u64 = 200
+/// So many more are taken from a server, which may be wrong or mean harm.
+priv const MOST_THERE: u64 = 16
 
 /// Those of every plugin, also of one that is off: its values are where they were.
 pub fn read_keepers(json: [u8]) -> Vec<Keeper> {
@@ -53,7 +55,7 @@ pub fn Core.ask_missed(mut c: Core, id: u32) {
 }
 
 priv fn asks_of(mut l: bphux.server.Link, mut out: std.bytes.Bytes, id: u32, session: bphux.server.Key, k: Keeper) -> Missed {
-    let m = Missed { session: id, key: k.key.clone(), title: "${one_line(k.title)} (${one_line(k.plugin)})", of_key: l.read_data(mut out, session, k.key) }
+    let m = Missed { session: id, key: k.key.clone(), title: "${cut_line(k.title)} (${cut_line(k.plugin)})", of_key: l.read_data(mut out, session, k.key) }
     if !k.line.is_empty() { m.of_line = l.read_data(mut out, session, k.line) }
     m
 }
@@ -62,7 +64,13 @@ priv fn asks_of(mut l: bphux.server.Link, mut out: std.bytes.Bytes, id: u32, ses
 priv fn Core.missed_there(mut c: Core, id: u32, json: [u8]) {
     let session = c.key_of_session(id) ?? { return }
     let .Some(l) = std.mem.take(mut c.link) else { return }
-    for k in read_keepers(json) { if !c.missed.any({ m => m.session == id && m.key == k.key }) { c.missed.push(asks_of(mut l, mut c.out, id, session, k)) } }
+    let n: u64 = 0
+    for k in read_keepers(json) {
+        if n == MOST_THERE { break }
+        if c.missed.any({ m => m.session == id && m.key == k.key }) { continue }
+        n += 1
+        c.missed.push(asks_of(mut l, mut c.out, id, session, k))
+    }
     c.link = .Some(move l)
 }
 

@@ -2,6 +2,8 @@
 namespace phux.kill
 
 priv const MOST: u64 = 200
+/// So many more are taken from a server, which may be wrong or mean harm.
+priv const MOST_THERE: u64 = 16
 
 /// For the question before `session` ends. What can't be read keeps no session alive, so then it is left out.
 priv fn kept(mut l: phux.link.Link, session: wire.SessionKey) -> str needs { phux.Io, plugin.Carried } {
@@ -30,7 +32,10 @@ priv fn all_keepers(mut l: phux.link.Link, session: wire.SessionKey) -> Vec<plug
 priv fn with_those_there(here: Vec<plugin.Keeper>, said: str) -> Vec<plugin.Keeper> {
     let all = here.clone()
     let there = std.json.decode<KeptThere>(said) ?? { return all }
-    for k in there.keeps { if !all.any({ one => one.keep.key == k.key }) { all.push(plugin.Keeper { plugin: k.plugin.clone(), keep: plugin.Keep { key: k.key.clone(), title: k.title.clone(), line: k.line.clone() } }) } }
+    for k in there.keeps {
+        if all.len() == here.len() + MOST_THERE { break }
+        if !all.any({ one => one.keep.key == k.key }) { all.push(plugin.Keeper { plugin: k.plugin.clone(), keep: plugin.Keep { key: k.key.clone(), title: k.title.clone(), line: k.line.clone() } }) }
+    }
     all
 }
 
@@ -69,4 +74,6 @@ test "what a server on another computer knows of comes beside what is known here
     let names: Vec<str> = [k.plugin.clone() for k in all]
     assert names == ["Board", "Notes"] && all[1].keep.line == .Some("n.line")
     assert with_those_there(here, "no").len() == 1
+    let many: Vec<str> = ["{\"plugin\":\"P\",\"key\":\"k$n\",\"title\":\"t\"}" for n in 0..500]
+    assert with_those_there(here, "{\"keeps\":[${std.text.join(many, ",")}]}").len() == 17
 }

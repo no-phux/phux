@@ -89,3 +89,16 @@ test "with an older server a phone asks as it always did" {
     for f in gone_out(mut c) { does_not_know(mut c, f)? }
     assert question(c) == "Kill it?" && c.client.notices.is_empty()
 }
+
+test "of a server that names very many only some are asked for" {
+    let c = with_sessions()?
+    let _ = gone_out(mut c)
+    c.act(.Show { overlay: .Confirm { text: "Kill it?", yes: .KillSession } })
+    let out = gone_out(mut c)
+    let all: Vec<str> = ["{\"plugin\":\"P\",\"key\":\"k$n\",\"title\":\"${"t".repeat(300)}\"}" for n in 0..500]
+    list_told(mut c, out[0], "{\"keeps\":[${std.text.join(all, ",")}]}")?
+    let more = gone_out(mut c)
+    assert more.len() == 16
+    for i in 0..more.len() { data_says(mut c, more[i], if i == 0 { .Some("x") } else { .None })? }
+    assert question(c) == "Kill it? The session also has ${"t".repeat(200)}… (P)."
+}
