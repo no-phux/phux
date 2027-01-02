@@ -154,6 +154,8 @@ async function keeps(p: Person): Promise<void> {
   const listed = JSON.parse((await p.does("plugin", "list", "--json")).out) as { keeps?: unknown };
   same("what the apps are told of it", listed.keeps, [
     { plugin: "The \u001b[31mBoard", key, title: "a page", line: key },
+    // It comes with phux and is off, as the other one is.
+    { plugin: "phux Missions", key: "mission", title: "a mission", line: "mission.line" },
   ]);
   await p.does("kill", "--yes", "kept");
   await p.does("plugin", "unlink", "example.keeps");
