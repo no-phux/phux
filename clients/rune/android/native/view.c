@@ -41,6 +41,7 @@ extern void phux_native_answer(uint64_t, uint32_t, bool, const uint8_t *, uint64
 extern void phux_native_way(uint64_t, uint32_t, int32_t);
 extern void phux_native_no_way(uint64_t, uint32_t, const uint8_t *, uint64_t);
 extern void phux_native_text(uint64_t, const uint8_t *, uint64_t, bool, uint32_t, uint32_t);
+extern void phux_native_paste(uint64_t, const uint8_t *, uint64_t);
 extern void phux_native_look(uint64_t, bool, bool, float);
 
 // BloodView owns one HandlerThread per View, from open through close.
@@ -149,7 +150,7 @@ static void connected(uint64_t h, uint32_t line) {
 }
 
 // Workspace.java sends these through BloodView.postEvent, in order with touch.
-enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY, BACK };
+enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY, BACK, PASTE };
 static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uint64_t now) {
     uint32_t n = 0;
     if (len >= 4)
@@ -178,6 +179,9 @@ static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uin
     case BACK:
         phux_native_back(h);
         (*view.env)->CallVoidMethod(view.env, view.owner, view.backed);
+        break;
+    case PASTE:
+        phux_native_paste(h, bytes, len);
         break;
     }
 }

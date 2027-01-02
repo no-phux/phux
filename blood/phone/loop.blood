@@ -90,6 +90,12 @@ pub fn Held.wrote(mut h: Held, text: str) {
     if enters { h.route(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: ui.engine.HOST_KEY_ENTER, b: 0, t_ns: h.surface.window.now_ns }) }
 }
 
+/// Text of several lines that a keyboard wrote at once, which nobody typed. A field takes it as any other text.
+pub fn Held.pasted(mut h: Held, text: str) {
+    if h.app.front() is .Some(w) { if h.app.takes_letters(h.app.windows[w].id) { h.watched(); h.app.paste_text(w, text); return } }
+    h.wrote(text)
+}
+
 /// The text before the one Return at its end. None when it has another newline or none.
 priv fn before_return(text: str) -> Option<str> {
     let end = if text.ends_with("\r\n") { 2 } else if text.ends_with("\n") || text.ends_with("\r") { 1 } else { return .None }

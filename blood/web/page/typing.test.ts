@@ -306,4 +306,47 @@ describe("on Android", () => {
     await moment();
     expect([field.value, typed]).toEqual([" ", "\x7f\x7f a하\x7f\x7f"]);
   });
+
+  /** A clip as Gboard gives it: all in one `beforeinput`, and an `input` for each line and each break. */
+  const clip = (data: string) => {
+    if (!fire("beforeinput", { inputType: "insertText", data })) return;
+    field.value += data;
+    for (const part of data.split(/(\n)/))
+      if (part !== "") fire("input", { inputType: "insertText", data: part === "\n" ? null : part });
+  };
+
+  test("a clip of several lines is a paste, and what is typed around it stays typed", async () => {
+    insert("a");
+    clip("echo ONE\necho TWO");
+    insert("b");
+    expect(typed).toBe("a\x1b[200~echo ONE\necho TWO\x1b[201~b");
+    await moment();
+    expect(field.value).toBe(" ");
+    typed = "";
+    insert("하");
+    clip("x\r\ny\n");
+    compose("ㄴ");
+    composed("ㄴ");
+    expect(typed).toBe("하\x1b[200~x\r\ny\n\x1b[201~ㄴ");
+  });
+
+  test("an Enter at the end of a word is an Enter", () => {
+    for (const [data, said] of [
+      ["word\n", "word\r"],
+      ["one line", "one line"],
+    ] as const) {
+      start();
+      clip(data);
+      expect(typed).toBe(said);
+    }
+  });
+
+  test("what was composed is no paste, whatever is in it", () => {
+    fire("compositionstart", { data: "" });
+    fire("beforeinput", { inputType: "insertCompositionText", data: "a\nb", isComposing: true });
+    field.value = " a\nb";
+    fire("input", { data: "a\nb", isComposing: true });
+    composed("a\nb");
+    expect(typed).toBe("a\rb");
+  });
 });

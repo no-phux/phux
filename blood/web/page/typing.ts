@@ -125,6 +125,10 @@ export function typing(
         return;
       }
     } else if (e.inputType === "insertLineBreak") press({ ...PLAIN, key: "Enter" });
+    else if (e.inputType === "insertText" && hasLines(e.data ?? "")) {
+      type(pasteOf(e.data ?? ""));
+      forget();
+    }
     else return;
     e.preventDefault();
   });
@@ -176,6 +180,13 @@ export function typing(
     row.append(button);
   }
   settle();
+}
+
+/** Whether a line break is inside, and not only the Enter at its end. Nobody types that in one piece: the keyboard of
+ * Android writes what is tapped in its clipboard so. */
+function hasLines(text: string): boolean {
+  const before = text.replace(/(\r\n|\r|\n)$/, "");
+  return before.trim() !== "" && /[\r\n]/.test(before);
 }
 
 /** How many characters go from the end of WAS to make it NOW, and what is typed then. */

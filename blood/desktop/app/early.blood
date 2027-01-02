@@ -134,10 +134,22 @@ pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
 
 /// Keeps the place of a paste among the keys until the clipboard has been read.
 pub fn App.paste(mut a: App, w: u64) {
-    let line = a.keyed(w) ?? { return }
-    if a.is_rest(line) { return }
+    if a.keep_paste(w, .None) is .Some(line) { a.effects.push(.Paste { to: Asker { win: a.windows[w].id, area: EARLY, what: "${line}" } }) }
+}
+
+/// A paste whose text is there already, as from the clipboard of a phone's keyboard.
+pub fn App.paste_text(mut a: App, w: u64, text: str) {
+    if a.keyed(w) is .Some(line) { if a.room(line) + text.len() > MOST_TEXT { a.say_left_out(line); return } }
+    a.behind = true
+    let _ = a.keep_paste(w, .Some(text.clone()))
+}
+
+/// The connection that it is kept for, or none when it is left out.
+priv fn App.keep_paste(mut a: App, w: u64, move text: Option<str>) -> Option<u32> {
+    let line = a.keyed(w) ?? { return .None }
+    if a.is_rest(line) { return .None }
     let to = a.waits(line) ?? (if a.numbered(line) is .Some(n) { meant(a.lines[n]) } else { .First })
-    if a.keep(w, line, to, .Text { text: .None }) { a.effects.push(.Paste { to: Asker { win: a.windows[w].id, area: EARLY, what: "${line}" } }) }
+    if a.keep(w, line, to, .Text { text }) { .Some(line) } else { .None }
 }
 
 /// The clipboard was read for the first paste that waits for it.
