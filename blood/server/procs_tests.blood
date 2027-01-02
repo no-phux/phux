@@ -71,8 +71,9 @@ priv fn peers(argv: Vec<str>) -> (Peer, Peer) needs { terminal.Tty, std.sys.Fs, 
 }
 
 /// Whether a process with these variables has left a block, when this process is the server and when another one is.
-priv fn has_left(vars: Vec<str>) -> (bool, bool) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
-    let argv: Vec<str> = ["/usr/bin/env", "-u", "PHUX_TERMINAL_ID", "-u", "PHUX_CREATOR_SERVER"]
+priv fn has_left(vars: Vec<str>, before: str = "") -> (bool, bool) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
+    let argv: Vec<str> = if before.is_empty() { [] } else { ["/bin/sh", "-c", "$before; exec \"$$@\"", "sh"] }
+    argv.append_move(["/usr/bin/env", "-u", "PHUX_TERMINAL_ID", "-u", "PHUX_CREATOR_SERVER"])
     argv.append_move(vars.clone())
     argv.append_move(["/bin/sh", "-c", "echo >&0; read line"])
     let (ours, another) = peers(argv)?

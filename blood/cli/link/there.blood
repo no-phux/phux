@@ -67,10 +67,13 @@ pub fn judged(computer: str, why: phux.line.Trouble) -> phux.Refusal needs { phu
         .Old => phux.link.old(computer),
         .Newer | .Refused(_) => phux.link.refusal(why),
         .NotLetIn(_) => new_key(computer),
-        .Silent(ns) => phux.refused("timeout", "the server on '${computer}' did not answer within ${phux.line.seconds(ns)} s", "`phux host ls` says how each computer is", 4),
+        .Silent(ns) => says_nothing("the server on '${computer}'", ns),
         _ => not_reached(computer, why.text()),
     }
 }
+
+/// `who` is connected, and says nothing.
+pub fn says_nothing(who: str, ns: u64) -> phux.Refusal { phux.refused("timeout", "${who} did not answer within ${phux.line.seconds(ns)} s", "`phux host ls` says how each computer is", 4) }
 
 /// From the line of the edge: `lost WHY`, `refused WHY` or `sign-in WHY`.
 priv fn away(computer: str, said: str) -> phux.Refusal needs { phux.Io } {
@@ -96,7 +99,10 @@ pub fn cut_off(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
         let old = if why.contains(OLD_SERVER) { " but its 1.x one, whose programs go on in it" } else { "" }
         return phux.refused("no_server", "${NONE_RUNS}'${computer}'${old}", "`phux server` on '${computer}' starts it", 1)
     }
-    lost(computer, "${DIALED}${why}", "")
+    let r = lost(computer, "${DIALED}${why}", "")
+    // Nobody there was asked anything, whatever it was that failed.
+    if r.code == "transport" { r.exit = 4 }
+    r
 }
 
 priv fn lost(computer: str, why: str, starts: str) -> phux.Refusal needs { phux.Io } {
@@ -140,7 +146,7 @@ priv fn is_unresolved(computer: str, why: str) -> bool needs { phux.Io } {
 
 pub fn entry_of(computer: str) -> Option<config.RemoteConfigEntry> needs { phux.Io } { phux.far.added(phux.cfg.in_use() ?? { return .None }, computer) }
 
-priv fn not_reached(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
+pub fn not_reached(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
     phux.refused("transport", "${away_words(computer)}${why}", repairs(entry_of(computer)), 1)
 }
 

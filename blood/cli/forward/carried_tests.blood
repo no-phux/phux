@@ -44,3 +44,21 @@ test "who hung up is gone, and who only ended what it says is not" {
         for raw in [half, first, second, ear.sockets[0]] { std.os.close_quiet(std.os.from_raw(raw)) }
     }
 }
+
+test "every address of this computer is also those of IPv4, and one of IPv6 is that one alone" {
+    provide { std.sys.Host, std.os.Libc, Resets } {
+        for (bind, by_four) in [("::", true), ("::1", false), ("0.0.0.0", true)] {
+            let at = match try listens(bind, 0) { .Ok(at) => at, .Err(no) => fail no }
+            let port = at.at.port()
+            assert(reaches(std.sys.SocketAddr.localhost(port)) == by_four)
+            assert(reaches(std.sys.SocketAddr.localhost_v6(port)) == (bind != "0.0.0.0"))
+            for raw in at.sockets { closes(raw) }
+        }
+    }
+}
+
+priv fn reaches(addr: std.sys.SocketAddr) -> bool needs { std.os.Libc } {
+    let .Ok(fd) = try std.os.tcp_connect_addr(addr, .Some(std.os.Timespec { sec: 2, nsec: 0 })) else { return false }
+    std.os.close_quiet(move fd)
+    true
+}

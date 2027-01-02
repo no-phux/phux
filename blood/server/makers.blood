@@ -141,6 +141,26 @@ pub fn Host.need_to_open(h: Host, made_by: wire.FlavorRef) -> Option<wire.Need> 
     .Some(h.makers[i].declaration.flavors.find({ f => f.name == base })?.open_need.clone())
 }
 
+/// What the records don't know: what its creator makes, and how much it may have. One that is away is asked for first, and
+/// this again once it is there.
+pub fn Host.may_make(h: Host, op: wire.Op) fails { edge.No } {
+    let more = std.BTreeMap.new<wire.CreatorName, u64>()
+    for new in (state.Ask.Op(op.clone())).new_blocks() {
+        let name = new.made_by.creator
+        // Its facts may be others, and only its creator can say that there is such a thing.
+        if new.external is .Some(_) { fail edge.No.new(.Unsupported, "foreign_id", "a creator announces what is its own; nobody opens it for it") }
+        more.insert(name.clone(), (more.get_cloned(name) ?? 0) + 1)
+        let i = h.maker_named(name) ?? { continue }
+        if h.makers[i].generation is .None { continue }
+        let base = base_of(new.made_by)
+        let flavor = h.makers[i].declaration.flavors.find({ f => f.name == base }) ?? { fail edge.No.new(.NotFound, "no_flavor", "${name.text()} has no flavor ${new.made_by.flavor.text()}") }
+        if new.start == .Yes && !flavor.opens { fail edge.No.new(.InvalidCommand, "never_opened", "it only ever begins at its creator") }
+    }
+    for name in more.keys_cloned() {
+        if h.m.blocks_where({ b => b.made_by.creator == name }).len() + (more.get_cloned(name) ?? 0) > MOST_BLOCKS { fail edge.No.new(.ResourceExhausted, "too_many", "it may have $MOST_BLOCKS blocks") }
+    }
+}
+
 /// A run begins: its creator gets the options that came with the block.
 pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move answer: store.Answer) {
     let payload: Option<store.Payload> = if answer is .Payload(p) { p.clone() } else { .None }

@@ -63,6 +63,7 @@ priv fn Host.would_apply(mut h: Host, i: u64, ask: client.Apply, runs: Option<Re
     if runs is .Some(read) { if ask.op is .RunAgain(op) { if op.options_digest is .Some(_) { asked.options = [read.said.options.clone()] } } }
     h.choose(i, mut asked, ask.operation)
     edge.check(asked, h.m, caller, viewer)?
+    h.may_make(asked.op)?
     let change: state.Ask = .Op(asked.op.clone())
     let given = h.given(caller, viewer.rights, change)
     if runs is .Some(read) { given.runs = .Some(wire.Digest { bytes: std.crypto.sha256(read.said.options.bytes) }) }

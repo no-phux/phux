@@ -93,3 +93,42 @@ test "another key for undo with shift is redo too, whatever that key does on a l
     let .Some(l) = a.windows[0].facts.shares[0].line else { assert false; return }
     std.test.assert_eq("nothing was undone, so redo changes nothing", l.text, "abc")
 }
+
+/// The line of the pane with the keyboard as the window draws it, with `|` for the caret after what an input method
+/// still puts together.
+priv fn Desk.line(d: Desk) -> str {
+    let f: view desk.base.Facts = d.app.windows[0].facts
+    if f.focus is .Some(on) && f.share(on) is .Some(x) && x.line is .Some(l) { "${l.text[..l.at]}${x.composing}|${l.text[l.at..]}" } else { "no line" }
+}
+
+test "after a click on the line of a conversation, what an input method puts together is drawn there, and its word comes once" {
+    // A click, which also moves the caret left by those letters, and what the keyboard gives after it. After a click
+    // the panes have the keyboard of `ui`, and not the field without ink under the line.
+    let steps: Vec<(str, str)> = [
+        ("click", "|, the panes"), ("marked に", "に|"), ("done 日", "日|"), ("marked ほ", "日ほ|"), ("done 本語", "日本語|"),
+        ("click -本語", "日|本語, the panes"), ("marked に", "日に|本語"), ("done 二", "日二|本語"),
+    ]
+    let wrong: Vec<str> = []
+    for whose in ["an agent's", "a chat's"] {
+        let s = met()?
+        if whose == "an agent's" { s.has_agent(",\"talk\":{}")?; s.flips()? }
+        let d = desk_of(if whose == "an agent's" { move s.app } else { chat_app() })
+        d.scene.prefer(.Instant)
+        for (what, line) in steps {
+            let keys = ""
+            if what.starts_with("click") {
+                let r = d.app.types_at(d.app.windows[0].id) ?? { assert false; return }
+                let x = r.x - desk.paper.wide_of(d.app.windows[0].facts, if what.len() > 7 { what[7..] } else { "" })
+                d.put(.Down { x, y: r.y + r.h / 2.0 })
+                d.put(.Up { x, y: r.y + r.h / 2.0 })
+                keys = if d.scene.eph.focus == keyboard() { ", the panes" } else { ", a field" }
+            } else if what.starts_with("marked ") {
+                let n = what[7..].len().to_u32()
+                d.put(.Preedit { text: what[7..].clone(), cursor_start: n, cursor_end: n })
+            } else { d.put(.Commit { text: what[5..].clone() }) }
+            let _ = d.app.catch_up(true)
+            if "${d.line()}${keys}" != line { wrong.push("${whose}, ${what}: ${d.line()}${keys}") }
+        }
+    }
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
