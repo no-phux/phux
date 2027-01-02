@@ -18,14 +18,26 @@ sudo -n sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or r
 "$phux" server restart >/dev/null 2>&1; sleep 2
 at=$("$phux" spawn --app TextEdit); echo "tile: $at"; sleep 3
 give() { sudo -n sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$1','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; }
-types() { echo "--- $1"; "$phux" agent page key "$2" Meta+a 2>&1; echo "key: exit $?"; "$phux" server permissions | grep Accessibility; rows "the list"; }
-types "no Accessibility" "$at"
-give kTCCServiceAccessibility; give kTCCServicePostEvent
-types "given in the list, same server, same tile" "$at"
-new=$("$phux" spawn --app TextEdit); sleep 3; types "same server, new tile" "$new"
-sudo -n launchctl kickstart -k system/com.apple.tccd; echo "tccd begins anew: exit $?"; sleep 2
-types "after tccd began anew, same server, same tile" "$new"
-new=$("$phux" spawn --app TextEdit); sleep 3; types "after tccd began anew, same server, new tile" "$new"
-give kTCCServiceAccessibility; "$phux" server restart; sleep 2
-new=$("$phux" spawn --app TextEdit); sleep 3; types "after phux server restart, new tile" "$new"
+echo "what is in this file" >"$here/notes.txt"
+open_it() { "$phux" spawn --app TextEdit -- "$here/notes.txt"; }
+# What TextEdit really got, not what the command says.
+types() {
+    echo "--- $1 ($2)"
+    "$phux" agent page type "$2" "W$3 " 2>&1; echo "type: exit $?"
+    sleep 2
+    "$phux" agent tree snapshot "$2" >"$here/tree" 2>&1; echo "tree: exit $?, $(wc -c <"$here/tree") bytes"
+    grep -q "what is in this file" "$here/tree" && echo "READS: yes" || { echo "READS: no"; head -c 300 "$here/tree"; echo; }
+    grep -q "W$3" "$here/tree" && echo "TYPED: yes" || echo "TYPED: no"
+}
+"$phux" rm --yes "$at" >/dev/null
+old=$(open_it); sleep 3; types "no Accessibility" "$old" 1
+give kTCCServicePostEvent; give kTCCServiceAccessibility
+until "$phux" server permissions | grep "^Accessibility: *granted"; do sleep 1; give kTCCServiceAccessibility; done
+soon=$(open_it); types "given, a new tile at once" "$soon" 2
+types "given, the tile that was open before" "$old" 3
+sleep 5; types "5 s later, the tile opened at once" "$soon" 4
+new=$(open_it); sleep 3; types "a new tile now" "$new" 5
+"$phux" server upgrade; echo "upgrade: exit $?"; sleep 3
+types "after phux server upgrade, the tile from before the yes" "$old" 6
+new=$(open_it); sleep 3; types "after the upgrade, a new tile" "$new" 7
 "$phux" server stop --yes
