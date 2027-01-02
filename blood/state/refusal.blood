@@ -33,7 +33,7 @@ pub fn Record.text(r: Record) -> str {
     }
 }
 
-/// Missions were in phux up to 2.1.0. Their goals and tasks are values of the sessions, and stay there.
+/// Missions were in phux up to 2.2.2. Their goals and tasks are values of the sessions, and stay there.
 pub const MISSIONS: str = "Missions are a plugin now. `phux plugin enable mission` turns it on, then `phux mission board` opens a new board. Your tasks are kept."
 
 /// What to say of a creator that was built in and is not any more. Its blocks are there still.

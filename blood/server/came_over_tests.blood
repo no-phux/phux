@@ -1,16 +1,18 @@
 /// What a server in Rust leaves when `phux upgrade` has another program take its place: the files that the published 2.0.2,
-/// 2.0.3, 2.0.4 and 2.1.0 wrote on Linux, and the last two on a Mac. In each are a shell, a program that wrote 200 lines, one
+/// 2.0.3, 2.0.4, 2.1.0 and 2.2.2 wrote on Linux, and the last three on a Mac. In each are a shell, a program that wrote 200 lines, one
 /// with the whole screen, one that wrote a line without an end, a shared folder and a chat. Nobody can make these any more.
 namespace phuxd
 
 /// With the line before the 200, and what is on the whole screen: on Linux a picture is there too.
-priv const PUBLISHED: [(str, str, str); 6] = [
+priv const PUBLISHED: [(str, str, str); 8] = [
     ("2.0.2", "red 中 e\u{301}", "full screenturned"),
     ("2.0.3", "red 中 e\u{301}", "full screenturned"),
     ("2.0.4", "red 中 e\u{301}", "full screenturned"),
     ("2.1.0", "red 中 e\u{301}", "full screenturned"),
+    ("2.2.2", "red 中 e\u{301}", "full screenturned"),
     ("2.0.4-macos", "red\n1\n", "full screen"),
     ("2.1.0-macos", "red\n1\n", "full screen"),
+    ("2.2.2-macos", "red\n1\n", "full screen"),
 ]
 
 priv fn screen_with(before: Before, words: str) -> Option<str> {
@@ -42,7 +44,7 @@ test "what each published server in Rust leaves is taken up whole" {
 
 test "what a published server left and is cut short anywhere is refused" {
     provide { std.sys.SystemFs } {
-        let all = frozen_file("upgrade-2.1.0")
+        let all = frozen_file("upgrade-2.2.2")
         assert all.len() > 9000
         // The memory of who typed stands last, and a server without it still goes on.
         let end = std.bytes.find_byte(all, std.bytes.load_u64_le(all, 17), all.len(), '\n')

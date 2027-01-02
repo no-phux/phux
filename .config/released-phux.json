@@ -1,6 +1,6 @@
 {
   "about": "The phux that people have while the server in Rust is replaced: the tests of the way there and back start it (crates/phux/tests/server/way_back.rs). `memory` is what it knows at the end of the file of an upgrade: struct Memory in crates/phux-server/src/server/handover/memory.rs of that version. It passes over any other field without a word.",
-  "version": "2.1.0",
+  "version": "2.2.2",
   "memory": [
     "awake",
     "hooks",
@@ -14,18 +14,18 @@
   ],
   "archives": {
     "aarch64-apple-darwin": {
-      "archive": "3fc12881157b271667178f549f76f115865a1f1545848cdce4fda5bc2eb8542e",
-      "phux": "dc930b81ee76e0aed88aa0199f4e5fbfeb7a67cd8efa624d71bc1050ae7a31c1",
+      "archive": "2edccdbf8432c5fcdd8d9020af989d7961e2987977dc6ce26708ce50428a3012",
+      "phux": "3e28c02bcf64e55338dd0515f556e0c7d23a453669d0116ccff1d8e3bc10aca2",
       "phux-mcp": "dae596f99a357a672f7a2ca5e597c083b231352537d0c462e53e4a93a6b15738"
     },
     "aarch64-unknown-linux-gnu": {
-      "archive": "b395994e34aedf5a70a72572920de9177b9f125380168e286b45f840682ed26a",
-      "phux": "66d67d8437d4218177de0e606d278c5b15dd9c8de5e660466631cc32720b2b69",
+      "archive": "96dc62bd364d854d020042245c78f56be632f5e1b455e891ba14aa778652fdb1",
+      "phux": "0bfa62cb350d8e77e3eafed05145e296ac2904b80abb17e27ddef48593343760",
       "phux-mcp": "dae596f99a357a672f7a2ca5e597c083b231352537d0c462e53e4a93a6b15738"
     },
     "x86_64-unknown-linux-gnu": {
-      "archive": "4af6fa01fbbd976cc576a314fcef8836d945b1299e701f1f1a3b689362cf33ac",
-      "phux": "5a6aca110ec76e673fdd04144aa2f05e1c4b11b9aa669018026bff145645d7ae",
+      "archive": "f73b0bc914a2e66d7657f86c4fa92aec766811ed347d185a0c5eb16da2795edb",
+      "phux": "13acd44330555bca1c13b3594df36c7281b0a3d30396776ff2dbe4bfae11a780",
       "phux-mcp": "dae596f99a357a672f7a2ca5e597c083b231352537d0c462e53e4a93a6b15738"
     }
   }

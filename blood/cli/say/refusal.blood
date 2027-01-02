@@ -57,7 +57,7 @@ pub fn refused(code: str, message: str, remedy: str = "", exit: u8 = 1) -> Refus
 pub fn not_here(what: str) -> Refusal { refused("cli_error", "${what} is not in this phux yet", "the phux of the stable channel has it", 1) }
 
 /// The last release in Rust.
-pub const LAST_IN_RUST: str = "v2.1.0"
+pub const LAST_IN_RUST: str = "v2.2.2"
 
 /// It is in 1.x and not in 2.0, in no language. `instead` is what does most of it, if anything does.
 pub fn only_in_one(what: str, instead: str) -> Refusal {
