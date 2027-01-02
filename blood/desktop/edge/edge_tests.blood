@@ -78,3 +78,8 @@ test "a way that cannot be started is drawn as lost, though nothing else happens
         a.lines[0].server.close()
     } } }
 }
+
+test "phux is not given a server where it reads files only" {
+    for args in [["phux", "theme", "list", "--json"], ["phux", "plugin", "list", "--json"], ["phux", "pair", "list", "--json"]] { assert is_list(args) }
+    for args in [["phux", "pair", "--json"], ["phux", "ls", "--json"]] { assert !is_list(args) }
+}
