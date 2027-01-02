@@ -10,6 +10,7 @@ wait New Session: fresh
 shot find-new.png
 key enter
 gone New Session: fresh
+wait Fold fresh
 sh phux ls --json | grep -q '"fresh"'
 wait ended 0
 linux key ctrl-alt-n
