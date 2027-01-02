@@ -95,6 +95,7 @@ for file in "$SERVED"/*.sha256; do minisign -S -s "$kit/key" -m "$file" -x "$fil
 publish() { # COMMIT [APP]: the channel's newest phux, and its newest app or none
   local file="phux-$channel.$1-$target.tar.gz" version name=new
   [ "$1" = "$new" ] || name=old
+  [ "$1" != "${later:-}" ] || name=later
   version="$("$work/$name/phux" --version | awk '{ print $2; exit }')"
   version="${version%%[+-]*}"
   jq --arg sha "$1" --arg channel "$channel" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "${2:-}" \
