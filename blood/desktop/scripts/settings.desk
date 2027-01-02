@@ -93,6 +93,9 @@ click Appearance, button
 key up
 wait Installed plugins & permissions
 click General, button
+wait Automatic update checks
+# A Mac has more settings here than fit.
+scroll 600 400 -1000
 wait Keep the computer awake
 click Keep the computer awake
 wait While an agent works

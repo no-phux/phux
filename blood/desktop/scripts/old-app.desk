@@ -14,8 +14,10 @@ click Terminal, button
 wait 17 pt
 click Appearance, button
 wait Nord
-# Its row is the last one of General.
+# Its row is the last one of General. A Mac has more there than fit.
 click General, button
+wait Automatic update checks
+scroll 600 400 -1000
 wait From the old app
 click From the old app
 linux wait Ctrl+Shift+U
