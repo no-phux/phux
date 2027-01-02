@@ -3697,6 +3697,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-p2p"
+version = "2.1.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "getrandom 0.4.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+]
+
+[[package]]
 name = "phux-page"
 version = "2.1.0"
 dependencies = [

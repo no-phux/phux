@@ -47,18 +47,18 @@ export interface BloodPin {
   };
 }
 
-export function parseBloodPin(text: string): BloodPin {
+export function parseBloodPin(text: string, file = PIN): BloodPin {
   const root = table(JSON.parse(text));
   const bootstrap = table(root["bootstrap"]);
   const commit = str(root["commit"]) ?? "";
   const version = str(bootstrap["version"]) ?? "";
-  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Failure(`${PIN}: commit must be a full commit id`);
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Failure(`${file}: commit must be a full commit id`);
   if (!/^\d+\.\d+\.\d+$/.test(version))
-    throw new Failure(`${PIN}: bootstrap.version must be X.Y.Z`);
+    throw new Failure(`${file}: bootstrap.version must be X.Y.Z`);
   const archives: Record<string, string> = {};
   for (const [host, digest] of Object.entries(table(bootstrap["archives"]))) {
     const value = str(digest) ?? "";
-    if (!/^[0-9a-f]{64}$/.test(value)) throw new Failure(`${PIN}: bad digest for ${host}`);
+    if (!/^[0-9a-f]{64}$/.test(value)) throw new Failure(`${file}: bad digest for ${host}`);
     archives[host] = value;
   }
   return { commit, bootstrap: { version, archives } };
@@ -79,12 +79,12 @@ export function sha256(path: string): string {
   return new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function hostName(): string | undefined {
+export function hostName(): string | undefined {
   return HOSTS[`${output(["uname", "-s"])}/${output(["uname", "-m"])}`];
 }
 
 /** The release compiler, checked against the pinned digest and unpacked under `stage`. */
-function bootstrapCompiler(pin: BloodPin, stage: string): string {
+export function bootstrapCompiler(pin: BloodPin, stage: string): string {
   const host = hostName();
   const digest = host === undefined ? undefined : pin.bootstrap.archives[host];
   if (host === undefined || digest === undefined)
@@ -336,7 +336,7 @@ export function oldest(
   return mac ? { MACOSX_DEPLOYMENT_TARGET: "14.4" } : { BLOOD_CPU: "generic" };
 }
 
-function isIos(target: string | undefined): boolean {
+export function isIos(target: string | undefined): boolean {
   return target?.startsWith("ios") === true;
 }
 

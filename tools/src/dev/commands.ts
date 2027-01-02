@@ -1,4 +1,5 @@
 import { UsageError, type Command } from "../lib/command.ts";
+import { bloodP2p } from "./blood-p2p.ts";
 import { bloodClient, bloodPhux } from "./blood-client.ts";
 import { bloodEngine, installBlood, rollBlood } from "./blood.ts";
 import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
@@ -74,6 +75,18 @@ export const commands: Record<string, Command> = {
         throw new UsageError("takes a DIRECTORY and at most one Blood TARGET, such as ios-arm64");
       }
       return bloodEngine(directory, target);
+    },
+  },
+  "blood-p2p": {
+    summary: "Build blood-p2p under DIRECTORY; prints only the prefix for PHUX_P2P_DIR.",
+    usage: "DIRECTORY [TARGET]",
+    help: "For this host its relay is built too, which the tests of phux-p2p start.",
+    run(args) {
+      const [directory, target, ...rest] = args;
+      if (directory === undefined || rest.length > 0) {
+        throw new UsageError("takes a DIRECTORY and at most one Blood TARGET, such as ios-arm64");
+      }
+      return bloodP2p(directory, target);
     },
   },
   "blood-client": {

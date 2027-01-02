@@ -57,6 +57,7 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 # Internal.
 phux-protocol = { path = "crates/phux-protocol" }
+phux-p2p = { path = "crates/phux-p2p" }
 phux-record = { path = "crates/phux-record" }
 phux-vt = { path = "crates/phux-vt" }
 phux-core = { path = "crates/phux-core" }
