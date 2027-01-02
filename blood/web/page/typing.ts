@@ -9,6 +9,9 @@ const KEPT = " ";
 const HANGUL = /[\u1100-\u11ff\u3131-\u318e\uac00-\ud7a3]*$/;
 /** More of it than this is cut to its end, where syllables still change. */
 const MOST = 64;
+/** The letters of a Korean keyboard, and what their keys write on a US one. */
+const KOREAN = "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡㅃㅉㄸㄲㅆㅒㅖ";
+const LATIN = "qwertyuiopasdfghjklzxcvbnmQWERTOP";
 const ROW: [label: string, key: string, name: string][] = [
   ["esc", "Escape", "Escape"],
   ["tab", "Tab", "Tab"],
@@ -87,8 +90,10 @@ export function typing(
     if (s === "") return;
     const [only, more] = Array.from(s);
     const alone = only !== undefined && more === undefined;
-    const code = alone && /[a-z]/i.test(only) ? `Key${only.toUpperCase()}` : "";
-    if (!alone || !press({ ...PLAIN, key: only, code })) type(s.replaceAll("\n", "\r"));
+    // A chord is named by its key: Ctrl+ㅊ is Ctrl+C, as it is when the keyboard writes English.
+    const key = alone ? (LATIN[KOREAN.indexOf(only)] ?? only) : "";
+    const code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : "";
+    if (!alone || !press({ ...PLAIN, key, code })) type(s.replaceAll("\n", "\r"));
   };
   /** Types what changed in the field. DATA is what the event has, for a field that held nothing. */
   const changed = (data: string) => {
@@ -150,6 +155,8 @@ export function typing(
     }
     // What is composed waits for its end, but a syllable that was typed and is taken up again changes at once.
     const going = composing || isComposing;
+    // Under a held Control or Alt a letter is their key, and does not wait for the end of what is composed.
+    if (going && android && (isHeld("Control") || isHeld("Alt"))) return finish();
     if (going && (sent === "" || field.value.startsWith(kept + sent))) return;
     changed((e as InputEvent).data ?? "");
   });
