@@ -87,14 +87,20 @@ fn claude_talk_plugin_only_reads() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn teleport_plugin_declares_session_drop_and_cli_actions() -> Result<(), Box<dyn std::error::Error>> {
+fn teleport_plugin_declares_session_drop_and_cli_actions() -> Result<(), Box<dyn std::error::Error>>
+{
     let manifest = repo_manifest("plugins/teleport/phux-plugin.toml")?;
     let loaded = plugin::load_plugin_manifest(&manifest)?;
     assert_eq!(loaded.id, "com.phux.teleport");
     assert!(loaded.events.is_empty());
     assert_eq!(loaded.actions.len(), 2);
     assert_eq!(loaded.actions[0].id, "drop");
-    assert!(loaded.actions[0].contexts.iter().any(|c| c == "session-drop"));
+    assert!(
+        loaded.actions[0]
+            .contexts
+            .iter()
+            .any(|c| c == "session-drop")
+    );
     assert_eq!(loaded.actions[1].id, "teleport");
     assert!(loaded.plugin_root.join("scripts/run.sh").is_file());
     assert!(loaded.plugin_root.join("scripts/teleport.py").is_file());
