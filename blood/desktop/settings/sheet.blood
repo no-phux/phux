@@ -11,6 +11,7 @@ pub fn group_title(row: str) -> str {
         "group-cursor" => "Cursor",
         "group-input" => "Input",
         "group-alerts" => "Notifications",
+        "group-plugins" => "Plugins",
         _ => "General",
     }
 }
@@ -33,8 +34,12 @@ pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
         "group-alerts", "notes", "ended",
         "group-app", "check-update", "channels", "updates",
         "start", "login", "quick", "icon", "awake",
+        "group-plugins", "plugin-browser", "plugin-opencode-talk", "plugin-teleport", "plugin-mission", "plugin-continuum",
+        "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage",
+        "plugin-omarchy", "manage-plugins",
     ].to_vec()
     if !mac { rows.retain { r => r != "meta" && r != "repeat" && r != "icon" && r != "login" } }
+    if mac { rows.retain { r => r != "plugin-omarchy" } }
     // Only show choices the native workspace can honor. In particular,
     // desktop notifications do not control phone push delivery.
     if hand is .Some(_) { rows.retain { r => mobile_setting_available(r) } }
@@ -42,9 +47,11 @@ pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
 }
 
 priv fn mobile_setting_available(name: str) -> bool {
+    if name.starts_with("plugin-") { return false }
     match name {
         "group-app" | "check-update" | "channels" | "updates" | "start" | "login" | "quick" | "icon" | "awake" => false,
         "group-alerts" | "notes" | "ended" => false,
+        "group-plugins" | "manage-plugins" => false,
         "font" | "repeat" | "scrollback" => false,
         // Only the Mac window reads the first, and a finger selects without copying.
         "meta" | "copy" => false,
@@ -52,7 +59,7 @@ priv fn mobile_setting_available(name: str) -> bool {
     }
 }
 
-priv const LABELS: [(str, str, str); 31] = [
+priv const LABELS: [(str, str, str); 42] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("pane-material", "Pane material", "Solid or frosted backgrounds"),
     ("interface-style", "Corner style", "Rounded or angular controls"),
@@ -83,6 +90,17 @@ priv const LABELS: [(str, str, str); 31] = [
     ("quick", "Quick terminal", "Shortcut to show or hide the terminal"),
     ("icon", "Menu bar icon", "Show Phux in the menu bar"),
     ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
+    ("plugin-browser", "Browser", "Show web pages and HTML as tiles"),
+    ("plugin-opencode-talk", "OpenCode Chat", "Chat with OpenCode in place of its terminal"),
+    ("plugin-teleport", "Teleport", "Drag and move sessions, git state, and agent chats between hosts"),
+    ("plugin-mission", "Missions", "See who does what for one goal, and what is done"),
+    ("plugin-continuum", "Continuum", "Save and restore workspace layouts across restarts"),
+    ("plugin-agent-tools", "Agent Tools", "Launch coding agents and identify their panes"),
+    ("plugin-agent-stats", "Agent Stats", "Track completed agent tasks and time worked"),
+    ("plugin-host-stats", "Host Stats", "Sample host load, memory, swap, and disk history"),
+    ("plugin-usage", "Plan Usage", "Check vendor plan limits using local sign-ins"),
+    ("plugin-omarchy", "Omarchy", "Fit Phux into an Omarchy Linux desktop"),
+    ("manage-plugins", "Installed plugins & permissions", "Review custom plugins, Lua scripts, and granted permissions"),
     ("old", "From the old app", "Review imported preferences"),
 ]
 

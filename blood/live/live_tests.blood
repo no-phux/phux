@@ -1,0 +1,228 @@
+/// End-to-end tests for the live in-browser phux workspace: real `bphux` client wired directly
+/// to the in-memory Protocol 2 server.
+namespace live
+
+priv const SEED: [u8] = b"0123456789ab"
+priv const SECOND: u64 = 1_000_000_000
+
+/// Extracts visible text from `Screen.show`'s binary cell buffer (header + 5 u32s per cell).
+priv fn letters(bytes: [u8]) -> str {
+    let text = ""
+    if bytes.len() < 20 { return text }
+    let cols = u32_le(bytes, 0).to_u64()
+    let row_count = u32_le(bytes, 16).to_u64()
+    let at: u64 = 20
+    for _ in 0..row_count {
+        if at + 4 > bytes.len() { break }
+        at += 4
+        for _ in 0..cols {
+            if at + 20 > bytes.len() { break }
+            let glyph = u32_le(bytes, at)
+            if glyph >= 32 && glyph < 127 { std.text.push_scalar(mut text, glyph) }
+            at += 20
+        }
+        text.push("\n")
+    }
+    text
+}
+
+priv fn u32_le(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+test "opening a tab handshakes, places the workspace, and renders all seeded panes" {
+    let tab = open(120, 36, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let st = step(tab, SECOND, 100)
+    assert (st & GREETED) != 0
+    assert (st & PLACED) != 0
+    assert (st & ENDED) == 0
+    assert (st & WATCHES) == 0
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    let screen = letters(cells)
+    assert !screen.is_empty()
+    assert screen.contains("phux")
+    assert screen.contains("claude")
+    assert screen.contains("events")
+    assert screen.contains("Needs approval")
+    let sum = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut sum)
+    let info = std.text.from_utf8_lossy(sum)
+    assert info.contains("\"active_session\":\"work\"")
+    assert info.contains("\"name\":\"mini\"")
+}
+
+test "typing commands in the shell pane renders real VT output and updates events" {
+    let tab = open(120, 36, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 100)
+    let init = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut init)
+
+    // Type `phux ls` + Enter into the focused `readme` shell pane.
+    typed(tab, b"phux ls\r", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 101)
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    let out = letters(cells)
+    assert out.contains("SESSION")
+    assert out.contains("mini")
+    assert out.contains("exec")
+
+    // Type `phux new demo` + Enter to create a real new session via CLI.
+    typed(tab, b"phux new demo\r", 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 102)
+    let cells2 = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells2)
+    let out2 = letters(cells2)
+    assert out2.contains("created session")
+    let sum = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut sum)
+    assert std.text.from_utf8_lossy(sum).contains("\"name\":\"demo\"")
+}
+
+test "splitting a pane with C-a % creates a new pane in the layout and renders it" {
+    let tab = open(120, 36, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 100)
+    let init = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut init)
+    let s1 = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut s1)
+    assert std.text.from_utf8_lossy(s1).contains("\"name\":\"work\",\"tabs\":1,\"panes\":3")
+
+    // Prefix `C-a` (0x01) followed by `%` splits horizontally (new pane to the right).
+    typed(tab, b"\x01%", 2 * SECOND)
+    let st = step(tab, 2 * SECOND, 101)
+    assert (st & PLACED) != 0
+    let s2 = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut s2)
+    assert std.text.from_utf8_lossy(s2).contains("\"name\":\"work\",\"tabs\":1,\"panes\":4")
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    assert letters(cells).contains("phux pane @")
+}
+
+test "creating a new tab with C-a c and closing a pane with C-a x updates layout" {
+    let tab = open(120, 36, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 100)
+    let init = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut init)
+
+    // `C-a c` creates a second tab in `work`.
+    typed(tab, b"\x01c", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 101)
+    let s1 = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut s1)
+    assert std.text.from_utf8_lossy(s1).contains("\"name\":\"work\",\"tabs\":2,\"panes\":4")
+
+    // Split inside the new tab (`C-a "`) then close the new pane (`C-a x`).
+    typed(tab, b"\x01\"", 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 102)
+    let s2 = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut s2)
+    assert std.text.from_utf8_lossy(s2).contains("\"name\":\"work\",\"tabs\":2,\"panes\":5")
+
+    typed(tab, b"\x01x", 4 * SECOND)
+    let st = step(tab, 4 * SECOND, 103)
+    assert (st & PLACED) != 0
+    assert (st & ENDED) == 0
+}
+
+test "answering the coding agent pane resolves approval and runs tests" {
+    let tab = open(120, 36, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 100)
+    let init = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut init)
+
+    // Move focus right (`C-a l`) from `readme` to `claude`, then type `y`.
+    typed(tab, b"\x01l", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 101)
+    let mid = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut mid)
+    typed(tab, b"y", 3 * SECOND)
+    let _ = step(tab, 3 * SECOND, 102)
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    let screen = letters(cells)
+    assert screen.contains("Approved")
+    assert screen.contains("8 passed")
+}
+
+test "switching sessions via phux_focus_session renders mini and returns to work" {
+    let tab = open(120, 36, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 100)
+    let init = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut init)
+
+    focus_session(tab, b"mini", 2 * SECOND)
+    let st = step(tab, 2 * SECOND, 101)
+    assert (st & GREETED) != 0
+    assert (st & PLACED) != 0
+    let cells = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut cells)
+    let mini_screen = letters(cells)
+    assert mini_screen.contains("mac-mini.tailnet")
+    assert mini_screen.contains("api-edge")
+    let s1 = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut s1)
+    assert std.text.from_utf8_lossy(s1).contains("\"active_session\":\"mini\"")
+
+    // Switch back to `work`.
+    focus_session(tab, b"work", 3 * SECOND)
+    let st2 = step(tab, 3 * SECOND, 102)
+    assert (st2 & PLACED) != 0
+    let s2 = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut s2)
+    assert std.text.from_utf8_lossy(s2).contains("\"active_session\":\"work\"")
+}
+
+test "palette, C-a N session switching, resize, and theme switching work cleanly" {
+    let tab = open(120, 36, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    let _ = step(tab, SECOND, 100)
+    let init = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut init)
+
+    // `C-a Space` opens the built-in bphux command palette.
+    typed(tab, b"\x01 ", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 101)
+    let pal = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut pal)
+    assert !letters(pal).is_empty()
+
+    // Dismiss palette with Escape + wait flush, then switch session via `C-a N`.
+    typed(tab, b"\x1b", 3 * SECOND)
+    let _ = step(tab, 3 * SECOND + 200_000_000, 102)
+    let d1 = Vec.filled<u8>(size(tab, 1).to_u64(), 0)
+    take(tab, 1, mut d1)
+
+    typed(tab, b"\x01N", 4 * SECOND)
+    let st = step(tab, 4 * SECOND, 103)
+    assert (st & PLACED) != 0
+    let s1 = Vec.filled<u8>(summary(tab).to_u64(), 0)
+    take(tab, 5, mut s1)
+    assert std.text.from_utf8_lossy(s1).contains("\"active_session\":\"mini\"")
+
+    // Resize and light theme toggle redraw cleanly.
+    resize(tab, 100, 30, 8, 16)
+    colors(tab, true)
+    let st2 = step(tab, 5 * SECOND, 104)
+    assert (st2 & PLACED) != 0
+    assert size(tab, 1) > 0
+}
+
+test "closing a tab cleans up cleanly" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    let _ = step(tab, SECOND, 100)
+    close(tab)
+    close(tab)
+    typed(tab, b"ls\r", 2 * SECOND)
+    assert step(tab, 2 * SECOND, 101) == ENDED
+    assert size(tab, 1) == 0
+    assert summary(tab) == 0
+}

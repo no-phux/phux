@@ -12,6 +12,13 @@ const chosen = (paths: string[] | undefined, released = false): string =>
     .flatMap(([name, value]) => (value === true ? [name] : []))
     .join(" ");
 
+/** The packages of the workspace. It names other things too. */
+const members = (): string[] => {
+  const workspace = readFileSync(repoPath("blood/workspace.blood"), "utf8");
+  const list = /members: \[([^\]]*)\]/.exec(workspace)?.[1] ?? "";
+  return [...list.matchAll(/"([^"]+)"/g)].map((one) => one[1] ?? "");
+};
+
 test("a change runs only the jobs that it can break", () => {
   expect(chosen(["blood/client/src/app.blood"])).toBe("client desktop engine");
   expect(chosen(["blood/dev/bench.blood"])).toBe("client desktop engine");
@@ -126,11 +133,8 @@ test("the server and the command line in Blood are judged for what they are made
 // Of these jobs only the pool, the phone apps and `native` ask for Rust. What the judges and the client have of it is
 // the archive of the same Rust (same-rust.ts).
 test("a change in phux's Blood alone compiles no Rust", () => {
-  const members = readFileSync(repoPath("blood/workspace.blood"), "utf8").match(/"[a-z/]+"/g) ?? [];
   // The Rust links the engine for as long as it is there.
-  const own = members
-    .map((member) => member.slice(1, -1))
-    .filter((one) => !one.startsWith("engine"));
+  const own = members().filter((one) => !one.startsWith("engine"));
   for (const name of own) {
     const path = `blood/${name}/any.blood`;
     const one = lanes([path], false);
@@ -141,9 +145,8 @@ test("a change in phux's Blood alone compiles no Rust", () => {
 });
 
 test("no package of phux in Blood is left out", () => {
-  const members = readFileSync(repoPath("blood/workspace.blood"), "utf8").match(/"[a-z/]+"/g) ?? [];
-  expect(members.length).toBeGreaterThan(20);
-  for (const name of members.map((member) => member.slice(1, -1))) {
+  expect(members().length).toBeGreaterThan(20);
+  for (const name of members()) {
     const { client, judge } = lanes([`blood/${name}/any.blood`], false);
     // The terminal client is tried by jobs of its own, which need no more than a narrow archive.
     expect([name, client, judge]).toEqual([name, true, name !== "client" && name !== "tui"]);

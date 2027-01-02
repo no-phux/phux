@@ -27,6 +27,13 @@ same commit. `stable` changes when the list is empty.
 - On a Mac: copying from TextEdit in a tile. On GitHub's Macs macOS asks something in front of it, and it takes no keys then. What
   is typed into it does show there (run 53202566318).
 - On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
+- Before `stable`, on a Mac: a phux without phux Server.app, as Homebrew installs it. macOS has to count its server as phux and
+  not as the terminal that it was started in, as with 2.2.2. Both give that up in the same way, but no Mac has shown it.
+- Before `stable`, on a Mac with a person at it: a tile of a program is open, Accessibility is switched on in System Settings, the
+  tile is opened again, and somebody types at once. On a Mac of GitHub the first words after the yes never came, though phux
+  said that it had typed them. Neither did they with 2.2.2. Look whether macOS has a question in front then.
+- Before `stable`, on a Mac: Accessibility is switched off again while such a tile is open. The next key has to be refused in
+  words. Nobody has tried it with either phux.
 - On a Mac: a managed profile, whose rules bind this phux and its edge as they bind the one in Rust.
 - On a Mac: the time until a typed letter is seen, much output at once, and the signed log, each beside the phux that is out.
 - `nix build` on a Mac, which can't start the clang for the page yet. If that stays, Nix takes the published file with its
@@ -37,9 +44,39 @@ same commit. `stable` changes when the list is empty.
 - `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge
   as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
-- The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
-  rehearsal before `next` switches, and not first with what `next` gives out.
+- The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Main's own run sees that after it
+  has signed and before it publishes (`mac-upgrade` in `build-cli.yml`), and nobody before: Apple's keys are not given to code
+  that isn't on main. A branch tries the same rules with a signature of its own.
 - The iPhone app at this server, over QUIC and over WSS, left and opened again.
+
+## To be mended after `next` and before `stable`
+
+What 2.2.2 does and this phux does not yet:
+
+- The log says when a client is dropped because it reads nothing, when a connection is not taken, when another user of this
+  computer tries to connect, and when a plugin's startup program can't be run.
+- The log says when two plugins read the conversations of one agent and the first counts, and where the
+  store is once the server is up.
+- Settings that are refused when they are read again are told twice in the log.
+- What `phux plugin` says of the plugins ends at 1,024 of them, 8,192 parts or 4 MiB.
+- `phux mcp` describes what the tools for mail and claims answer.
+- `phux forward -R` with a port that is taken says so without the number of the error, and `-L '*:PORT'` has other words.
+
+To be tried once in both, before `stable`:
+
+- On a Mac: a compiled Lua module that a person's own configuration asks for with `require`. By the rules of the hardened
+  runtime macOS should refuse it in this phux and in 2.2.2 alike. Nobody has looked.
+
+What this phux is to do better, whatever 2.2.2 does:
+
+- When the line to OpenCode breaks while it asks and nobody looks at the chat, the question is gone from the list, though OpenCode
+  still waits. It is to be looked for again, with an end for when OpenCode is really gone.
+
+Seen once, and its cause isn't known:
+
+- The test `window::nothing_of_a_program_outlasts_its_tile` waited in vain for a browser that it had opened again
+  (https://github.com/no-phux/phux/actions/runs/53309290217, job 165099294474). Afterwards it was red in none of 36 runs with this
+  phux and in none of 36 with 2.2.2 (https://github.com/no-phux/phux/actions/runs/53316805991).
 
 ## Goes in with the switch itself
 

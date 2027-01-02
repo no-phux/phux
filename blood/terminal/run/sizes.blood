@@ -1,0 +1,21 @@
+/// A terminal gets another size, and who looks at it a picture of that.
+namespace terminal
+
+/// Who drags the edge of a window asks for many sizes, and each costs who looks a whole picture. They get one when no other
+/// size has come for so long.
+pub const SIZE_SETTLES_NS: u64 = 50_000_000
+
+pub fn Terminal.resize(mut t: Terminal, size: Size, now: u64, mut news: Vec<News>) needs { Tty } {
+    if size == t.screen.size { return }
+    // Lines of another width can not go above these.
+    t.fill()
+    // What waits was written for the size that is still there. It is no more than in any round, so a flood holds up no size.
+    if t.is_read() { t.read_upto(READ_A_ROUND, READ_A_ROUND, now, mut news) }
+    t.owes_size = !t.is_over() && !t.child.resize(size)
+    t.screen.resize(size)
+    t.take_answers()
+    t.flush(mut news)
+    t.sized = .Some(now)
+}
+
+pub fn Terminal.tell_size(mut t: Terminal, mut news: Vec<News>) { if std.mem.take(mut t.sized) is .Some(_) { t.tell(.Redrawn, mut news) } }

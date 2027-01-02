@@ -107,7 +107,7 @@ priv fn begin(c: Begin, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Ref
 }
 
 /// Only a sentence, as 1.x has it.
-pub fn wrong(why: str, exit: u8 = 1) -> phux.Refusal { phux.Refusal { code: "", message: why.clone(), exit } }
+pub fn wrong(why: str, exit: u8 = 1) -> phux.Refusal { phux.refused(if exit == 2 { "usage_error" } else { "cli_error" }, why, "", exit) }
 
 priv fn read_all(flag: str, typed: Vec<str>) -> Vec<Spec> fails { phux.Refusal } {
     let all: Vec<Spec> = []

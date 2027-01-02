@@ -1,0 +1,91 @@
+/// Coding-agent, Protocol 2 events inspector, and remote build pane handlers for `blood/live`.
+namespace live
+
+pub fn Server.agent_key(mut s: Server, i: u64, code: u32, mods: u16, text: str, unshifted: u32, now_ns: u64) {
+    // If the agent is waiting on its approval prompt, `y` / `1` / `2` / `n` answer directly!
+    if s.panes[i].ask is .Some(a) {
+        let ask_id = a.id.clone()
+        let ch = typed_char(text, unshifted, mods)
+        if ch == "y" || ch == "Y" || ch == "1" {
+            s.write_pane(i, "${ch}\r\n")
+            s.resolve_agent_ask(i, ask_id, "{\"choice\":{\"chosen\":[\"allow\"]}}", now_ns)
+            return
+        }
+        if ch == "2" {
+            s.write_pane(i, "2\r\n")
+            s.resolve_agent_ask(i, ask_id, "{\"choice\":{\"chosen\":[\"always\"]}}", now_ns)
+            return
+        }
+        if ch == "n" || ch == "N" || ch == "3" {
+            s.write_pane(i, "${ch}\r\n")
+            s.resolve_agent_ask(i, ask_id, "{\"choice\":{\"chosen\":[\"reject\"]}}", now_ns)
+            return
+        }
+        return
+    }
+    // After approval, allow interactive follow-up prompts to the agent.
+    if code == bphux.input.K_ENTER {
+        let msg = s.panes[i].line.trim().clone()
+        s.panes[i].line = ""
+        s.write_pane(i, "\r\n")
+        if !msg.is_empty() {
+            s.panes[i].agent_stage += 1
+            s.log_event("agent_tell", "{\"pane\":\"@${s.panes[i].alias}\",\"prompt\":${std.json.encode(msg)}}")
+            s.write_pane(i, "\x1b[2m▸\x1b[0m \x1b[36mclaude\x1b[0m inspecting `${msg}`...\r\n\x1b[32m✓\x1b[0m All checks green across `blood/live` (protocol 2.0).\r\n\x1b[2m› \x1b[0m")
+        } else {
+            s.write_pane(i, "\x1b[2m› \x1b[0m")
+        }
+        return
+    }
+    if code == bphux.input.K_BACKSPACE {
+        if !s.panes[i].line.is_empty() {
+            let n = s.panes[i].line.len()
+            s.panes[i].line = s.panes[i].line[..n - 1].clone()
+            s.write_pane(i, "\x08 \x08")
+        }
+        return
+    }
+    let ch = typed_char(text, unshifted, mods)
+    if !ch.is_empty() {
+        s.panes[i].line.push(ch)
+        s.write_pane(i, ch)
+    }
+}
+
+/// Resolves the coding agent's question (from either `ASK_ANSWER` or direct pane typing).
+pub fn Server.resolve_agent_ask(mut s: Server, i: u64, ask_id: str, reply: str, _now_ns: u64) {
+    if i >= s.panes.len() { return }
+    let rejected = reply.contains("reject") || reply.contains("false")
+    let session = s.panes[i].session
+    let bk = s.panes[i].key
+    let alias = s.panes[i].alias
+    s.panes[i].ask = .None
+    s.panes[i].activity = "idle"
+    let ask_over = "{\"change\":{\"ask_over\":{\"block\":\"${bk.text()}\",\"ask\":${std.json.encode(ask_id)}}}}"
+    let status_ev = change_status_json(s.panes[i])
+    s.emit_live_events(session, [ask_over, status_ev])
+    if s.session_index(session) is .Some(si) { s.emit_host_line(si) }
+    if rejected {
+        s.write_pane(i,
+            "\x1b[31m✗ Rejected.\x1b[0m Standing by for instructions.\r\n\x1b[2m› \x1b[0m",
+        )
+        s.log_event("ask_answered", "{\"pane\":\"@${alias}\",\"verdict\":\"reject\"}")
+    } else {
+        s.write_pane(i, "\x1b[32m✓ Approved.\x1b[0m Running \x1b[1mblood test .\x1b[0m\r\n\x1b[2m  test handshake_and_render ... ok\x1b[0m\r\n\x1b[2m  test split_and_resize     ... ok\x1b[0m\r\n\x1b[2m  test session_switch       ... ok\x1b[0m\r\n\x1b[32m✓ 8 passed, 0 failed\x1b[0m \x1b[2m(ready for next prompt)\x1b[0m\r\n\x1b[2m› \x1b[0m")
+        s.log_event("ask_answered", "{\"pane\":\"@${alias}\",\"verdict\":\"allow\"}")
+    }
+}
+
+pub fn Server.events_key(mut s: Server, i: u64, _code: u32, text: str) {
+    if text == "c" || text == "C" {
+        s.write_pane(i, "\x1b[2J\x1b[H${EVENTS_BANNER}")
+    } else if text == "h" || text == "?" {
+        s.write_pane(i, "\x1b[2m[events] press `c` to clear · split/tab/run commands to stream events\x1b[0m\r\n")
+    }
+}
+
+pub fn Server.build_key(mut s: Server, i: u64, code: u32, text: str) {
+    if code == bphux.input.K_ENTER || text == "r" {
+        s.write_pane(i, "\x1b[2m02:14:12\x1b[0m \x1b[32m✓\x1b[0m remote wasm32 rebuild clean (0 warnings)\r\n")
+    }
+}

@@ -30,6 +30,8 @@ pub struct Hook {
     pub when: Vec<(str, str)> = [],
     /// None for an action that only a client can do.
     pub argv: Option<Vec<str>>,
+    /// Not so for `noop`.
+    pub is_meant_to_run: bool = true,
 }
 
 /// A program that makes blocks.
@@ -39,9 +41,14 @@ pub struct Offer {
     pub argv: Vec<str>,
     pub owner: Option<Owner> = .None,
     pub opens: Vec<wire.Opens> = [],
+    /// What it says of itself, where that is known before it runs.
+    pub declares: Option<wire.Declaration> = .None,
     /// Who made this flavor before, if the blocks of that one are its own now.
     pub was: Option<wire.FlavorRef> = .None,
 }
+
+/// Whether it says that somebody may open one of its blocks.
+pub fn Offer.says_it_opens(o: Offer) -> bool { if o.declares is .Some(d) { d.flavors.any { f => f.opens } } else { false } }
 
 pub struct Plan {
     pub lasting: Vec<Lasting> = [],
@@ -56,7 +63,7 @@ pub struct Plan {
     /// Who reads the conversations of which agent.
     pub talkers: Vec<Talker> = [],
     /// What it was made from, as the report has it.
-    pub source: std.json.Value = .Null,
+    pub source: plugin.Listed = plugin.Listed { known: .Null, newer: .Null },
 }
 
 /// The plan of these settings. One plugin that can't be read, and nothing changes for any of them.
@@ -66,9 +73,9 @@ pub fn Plan.of(c: config.Config, path: str, version: str) -> Plan needs { std.sy
     let wrong = [why for row in rows if what_is_wrong(row) is .Some(why)]
     for row in rows { if row.manifest is .Some(m) { for why in m.dead_events() { wrong.push("${m.path}: $why") } } }
     if !wrong.is_empty() { fail refused(std.text.join(wrong, "; ")) }
-    let p = Plan { hooks: hooks_of(c), source: plugin.source_json(rows), off: plugin.silent_makers(all, version), keepers: plugin.keepers(all, version) }
+    let p = Plan { hooks: hooks_of(c), source: plugin.listed_of(rows), off: plugin.silent_makers(all, version), keepers: plugin.keepers(all, version) }
     for row in rows { if row.manifest is .Some(m) { p.add(m) } }
-    if rows.len() > MOST_ENTRIES || p.lasting.len() + p.skipped.len() + p.hooks.len() > MOST_ENTRIES || p.source.encode().len() > MOST_REPORT {
+    if rows.len() > MOST_ENTRIES || p.lasting.len() + p.skipped.len() + p.hooks.len() > MOST_ENTRIES || p.source.known.encode().len() + p.source.newer.encode().len() > MOST_REPORT {
         fail refused("the plugins are more than the server can report on")
     }
     p
@@ -99,7 +106,7 @@ priv fn Plan.add(mut p: Plan, m: plugin.Manifest) {
     for t in m.talks {
         // The first that names an agent counts.
         if !plugin.allowed_here(t.platforms) || p.talkers.any({ one => one.provider == t.provider }) { continue }
-        p.talkers.push(Talker { provider: t.provider.clone(), argv: t.command.clone(), env: t.env.clone(), can: t.can.clone(), owner: owner.clone(), print: print.clone() })
+        p.talkers.push(Talker { provider: t.provider.clone(), argv: t.command.clone(), env: t.env.clone(), can: t.can.clone(), asks_agent: t.asks_agent, own_server: t.own_server.clone(), owner: owner.clone(), print: print.clone() })
     }
 }
 
@@ -110,7 +117,7 @@ priv fn hooks_of(c: config.Config) -> Vec<Hook> {
     for (on, entries) in c.hooks.all {
         for i in 0..entries.len() {
             let when: Vec<(str, str)> = [(key.clone(), plain(value)) for (key, value) in entries[i].when.all]
-            out.push(Hook { id: "hooks.$on[$i]", on: on.clone(), when, argv: argv_of(entries[i].action) })
+            out.push(Hook { id: "hooks.$on[$i]", on: on.clone(), when, argv: argv_of(entries[i].action), is_meant_to_run: entries[i].action.name != "noop" })
         }
     }
     out
@@ -139,7 +146,7 @@ pub fn Hook.fits(h: Hook, e: Heard) -> bool {
     h.on == e.name && h.when.all { clause =>
         let (key, wanted) = (clause.0.clone(), clause.1.clone())
         if wanted == "*" { true }
-        else if key.ends_with("-startswith") { (e.fact(key[..key.len() - 11]) ?? "\0").starts_with(wanted) }
+        else if key.ends_with("-startswith") { if e.fact(key[..key.len() - 11]) is .Some(has) { has.starts_with(wanted) } else { false } }
         else { e.fact(key) == Option.Some(wanted) }
     }
 }

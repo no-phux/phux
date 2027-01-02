@@ -16,18 +16,19 @@ pub enum Seen { Current(std.json.Value), Unknown { reason: str, last: Option<std
 
 priv fn nothing(reason: str) -> Seen { .Unknown { reason: reason.clone(), last: .None } }
 
-pub fn seen(state: str, live: Option<Live>, rows: Vec<Row>) -> Seen needs { std.sys.Fs, std.sys.Clock } {
+pub fn seen(state: str, live: Option<Live>, rows: Vec<Row>) -> Seen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } {
     let .Some(now) = live else { return nothing("local server observer unreachable or unavailable") }
     let report = match try read_report(std.path.join(state, REPORT)) { .Ok(r) => r, .Err(e) => return nothing("activation observation unavailable: ${e.text()}") }
     if wrong_server(report, now) is .Some(why) { return nothing(why) }
-    let source = report.get("source") ?? .Null
-    let ours = source_json(rows)
-    for key in ["rows", "entries", "manifests"] {
-        if !same_json(source.get(key) ?? .Null, ours.get(key) ?? .Null) {
-            return .Unknown { reason: "configured source differs from the reconciled activation generation", last: .Some(report) }
-        }
-    }
+    let ours = listed_of(rows)
+    // A server that says nothing of newer ones has none.
+    let is_same = is_source(report.get("source") ?? .Null, ours.known) && (if report.get_view("newer") is .Some(newer) { is_source(newer, ours.newer) } else { true })
+    if !is_same { return .Unknown { reason: "configured source differs from the reconciled activation generation", last: .Some(report) } }
     .Current(report)
+}
+
+priv fn is_source(said: std.json.Value, ours: std.json.Value) -> bool {
+    ["rows", "entries", "manifests"].all { key => same_json(said.get(key) ?? .Null, ours.get(key) ?? .Null) }
 }
 
 priv fn read_report(path: str) -> std.json.Value needs { std.sys.Fs } fails { config.Trouble } {

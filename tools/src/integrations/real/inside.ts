@@ -28,8 +28,8 @@ import {
 } from "./pane.ts";
 
 // What the tool that it asks for leaves.
-const BEGUN = "/work/asked.begun";
-const OVER = "/work/asked.over";
+const BEGUN = "/tmp/work/asked.begun";
+const OVER = "/tmp/work/asked.over";
 // What a person may wait longer for an answer when phux hangs.
 const HOLDS_UP_MS = 2_500;
 
@@ -84,7 +84,7 @@ async function asks(isTwo: boolean): Promise<void> {
 
 async function anotherInside(first: string): Promise<void> {
   await type("run nested");
-  await yes("the other one ran", () => existsSync("/work/nested.over"));
+  await yes("the other one ran", () => existsSync("/tmp/work/nested.over"));
   await say("epsilon");
   await until("the pane is still for the one on the screen", () => conversation() === first);
   passed("another one that it ran as a tool did not take the pane");
@@ -170,12 +170,12 @@ async function takes(typed: string, agent: Agent): Promise<number[]> {
 
 /** A server that takes a connection and says nothing holds it up only for a moment. */
 async function hangs(name: string, agent: Agent, socket: string): Promise<void> {
-  mkdirSync("/work/hangs");
-  const silent = createServer((asks) => asks.unref()).listen(`/work/hangs/${socket}`);
+  mkdirSync("/tmp/work/hangs");
+  const silent = createServer((asks) => asks.unref()).listen(`/tmp/work/hangs/${socket}`);
   await once(silent, "listening");
   silent.unref();
   const before = await takes(name, agent);
-  const after = await takes(`PHUX_SOCKET=/work/hangs/${socket} ${name}`, agent);
+  const after = await takes(`PHUX_SOCKET=/tmp/work/hangs/${socket} ${name}`, agent);
   const said = `three answers and leaving take ${after.join(", ")} ms, and else ${before.join(", ")}`;
   if (after.some((ms, at) => ms - (before[at] ?? 0) > HOLDS_UP_MS)) throw new Error(said);
   passed(`with a server that hangs, ${said}`);
@@ -224,13 +224,13 @@ shell = "/bin/sh"
 manifest = "${plugins}/../plugins/agent-tools/phux-plugin.toml"
 `,
   );
-  write("/work/asked", `touch ${BEGUN}; sleep 3; touch ${OVER}\n`);
+  write("/tmp/work/asked", `touch ${BEGUN}; sleep 3; touch ${OVER}\n`);
   write(
-    "/work/nested",
-    `${agent.nested} > /work/nested.out 2>&1 < /dev/null; touch /work/nested.over\n`,
+    "/tmp/work/nested",
+    `${agent.nested} > /tmp/work/nested.out 2>&1 < /dev/null; touch /tmp/work/nested.over\n`,
   );
   // phux knows a program by its name, and npm calls one of them opencode.exe.
-  const named = join("/work/programs", name);
+  const named = join("/tmp/work/programs", name);
   mkdirSync(dirname(named));
   symlinkSync(program, named);
   agent.prepare(named, plugins);

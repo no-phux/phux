@@ -37,8 +37,8 @@ priv fn is_device(name: str) -> bool {
 /// `host.away`.
 pub fn Host.leaves_word(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if !h.clients[i].viewer.rights.approves() { fail not_allowed("leave word for the time that you are away") }
-    let said = std.json.Value.parse_bytes(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
-    let device = word_in(said, "device") ?? { fail misasked("its arguments can't be read") }
+    let said = std.json.Value.parse_bytes(ask.args.bytes) catch { why => fail misasked("its arguments can't be read: ${why.format()}") }
+    let device = word_in(said, "device") ?? { fail misasked("its arguments name no `device`") }
     if !is_device(device) { fail misasked("a device is named by 1 to $MOST_NAME letters, digits, - and _") }
     let to: Option<str> = if said.get_view("to") is .Some(one) { if one.is_null() { .None } else { .Some(one.encode()) } } else { .None }
     if to is .Some(text) { if text.len() > MOST_GRANT { fail misasked("the push grant is too long") } }

@@ -85,7 +85,43 @@ public final class TypingTest {
         compose(typing, "one");
         typing.commitText("one\ntwo", 1);
         check("one\ntwo");
+        // A chord or a finger ends what is composed: it is typed then, and not again when the keyboard app ends it.
+        typing = open();
+        compose(typing, "하", "한");
+        done();
+        check("한");
+        typing.finishComposingText();
+        done();
+        check("한");
         System.out.println("A composed word goes to the shell once and leaves the cursor");
+        copyMode();
+    }
+
+    /** Of the keys with Space only Control-Shift-Space is the app's, and only where it is a command's. The keyboard
+     *  app changes its language by it and by Control-Space, and sees it come up. */
+    private static void copyMode() {
+        android.view.KeyEvent press = new android.view.KeyEvent();
+        int space = android.view.KeyEvent.KEYCODE_SPACE;
+        for (int held = 0; held < 8; held++) {
+            press.ctrl = (held & 1) != 0;
+            press.shift = (held & 2) != 0;
+            press.alt = (held & 4) != 0;
+            assert ChordKey.first(space, press, true, true) == (held == 3) : "Space with " + held + " held, a command on Control-Shift-Space";
+            assert !ChordKey.first(space, press, true, false) : "Space with " + held + " held, and no command on it";
+        }
+        press.ctrl = press.shift = true;
+        press.alt = false;
+        press.action = android.view.KeyEvent.ACTION_UP;
+        assert !ChordKey.first(space, press, true, true) : "the keyboard app does not see Space come up";
+        System.out.println("Control-Shift-Space is the app's where it is a command's, and no other key with Space");
+    }
+
+    private static void done() throws Exception {
+        java.lang.reflect.Method done = editor.getClass().getDeclaredMethod("done");
+        done.setAccessible(true);
+        try { done.invoke(editor); }
+        // It ends where it tells the keyboard app to begin anew, which android.jar cannot.
+        catch (java.lang.reflect.InvocationTargetException stub) { assert "Stub!".equals(stub.getCause().getMessage()) : stub.getCause(); }
     }
 
     private static InputConnection open() throws Exception {

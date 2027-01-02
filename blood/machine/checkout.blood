@@ -26,13 +26,18 @@ priv const OPS: [(str, str); 11] = [
     ("stage", "paths"), ("unstage", "paths"), ("show", "sha"), ("wait", ""),
 ]
 
-/// Whether it is one of them, with all that it takes.
-pub fn Wanted.is_whole(w: Wanted) -> bool {
-    let op = OPS.find({ one => one.0 == w.op }) ?? { return false }
-    op.1.split(" ").all { one => match one {
+/// What is not right with it: it is none of them, or something that it takes is not there.
+pub fn Wanted.lacks(w: Wanted) -> Option<str> {
+    let op = OPS.find({ one => one.0 == w.op }) ?? { return .Some("a checkout is asked for ${std.text.join([one.0.clone() for one in OPS], ", ")}") }
+    let missing = op.1.split(" ").find({ one => !w.has(one) })?
+    .Some("`${w.op}` needs `$missing`")
+}
+
+priv fn Wanted.has(w: Wanted, name: str) -> bool {
+    match name {
         "path" => w.path is .Some(_), "area" => w.area is .Some(_), "skip" => w.skip is .Some(_), "limit" => w.limit is .Some(_), "dir" => w.dir is .Some(_),
         "max_bytes" => w.max_bytes is .Some(_), "paths" => w.paths is .Some(_), "sha" => w.sha is .Some(_), _ => true,
-    } }
+    }
 }
 
 pub fn Wanted.changes_it(w: Wanted) -> bool { w.op == "stage" || w.op == "unstage" }

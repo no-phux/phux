@@ -42,6 +42,8 @@ priv fn TalkPicture.at(p: TalkPicture, id: str) -> Option<u64> { p.held.find_ind
 
 pub fn TalkPicture.get(p: TalkPicture, id: str) -> Option<Entry> { .Some(p.held[p.at(id)?].entry.clone()) }
 
+pub fn TalkPicture.new() -> TalkPicture { TalkPicture {} }
+
 /// Forgets everything but the state.
 pub fn TalkPicture.begin(mut p: TalkPicture) { p = TalkPicture { state: p.state.clone() } }
 
@@ -50,6 +52,9 @@ priv fn TalkPicture.sets(mut p: TalkPicture, at: u64, entry: Entry, told: ToldOf
     p.bytes = p.bytes - p.held[at].bytes + bytes
     p.held[at] = HeldEntry { entry: entry.clone(), bytes, told }
 }
+
+/// Whether there is something before the first of it. What the limits took is, whatever anybody says.
+pub fn TalkPicture.has_older(mut p: TalkPicture, is: bool) { p.older = p.older || is }
 
 /// Puts an entry where `TalkCut.take` puts it.
 pub fn TalkPicture.put(mut p: TalkPicture, entry: Entry) {
@@ -130,4 +135,26 @@ pub fn TalkPicture.changes(mut p: TalkPicture) -> Vec<TalkChange> {
         all.push(change)
     }
     all
+}
+
+// ---- For who reads a conversation anew ----
+
+/// Whether something in it is still written or done.
+pub fn TalkPicture.is_open(p: TalkPicture) -> bool { p.held.any { h => !h.entry.is_final && !h.entry.queued } }
+
+/// Takes in the newest entries, read anew. False when they are not the end of what is here: then all has to be read anew.
+pub fn TalkPicture.newest(mut p: TalkPicture, entries: Vec<Entry>) -> bool {
+    let known = [if p.get(e.id) is .Some(had) { !had.queued } else { false } for e in entries]
+    let is_empty = p.held.all { h => h.entry.queued }
+    let skip: u64 = 0
+    if known.find_index({ is => is }) is .Some(first) {
+        // The limits may have cost the ones before it.
+        if first > 0 && !p.older { return false }
+        skip = first
+    } else if !is_empty || p.older { return false }
+    let at = skip
+    while at < known.len() && known[at] { at += 1 }
+    if known.slice(at, known.len()).any({ is => is }) { return false }
+    for entry in entries.slice(skip, entries.len()) { p.put(entry) }
+    true
 }

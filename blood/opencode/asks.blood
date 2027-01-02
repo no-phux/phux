@@ -1,0 +1,226 @@
+/// What OpenCode asks a person, and what their answer is to it. A person who agrees has to see to what. So a question is
+/// shown whole or it can't be answered here, and characters that would hide a part of it are written out.
+namespace opencode
+
+/// The most bytes in the body of a question.
+priv const MOST_BODY: u64 = 16 * 1024
+/// The most questions at once, and the most bytes of them together: they go in one line.
+priv const MOST_ASKS: u64 = 32
+priv const MOST_ASKS_BYTES: u64 = 900 * 1024
+
+priv const ONCE: str = "once"
+priv const ALWAYS: str = "always"
+priv const REJECT: str = "reject"
+
+priv const UNFIT: str = "the answer does not fit the question"
+priv const ELSEWHERE: str = "Answer it in the agent's terminal."
+
+@derive(Eq)
+pub struct Question { pub id: str, pub title: str, pub body: Option<str> = .None, pub form: wire.AskForm, pub answerable: bool }
+
+/// It wants to know something.
+pub struct Form { id: str, pub session: str, title: str, fields: Vec<Field> }
+
+priv struct Field {
+    key: str,
+    kind: str,
+    title: Option<str>,
+    description: Option<str>,
+    required: bool,
+    /// Whether it is asked at all depends on something else.
+    depends: bool,
+    options: Vec<wire.AskOption>,
+    custom: bool,
+}
+
+/// One that is asked now. A permission has no fields.
+priv struct Asked { question: Question, session: str, fields: Option<Vec<Field>> }
+
+/// All that is asked now, the first first.
+pub struct Asks { priv all: Vec<Asked> = [] }
+
+/// What to send for an answer.
+@derive(Eq)
+pub struct Sent { pub path: str, pub body: str }
+
+pub struct Unfit { pub why: str }
+
+/// Where OpenCode takes an answer.
+pub struct Desk { pub session: str, pub kind: str, pub id: str }
+
+pub fn Desk.takes(d: Desk, body: str) -> Sent { Sent { path: "/session/${segment(d.session)}/${d.kind}/${segment(d.id)}/reply", body: body.clone() } }
+
+priv fn Asked.sends(a: Asked, body: str) -> Sent { Desk { session: a.session.clone(), kind: if a.fields is .None { "permission" } else { "form" }, id: a.question.id.clone() }.takes(body) }
+
+priv fn decides(how: str) -> str { "{\"decision\":${quoted(how)}}" }
+
+// ---- All of them ----
+
+pub fn Asks.permission(mut a: Asks, asked: Permission, around: Around, child: bool) {
+    if asked.question(around, child) is .Some(question) { a.put(Asked { question, session: asked.session.clone(), fields: .None }) }
+}
+
+pub fn Asks.form(mut a: Asks, asked: Form) {
+    if asked.question() is .Some(question) { a.put(Asked { question, session: asked.session.clone(), fields: .Some(asked.fields.clone()) }) }
+}
+
+pub fn Asks.put(mut a: Asks, asked: Asked) {
+    if a.all.find_index({ had => had.question.id == asked.question.id }) is .Some(at) { a.all[at] = asked.clone() } else { a.all.push(asked.clone()) }
+}
+
+/// This one is over.
+pub fn Asks.remove(mut a: Asks, id: str) { a.all.retain { one => one.question.id != id } }
+/// All of this session are over.
+pub fn Asks.remove_of(mut a: Asks, session: str) { a.all.retain { one => one.session != session } }
+/// Those of every other session are over.
+pub fn Asks.keep_of(mut a: Asks, sessions: Vec<str>) { a.all.retain { one => sessions.contains(one.session) } }
+pub fn Asks.has_of(a: Asks, session: str) -> bool { a.all.any { one => one.session == session } }
+
+/// What says no to every permission.
+pub fn Asks.rejections(a: Asks) -> Vec<Sent> { [one.sends(decides(REJECT)) for one in a.all if one.fields is .None] }
+
+pub fn Asks.get(a: Asks, id: str) -> Option<Asked> { .Some(a.all[a.all.find_index({ one => one.question.id == id })?].clone()) }
+
+/// What is asked as JSON, as many as may be asked at once. The others come when these are over.
+pub fn Asks.json(a: Asks) -> str {
+    let all: Vec<str> = []
+    let bytes: u64 = 0
+    for one in a.all {
+        let text = one.question.json()
+        bytes += text.len()
+        if all.len() == MOST_ASKS || bytes > MOST_ASKS_BYTES { break }
+        all.push(text)
+    }
+    "[${std.text.join(all, ",")}]"
+}
+
+priv fn Question.json(q: Question) -> str {
+    let body = if q.body is .Some(body) { "\"body\":${quoted(body)}," } else { "" }
+    "{\"id\":${quoted(q.id)},\"title\":${quoted(q.title)},$body\"form\":${wire.as_json<wire.AskForm>(q.form)},\"answerable\":${q.answerable}}"
+}
+
+// ---- What an answer is to OpenCode ----
+
+pub fn Asked.sent(a: Asked, reply: wire.Reply) -> Sent fails { Unfit } {
+    if !a.question.answerable { fail Unfit { why: ELSEWHERE } }
+    let .Some(fields) = a.fields.clone() else { return a.sends(decides(decision(reply)?)) }
+    a.sends("{\"answer\":${filled(fields, reply)?}}")
+}
+
+priv fn decision(reply: wire.Reply) -> str fails { Unfit } {
+    if reply is .Choice(c) { for id in c.chosen { if [ONCE, ALWAYS, REJECT].to_vec().contains(id) { return id.clone() } } }
+    fail Unfit { why: UNFIT }
+}
+
+priv fn filled(fields: Vec<Field>, reply: wire.Reply) -> str fails { Unfit } {
+    let all: Vec<str> = []
+    for field in fields {
+        let filled_in = if reply is .Several(replies) {
+            let .Some(.Known(one)) = replies.get_cloned(field.key) else { fail Unfit { why: UNFIT } }
+            field.value(one)?
+        } else { field.value(reply)? }
+        if filled_in is .Some(value) { all.push("${quoted(field.key)}:$value") }
+    }
+    "{${std.text.join(all, ",")}}"
+}
+
+/// What it is filled with, as JSON. None leaves it empty.
+priv fn Field.value(f: Field, reply: wire.Reply) -> Option<str> fails { Unfit } {
+    match (f.kind, reply) {
+        ("boolean", .Confirm(yes)) => .Some("$yes"),
+        ("string", .Choice(c)) => if c.custom is .Some(text) { .Some(quoted(text)) } else if c.chosen.is_empty() { .None } else { .Some(quoted(c.chosen[0])) },
+        ("multiselect", .Choice(c)) => {
+            let all = c.chosen.clone()
+            if c.custom is .Some(text) { all.push(text.clone()) }
+            .Some(std.json.encode(all))
+        },
+        (_, .Text(text)) => f.written(text)?,
+        _ => fail Unfit { why: UNFIT },
+    }
+}
+
+priv fn Field.written(f: Field, text: str) -> Option<str> fails { Unfit } {
+    if text.trim().is_empty() && !f.required { return .None }
+    match f.kind {
+        "string" => .Some(quoted(text)),
+        "number" => {
+            let number = std.json.Value.parse(text.trim()) ?? std.json.Value.Null
+            if !(number is .Number { .. }) { fail Unfit { why: "It asks for a number" } }
+            .Some(number.encode())
+        },
+        "integer" => .Some("${std.num.parse_i64(text.trim()) ?? { fail Unfit { why: "It asks for a whole number" } }}"),
+        _ => fail Unfit { why: UNFIT },
+    }
+}
+
+// ---- A form as a question ----
+
+/// None for one that phux can't read. It is still asked in the terminal.
+pub fn form_of(v: std.json.Value) -> Option<Form> {
+    let fields: Vec<Field> = []
+    for one in items_in(v, "fields") { fields.push(field_of(one)?) }
+    if !(part_in(v, "fields") is .List { .. }) { return .None }
+    .Some(Form { id: text_in(v, "id")?, session: text_in(v, "sessionID")?, title: text_in(v, "title") ?? "", fields })
+}
+
+priv fn field_of(v: std.json.Value) -> Option<Field> {
+    let options: Vec<wire.AskOption> = []
+    for one in items_in(v, "options") { options.push(wire.AskOption { id: text_in(one, "value")?, label: plain(text_in(one, "label")?), note: if text_in(one, "description") is .Some(more) { .Some(plain(more)) } else { .None } }) }
+    .Some(Field {
+        key: text_in(v, "key")?, kind: text_in(v, "type")?, title: text_in(v, "title"), description: text_in(v, "description"),
+        required: is_true(v, "required"), depends: is_true(v, "hidden") || !items_in(v, "when").is_empty(), options, custom: is_true(v, "custom"),
+    })
+}
+
+priv fn Form.question(f: Form) -> Option<Question> {
+    let _ = wire.AskId.new(f.id) ?? { return .None }
+    let answerable = f.fields.all { field => field.is_simple() }
+    if f.fields.len() == 1 {
+        let (title, body) = f.fields[0].titles(f.title)
+        return .Some(whole(Question { id: f.id.clone(), title, body, form: f.fields[0].form(), answerable }))
+    }
+    let items = [field.item() for field in f.fields]
+    .Some(whole(Question { id: f.id.clone(), title: plain(f.title), form: .Several(wire.AskFormSeveral { items }), answerable }))
+}
+
+/// Whether phux can ask it: it does not depend on another one, and is not answered somewhere else.
+priv fn Field.is_simple(f: Field) -> bool {
+    let is_known = ["string", "number", "integer", "boolean", "multiselect"].to_vec().contains(f.kind)
+    is_known && !f.depends && f.options.all { one => one.id.len() <= agents.MOST_NAME && plain(one.id) == one.id }
+}
+
+priv fn seen(text: Option<str>) -> Option<str> { some(plain(text?)) }
+
+/// The question in one line, and more about it.
+priv fn Field.titles(f: Field, form: str) -> (str, Option<str>) {
+    let (title, more) = (seen(f.title), seen(f.description))
+    if more is .Some(more) { if is_title(more) { return (more.clone(), title) } }
+    (either(title, some(plain(form))) ?? f.key.clone(), more)
+}
+
+priv fn Field.item(f: Field) -> wire.AskItem {
+    let (title, more) = f.titles("")
+    wire.AskItem { id: f.key.clone(), title: if more is .Some(more) { "$title\n$more" } else { title }, form: .Known(f.form()) }
+}
+
+priv fn Field.form(f: Field) -> wire.AskForm {
+    let many = f.kind == "multiselect"
+    if f.kind == "boolean" { return .Confirm }
+    if f.options.is_empty() && !many { return .Text(wire.AskFormText { multiline: false }) }
+    .Choice(wire.AskFormChoice { options: f.options.clone(), many, custom: f.custom })
+}
+
+priv fn is_title(text: str) -> bool { text.len() <= agents.MOST_NAME && !text.contains("\n") }
+
+/// It, when it can be answered here and all of it be shown. Otherwise that it asks something, and no more.
+priv fn whole(q: Question) -> Question {
+    let fits = q.answerable && (q.body ?? "").len() <= MOST_BODY && is_title(q.title) && is_right(q)
+    if fits { return q.clone() }
+    Question { id: q.id.clone(), title: some(name(q.title)) ?? "It asks something", body: .Some(ELSEWHERE), form: .Confirm, answerable: false }
+}
+
+priv fn is_right(q: Question) -> bool {
+    let id = wire.AskId.new(q.id) ?? { return false }
+    let ask = wire.Ask { id, revision: 1, title: q.title.clone(), body: q.body.clone(), form: .Known(q.form.clone()), answerable: true, answer_by: .Known(.Person), exact: true }
+    (try agents.check(ask)).is_ok()
+}

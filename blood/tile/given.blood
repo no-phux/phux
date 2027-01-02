@@ -17,7 +17,7 @@ pub fn answer(json: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std
 /// The fields of a call or of options. Who has nothing to say may say nothing. `known` are those that there can be.
 pub fn fields(given: wire.Opaque, known: [str]) -> std.json.Value fails { NotRun } {
     if given.bytes.is_empty() { return std.json.Value.parse("{}") ?? { fail NotRun { why: "no object" } } }
-    let v = std.json.Value.parse_bytes(given.bytes) catch { why => fail NotRun { why: "that is no JSON: $why" } }
+    let v = std.json.Value.parse_bytes(given.bytes) catch { why => fail NotRun { why: "that is no JSON: ${why.format()}" } }
     let .Object { keys, .. } = v else { fail NotRun { why: "that is no object" } }
     for i in 0..v.len() { let name = keys[i].clone(); if !known.any({ k => k == name }) { fail NotRun { why: "unknown field `${shown(name, 80)}`" } } }
     v
@@ -88,10 +88,6 @@ priv fn shown(text: str, most: u64) -> str {
 pub fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
 /// It turns the order of what is around it.
 priv fn is_sideways(c: u32) -> bool { c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) }
-/// Nobody sees that it is there.
-pub fn is_unseen(c: u32) -> bool {
-    c == 0x61c || c == 0x200b || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xfff9 && c <= 0xfffb) || (c >= 0xe0000 && c <= 0xe007f)
-}
 
 /// What somebody wrote, without what acts on a screen or makes it read as something else. Every line ends in a newline
 /// or is the last. Joiners stay, as words and pictures are made with them.
@@ -100,7 +96,7 @@ pub fn plain(text: str) -> str {
     for c in text.replace("\r\n", "\n").chars() {
         let n: u32 = c
         if n == 0x2028 || n == 0x2029 { out.push_byte('\n'); continue }
-        if n == '\n' || n == '\t' || !(is_control(n) || is_unseen(n)) { out.push_scalar(n) }
+        if n == '\n' || n == '\t' || !(is_control(n) || wire.is_unseen(n)) { out.push_scalar(n) }
     }
     std.text.from_utf8_lossy(out.view_of())
 }

@@ -1,0 +1,71 @@
+/// Where the service is found, and the bytes of its answers.
+namespace opencode
+
+test "only an address of this computer is believed, as it is usually written" {
+    for (url, host) in [("http://127.0.0.1:4096", "127.0.0.1:4096"), ("http://LOCALHOST:1/", "localhost:1"), ("http://[::1]:1", "[::1]:1"), ("http://127.9.0.1:1", "127.9.0.1:1")] {
+        let (name, port) = on_loopback(url).get()?
+        assert "$name:$port" == host && addresses(name, port).len() == (if name == "localhost" { 2 } else { 1 })
+    }
+    for url in ["http://10.0.0.1:1", "https://127.0.0.1:1", "http://127.0.0.1@x:1", "http://127.0.0.1", "http://127.0.0.1:0", "http://127.0.0.1:99999", "http://127.000.0.1:1", "http://127.1:1", "http://127.0.0.1:1/x", "http://127.0.0.1.x:1", "http://localhost.x:1", "http://[0::1]:1", "http://:1", "http://127.0.0.1:+1"] { assert on_loopback(url) is .None }
+}
+
+test "the file is where the agent's own variables say" {
+    assert service_file(.None, .Some("/home/her")) == Option.Some("/home/her/.local/state/opencode/service.json") && service_file(.Some("/s"), .None) == Option.Some("/s/opencode/service.json")
+    assert service_file(.None, .None) is .None && service_file(.Some(""), .Some("")) is .None
+}
+
+priv fn why_not(file: str) -> str needs { Io } { match try found(file) { .Ok(_) => "", .Err(no) => no.why() } }
+
+priv fn put(file: str, text: str, mode: u32 = 0o600) needs { Io } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(file, std.bytes.of_str(text))?
+    let fd = std.os.open(file, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) ?? { return }
+    defer std.os.close_quiet(move fd)
+    std.os.fchmod(fd.borrow().raw_fd(), mode) ?? {}
+}
+
+test "a file that others can write is not believed" {
+    provide { std.sys.Host, std.os.Libc } {
+    let dir = std.r#test.TempDir.with_prefix("opencode")?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let root = std.r#test.TempDir.path(dir)
+    let file = "$root/service.json"
+    let me = std.sys.Process.pid()
+    assert why_not(file) == DOWN
+    put(file, j("{'url':'http://127.0.0.1:1','pid':$me,'password':'hunter2'}"))?
+    assert found(file)?.lets_in == "authorization: Basic b3BlbmNvZGU6aHVudGVyMg==\r\n"
+    for mode in [0o620u32, 0o602] { put(file, "{}", mode)?; assert why_not(file) == UNSAFE }
+    put(file, " ".repeat(70_000))?
+    assert why_not(file) == UNREADABLE
+    put(file, "[]")?
+    assert why_not(file) == UNREADABLE
+    put(file, j("{'url':'http://10.0.0.1:1','pid':$me}"))?
+    assert why_not(file) == ELSE_WHERE
+    assert why_not(root) == UNSAFE
+    }
+}
+
+test "a name stays one part of a path" { assert segment("ses_aZ-1") == "ses_aZ-1" && segment("../a?b é\n") == "%2E%2E%2Fa%3Fb%20%C3%A9%0A" }
+
+priv fn events_of(pieces: Vec<str>) -> str {
+    let (s, heard): (Stream, Vec<Heard>) = (Stream { fd: -1, parser: http.SseParser { max_line: 64, max_data: 64 }, at: 0 }, [])
+    for piece in pieces { s.came.push_str(piece); if (try s.reads(mut heard)) is .Err(no) { return no.why() } }
+    std.text.join([match one { .Event(text) => text.clone(), .Large => "LARGE", .Ended => "ENDED" } for one in heard], "|")
+}
+
+test "events come whole however they are cut" {
+    let plain = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n: heartbeat\n\ndata: {\"a\":1}\r\n\r\nevent: x\ndata:{}\n\ndata: {\"b\""
+    let pieces = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n10\r\ndata: {\"a\":1}\n\nd\r\n9\r\nata:{}\n\nd\r\n"
+    for text in [plain, pieces] { for at in 1..text.len() { std.test.assert_eq("cut at $at", events_of([text[..at].clone(), text[at..].clone()]), "{\"a\":1}|{}") } }
+    assert events_of(["HTTP/1.1 200 OK\r\n\r\ndata: ${"x".repeat(50)}", "x".repeat(50), "x".repeat(50), "\n\ndata: {}\n\n"]) == "LARGE|{}"
+    assert events_of(["HTTP/1.1 401 No\r\ncontent-length: 0\r\n\r\n"]) == "OpenCode does not take phux's password"
+}
+
+test "an answer is whole when its head says so" {
+    for (answer, whole) in [("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{", false), ("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}", true), ("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n2\r\n{}\r\n", false), ("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n", true), ("HTTP/1.1 200 OK\r\n\r\n{}", false)] {
+        let bytes = std.bytes.of_str(answer)
+        assert is_whole(http.parse_reply_head(bytes, false)?, bytes) == whole
+        if whole { assert whole_of(200, bytes)? == "{}" }
+    }
+    let .Err(no) = try whole_of(404, std.bytes.of_str("HTTP/1.1 404 No\r\ncontent-length: 16\r\n\r\n{\"message\":\"no\"}")) else { assert false; return }
+    assert no.is_missing() && no.is_final() && no.why() == "no"
+}

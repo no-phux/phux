@@ -54,6 +54,7 @@ priv fn catch_up(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         match e {
             .Edits { which: w, edits } => ask_save(mut s, f, w, edits, mut out),
             .Again { act } => command(mut s, f, act, .None, mut out),
+            .Plugin { name } => switch_builtin(mut s, f, name, mut out),
         }
     }
 }
@@ -79,6 +80,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
             } else if what == "themes" { ask_themes(text, mut out) }
             else if what == "fonts" { got_fonts(mut s, text) }
+            else if what.starts_with("plugin:") { got_plugin_switch(mut s, f, what[7..].clone(), status, text, err, mut out) }
         },
         .Loaded { what, text, fault } => {
             if which(what) is .Some(w) { got_file(mut s, f, w, text, fault, mut out); catch_up(mut s, f, mut out) }
@@ -122,7 +124,10 @@ priv fn got_file(mut s: State, f: desk.base.Facts, w: Which, text: Option<str>, 
         return
     }
     if had.how is .Held && !body.is_empty() && body == had.text { return }
+    let was_wrong = !read_now(s).fault.is_empty()
     s.holds(w, body)
+    // A switch that failed for a wrong line can be tried again.
+    if was_wrong && read_now(s).fault.is_empty() { s.plugin_fault = "" }
     match w {
         .Config => mend_desktop(mut s, f, body, mut out),
         .Own => flush_moved(mut s, f, mut out),

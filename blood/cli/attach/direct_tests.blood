@@ -18,6 +18,9 @@ test "ports are one or a range" {
 
 test "what the edge refused to dial is said as it is, and the rest with what was tried" {
     assert not_attached("QUIC attach to h:1 failed", .Away("refused refusing to dial h:1")).message == "refusing to dial h:1"
+    let pinned = not_attached("", .Away("refused refusing to dial h:1 without --cert-fingerprint."), "phux attach --quic h:1")
+    assert pinned.remedy.contains("`phux attach --quic h:1 --cert-fingerprint FP`")
+    assert not_attached("", .Away("refused refusing plaintext WebSocket attach to non-loopback URL ws://h:1.")).remedy.contains("`wss://`")
     let lost = not_attached("QUIC attach to h:1 failed", .Away("lost no answer within 15s"))
     assert lost.message == "QUIC attach to h:1 failed: no answer within 15s" && !lost.remedy.is_empty()
     assert not_attached("QUIC attach to h:1 failed", .Away("refused pairing token refused")).remedy.is_empty()

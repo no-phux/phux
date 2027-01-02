@@ -7,6 +7,7 @@
 | [continuum](./continuum/README.md) | Save and restore workspace layouts | Starter or built-in |
 | [agent-stats](./agent-stats/README.md) | Track completed tasks and time worked | Built-in |
 | [host-stats](./host-stats/README.md) | Sample load, memory, swap and disk with a day of history | Built-in |
+| [opencode-talk](./opencode-talk/README.md) | Chat with OpenCode in place of its terminal | Built-in after phux 2.2, on |
 | [teleport](./teleport/README.md) | Teleport sessions, git state, and agent conversations between hosts | Built-in |
 | [usage](./usage/README.md) | Check plan limits with vendors using local sign-ins | Built-in |
 | [agent-panes](./agent-panes/README.md) | Show individual agents and a session overview | [Install separately](./agent-panes/README.md#turning-it-on) |

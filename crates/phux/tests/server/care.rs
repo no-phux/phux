@@ -100,6 +100,29 @@ fn a_broken_config_changes_nothing() {
     shows(&server, &first, "I am sh-one");
 }
 
+/// The server and its edge each read the settings. What one of them can't go by,
+/// neither does.
+#[test]
+fn settings_that_the_edge_refuses_change_nothing_either() {
+    const SESSION: &str = "[defaults]\nattach-session = \"mine\"\n";
+    let server = Server::new();
+    // The edge is there once it has answered.
+    phux(&server, &["config", "reload"]).ok();
+    let broken = format!("{SESSION}[voice]\nenabled = true\n");
+    configure(server.home.path(), &broken).unwrap();
+    let checked = phux(&server, &["config", "check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    assert!(checked.out.contains("voice.enabled"), "{checked:?}");
+    let id = OperationId::from_bytes([8; 16]);
+    Client::new(&server.socket())
+        .call(Target::Host, RELOAD, Opaque::new(JSON, "{}"), id, false)
+        .expect_err("a server takes no settings that it would not start with");
+    // So the session is news to it still, once they are right.
+    configure(server.home.path(), SESSION).unwrap();
+    let taken = phux(&server, &["config", "reload", "--json"]).json();
+    assert!(taken.to_string().contains("defaults"), "{taken}");
+}
+
 #[test]
 fn doctor_names_what_knows_only_the_old_phux() {
     let server = Server::new();

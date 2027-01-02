@@ -181,9 +181,6 @@ pub fn Screen.set_colors(mut s: Screen, fg: engine.Rgb, bg: engine.Rgb) {
 
 pub fn Screen.title(s: Screen) -> str { s.term.vt.title().clone() }
 
-/// The folder that the program said it is in, as it came.
-pub fn Screen.folder(s: Screen) -> [u8] { s.term.pwd.view_of() }
-
 /// The bytes that mean nothing yet: a sequence or a character that is cut in two. They go with every picture.
 pub fn Screen.open_bytes(s: Screen) -> std.bytes.Bytes { engine.continuation(s.term) }
 

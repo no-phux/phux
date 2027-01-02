@@ -275,10 +275,11 @@ jobs:
     uses: ./.github/workflows/blood-desktop.yml
     with:
       part: tests
+  # Also for the server and the command line.
   desktop:
     name: desktop
     needs: [plan, test-build]
-    if: needs.plan.outputs.desktop == 'true'
+    if: needs.plan.outputs.desktop == 'true' || needs.plan.outputs.judge == 'true'
     uses: ./.github/workflows/blood-desktop.yml
     with:
       part: scripts

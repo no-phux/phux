@@ -13,6 +13,10 @@ pub struct Talker {
     pub env: Vec<str> = [],
     /// What else than reading it can do.
     pub can: Vec<str> = [],
+    /// It asks the agent itself which conversation that has, so the process may be found here.
+    pub asks_agent: bool = false,
+    /// What gives the agent a server of its own, which the program doesn't reach.
+    pub own_server: Vec<str> = [],
     pub owner: Owner,
     /// Of the whole manifest, as in `Lasting`.
     pub print: str,
@@ -131,7 +135,8 @@ priv fn TalkRun.watch(mut r: TalkRun, mut runs: Runs) needs { Keeps } {
 pub fn Keeper.begin_talk(mut k: Keeper, what: Reads, now: u64) needs { Keeps } {
     let .Some(by) = k.plan.talkers.find { t => t.provider == what.about.provider } else { return k.talk_never_began(what, agents.TALK_TURNED_OFF) }
     let begun = try {
-        let errand = k.errand(.Some(by.owner.clone()), by.argv, what.env)?
+        // One that the agent doesn't have must not be that of this server.
+        let errand = k.errand(.Some(by.owner.clone()), by.argv, what.env, by.env)?
         k.runs.start_spoken(errand) catch { no => fail refused(reason_not(no)) }
     }
     match move begun {

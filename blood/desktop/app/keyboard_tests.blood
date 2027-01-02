@@ -1,0 +1,14 @@
+/// What a key does to the picture before a program answers it.
+namespace desk.app
+
+test "a word that an input method has done takes what it put together from the pane, is to be seen, and is typed once" {
+    let a = typing_app()
+    let win = a.windows[0].id
+    let word = desk.base.text_key("日本")
+    a.told(0, .Pane(.Composing { text: "にほん" }))
+    // The box at the cursor goes with it, whatever the program answers.
+    assert !only_types(a, .In { win, msg: .Pane(.Key { key: word.clone() }) })
+    a.told(0, .Pane(.Key { key: word.clone() }))
+    assert a.windows[0].areas.pane.composing.is_empty() && only_types(a, .In { win, msg: .Pane(.Key { key: word.clone() }) })
+    std.test.assert_eq("typed", a.lines[0].core.typed_out([word]), "1:日本 ")
+}

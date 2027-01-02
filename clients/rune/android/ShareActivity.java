@@ -69,17 +69,21 @@ public final class ShareActivity extends Activity {
         return page;
     }
 
-    /** The page of both activities, which loses no Escape to the keyboard app. */
+    /** The page of both activities, which loses no Escape and no chord to the keyboard app. */
     static final class Page extends WebView {
         /** Whether the keyboard app has not settled its text yet. It says so on a thread of WebView's. */
         private volatile boolean composing;
 
         Page(Activity activity) { super(activity); }
 
-        /** Gboard sees a key first, and keeps an Escape now and then. It is the keyboard's only while that composes. */
+        /** Gboard sees a key first, and keeps an Escape now and then. It is the keyboard's only while that composes.
+         *  For a letter it writes the one of its layout, whatever Control or Alt say: the page ends what is composed. */
         @Override public boolean onKeyPreIme(int code, KeyEvent event) {
-            if (code != KeyEvent.KEYCODE_ESCAPE || composing) return super.onKeyPreIme(code, event);
-            return dispatchKeyEvent(event);
+            boolean ours = code == KeyEvent.KEYCODE_ESCAPE && !composing;
+            // It still sees the letter come up: for an Alt with no key between it opens its emoji.
+            if (code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z)
+                ours = (event.isCtrlPressed() || event.isAltPressed()) && event.getAction() == KeyEvent.ACTION_DOWN;
+            return ours ? dispatchKeyEvent(event) : super.onKeyPreIme(code, event);
         }
 
         @Override public InputConnection onCreateInputConnection(EditorInfo info) {

@@ -1,6 +1,6 @@
 namespace phuxd
 
-pub fn why_not(path: str) -> str needs { Claims } {
+pub fn why_not(path: str) -> str needs { Claims, std.sys.Process } {
     match try Address.claim(path) {
         .Ok(a) => { a.leave(); "" },
         .Err(no) => no.why,
@@ -11,7 +11,7 @@ pub fn why_not(path: str) -> str needs { Claims } {
 pub fn short_dir() -> std.r#test.TempDir needs { std.sys.Fs } fails { std.sys.IoError } { std.r#test.TempDir.new_in("/tmp", "phux")? }
 
 /// Claims `path` and listens there, looks at it, and leaves.
-priv fn mode_while_held(path: str) -> u16 needs { Claims } fails { Refused, std.sys.IoError } {
+priv fn mode_while_held(path: str) -> u16 needs { Claims, std.sys.Process } fails { Refused, std.sys.IoError } {
     let a = Address.claim(path)?
     defer { a.leave() }
     std.os.close_quiet(a.listen()?)
@@ -55,6 +55,58 @@ test "a folder that others can write to is refused" {
         std.sys.set_file_mode(folder, 0o777) ?? {}
         std.sys.Fs.close_quiet(move folder)
         assert why_not(std.path.join(open, "phux2.sock")).contains("writable by other users")
+    }
+}
+
+/// The mode of a folder, a link to it not followed.
+priv fn folder_mode(path: str) -> u16 needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.lstat(path)?.mode & 0o777 }
+
+priv fn lets_others_in(dir: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let folder = std.sys.Fs.open(dir, .Read)?
+    std.sys.set_file_mode(folder, 0o775) ?? {}
+    std.sys.Fs.close_quiet(move folder)
+}
+
+test "phux's own folder for sockets is made private when others can write in it, and no other folder is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("XDG_RUNTIME_DIR", dir.path())
+            std.sys.Env.Test.set("PHUX_PROFILE", "default")
+            let own = place.runtime_dir()
+            assert own == "${dir.path()}/phux"
+            std.sys.Fs.create_dir_mode(own, 0o700)?
+            lets_others_in(own)?
+            std.sys.write_text("$own/kept", "mine")?
+            assert why_not("$own/phux2.sock") == "" && folder_mode(own)? == 0o700
+            assert std.sys.Fs.read_text("$own/kept")? == "mine"
+            // With something in it whose owner can't be told. The disk of a Mac takes no such name.
+            if !(std.os.target() is .MacOs) {
+                lets_others_in(own)?
+                let odd = std.bytes.of_str("$own/caf")
+                odd.push(0xe9)
+                std.os.close_quiet(std.os.open_bytes(odd, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_CLOEXEC, 0o600)?)
+                assert why_not("$own/phux2.sock").contains("writable by other users") && folder_mode(own)? == 0o775
+                std.os.unlink_bytes(odd)?
+            }
+            // A link in its place.
+            let other = "${dir.path()}/other"
+            std.sys.Fs.rename(own, other)?
+            lets_others_in(other)?
+            std.sys.Fs.symlink(other, own)?
+            assert why_not("$own/phux2.sock").contains("writable by other users") && folder_mode(other)? == 0o775
+            // One that somebody chose.
+            assert why_not("$other/phux2.sock").contains("writable by other users") && folder_mode(other)? == 0o775
+        }
+    }
+}
+
+test "a folder of another user, or with something of theirs in it, is not ours to make private" {
+    // `/` and `/etc` are root's, and root may have what it likes there.
+    provide { std.sys.Host, std.os.Libc } {
+        if std.os.current_euid() == Option.Some(0) { return }
+        assert !made_private("/etc") && !holds_only_ours("/") && !made_private("/nothing-is-here")
     }
 }
 

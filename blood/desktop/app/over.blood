@@ -114,7 +114,7 @@ priv fn App.split_map(a: App, on: desk.base.PaneRef) -> Vec<bphux.state.Spot> {
 
 priv fn Window.present(mut w: Window, move over: desk.base.Over) {
     let top = w.top()
-    if top is .Some(t) && t.area == "settings" && (t.what == "sheet" || t.what == "section") {
+    if top is .Some(t) && (t.in_settings || t.area == "settings" && (t.what == "sheet" || t.what == "section")) {
         over.in_settings = settings_selector(over) && (w.facts.hand is .None || over.area != "settings")
     }
     // Opening the same thing again moves the keyboard without stacking it.

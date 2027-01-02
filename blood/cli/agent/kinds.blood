@@ -12,6 +12,13 @@ pub fn book() -> agents.Book needs { phux.Io } {
     let all = agents.Book.new()
     if std.sys.Env.var("PHUX_AGENT_DETECT") == .Some("0") { return all }
     for text in shipped.manifests() { all.add(agents.Manifest.read(text) ?? { continue }) }
+    for one in added() { all.add(one.clone()) }
+    all
+}
+
+/// Those of the person.
+priv fn added() -> Vec<agents.Manifest> needs { phux.Io } {
+    let all: Vec<agents.Manifest> = []
     let dir = std.sys.Env.var_non_empty("PHUX_AGENT_RULES_DIR") ?? std.path.join(std.path.parent(config.config_path()) ?? "", "agent-rules")
     let files = [e.name.clone() for e in (std.sys.Fs.list(dir) ?? { return all }) if e.name.ends_with(".toml")]
     files.sort()
@@ -20,8 +27,16 @@ pub fn book() -> agents.Book needs { phux.Io } {
         let at = std.path.join(dir, name)
         let about = place.at_end(at) ?? { continue }
         if !(about.kind is .File) || about.len > LARGEST { continue }
-        all.add(agents.Manifest.read(std.sys.Fs.read_text(at) ?? { continue }) ?? { continue })
+        all.push(agents.Manifest.read(std.sys.Fs.read_text(at) ?? { continue }) ?? { continue })
     }
+    all
+}
+
+/// What the person's own rules call the family of each kind. The last that says one counts, and it does not matter
+/// whether terminals are looked at.
+pub fn families() -> Map<str, str> needs { phux.Io } {
+    let all = Map.new<str, str>()
+    for one in added() { if one.family is .Some(name) { all.insert(one.kind.clone(), name.clone()) } }
     all
 }
 

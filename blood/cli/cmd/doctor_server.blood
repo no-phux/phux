@@ -106,11 +106,19 @@ pub fn supervision(pid: Option<i32>, group: Option<str>, unit: str, lingers: || 
     pass("supervision", "supervised by ${unit}${who}; linger on")
 }
 
-/// Other servers of this person, which an update may have left behind.
-priv fn others(socket: str) -> Option<Check> needs { phux.Io } {
-    let found = [s.clone() for s in place.kept_sockets() if !place.same(s, socket) && phux.probe.look(s) is .Live]
-    if found.is_empty() { return .None }
-    .Some(unseen("server-version", "whether ${std.text.join(found, ", ")} ${if found.len() == 1 { "runs" } else { "run" }} this phux"))
+/// The servers that run another phux than this one. The one at `socket` has a check of its own that says so.
+priv fn others(named: str, socket: str) -> Vec<Check> needs { phux.Io } {
+    let all = phux.upgrade.Asking { named: named.clone(), bin: phux.upgrade.own_bin(), quiet: true }.go(.Look)
+    let out: Vec<Check> = []
+    for s in all {
+        let .Behind(theirs) = s.went else { continue }
+        if s.socket != socket { out.push(behind(s.socket, theirs, phux.upgrade.remedy_at(s.socket, "; what runs in it goes on"))) }
+    }
+    out
+}
+
+pub fn behind(socket: str, theirs: str, hint: str) -> Check {
+    warn("server-version", "the server at ${socket} is ${theirs}; this phux is ${phux.update.own_label()}", hint)
 }
 
 /// A server goes on when it can not write its audit log, so this number is the only sign.

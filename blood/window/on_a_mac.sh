@@ -81,10 +81,17 @@ if [ "$throwaway" = 1 ]; then
     check "without a permission the tile says which" has "Screen & System Audio Recording" cat "$here/refused" "$here/log"
     # Only on a machine that is thrown away. Nobody is there to switch it on, and it is given to phux Server.app alone: what is
     # counted as another program stays without.
-    for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
-        sudo -n sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$service','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"
-        said $? "this machine gives $service to sh.phux.server"
-    done
+    list='/Library/Application Support/com.apple.TCC/TCC.db'
+    # macOS writes a no of its own a moment after phux asked it, over what stands there. So this looks again whether the yes stayed.
+    allows() {
+        for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
+            sudo -n sqlite3 "$list" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$service','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))" || return
+        done
+        sleep 5
+        [ "$(sudo -n sqlite3 "$list" "select count(*) from access where client='sh.phux.server' and auth_value=2")" = 3 ] || return
+        "$phux" server permissions | grep "^Accessibility: *granted"
+    }
+    check "this machine lets sh.phux.server see the screen, type and click" allows
 fi
 
 echo "what is in this file" >"$here/notes.txt"
@@ -153,5 +160,28 @@ at=$screen
 check "its picture comes too" pictured
 launchctl bootout "$job"
 check "nothing of it outlasts the server" none helper_runs
+
+# The same for a server that nobody installed: `phux` starts it here, where another program is charged for what a command does.
+check "a server starts for a command" "$phux" server --ensure
+"$phux" server permissions --json >"$here/allowed"
+cat "$here/allowed"
+server=$("$phux" status --json | plutil -extract pid raw -)
+counted "$server" >"$here/counted"
+cat "$here/counted"
+grep -q "phux Server.app" "$here/counted"
+said $? "macOS counts it as phux Server.app and not as what started it"
+plutil -extract responsible_path raw - <"$here/allowed" | grep -q "phux Server.app$"
+said $? "and it says so"
+none grep -q '"unknown"' "$here/allowed"
+said $? "it knows what this Mac allows"
+if [ "$throwaway" = 1 ]; then
+    [ "$(grep -o '"granted"' "$here/allowed" | wc -l)" -ge 2 ]
+    said $? "and has what phux Server.app was given"
+    at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
+    said $? "TextEdit is a tile of this server too"
+    check "with its picture" pictured
+fi
+"$phux" server stop --yes
+said $? "it stops"
 HOME=$login
 if [ "$failed" = 0 ]; then echo "all went well"; rm -rf "$here"; else echo "--- the log"; tail -n 60 "$here/log"; fell; exit 1; fi

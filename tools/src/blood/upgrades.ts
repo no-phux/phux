@@ -20,6 +20,7 @@ import { Failure } from "../lib/command.ts";
 import { list, table } from "../lib/value.ts";
 import { Home, run, until } from "./packed.ts";
 import { runsFrom } from "./runs-from.ts";
+import { Stays } from "./stays.ts";
 
 const TIMES = 10;
 /** What the socket of each server is called. It decides which one phux starts. */
@@ -219,6 +220,7 @@ export async function upgradesCheck(
   const home = new Home(mkdtempSync(join(tmpdir(), "bu.")), SOCKETS["2.0"]);
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const status = async () => table(JSON.parse(await phux("status", "--json")));
+  let stays: Stays | undefined;
   try {
     mkdirSync(join(home.folder, "run"), { mode: 0o700 });
     place(home, older, "older");
@@ -228,6 +230,7 @@ export async function upgradesCheck(
       phux("new", "--json", "-s", name, "--", "/bin/sh", "-c", script);
     await starts("counts", COUNTS);
     await starts("listens", `stty -echo; echo ready; exec cat > ${heard}`);
+    stays = await Stays.start(phux);
     for (const n of [1, 2, 3]) await starts(`noise${String(n)}`, NOISE);
     await until(
       async () => (await phux("snapshot", "listens")).includes("ready"),
@@ -257,6 +260,7 @@ export async function upgradesCheck(
           );
         }
         await runsFrom(pid, installed(home));
+        await stays.answers(`upgrade-${String(n)}`);
         await Bun.sleep(300);
       }
     } finally {
@@ -285,11 +289,18 @@ export async function upgradesCheck(
       counted.map((_, n) => String(n + 1)),
     );
     say(`ok  2.0: a program that counts reached ${String(counted.length)} without a gap`);
+    say(
+      `ok  2.0: process ${String(stays.pid)}, which ignores the hangup, heard every upgrade's word`,
+    );
+    await phux("server", "stop", "--yes");
+    await stays.ends();
+    say("ok  2.0: it is gone once the server was stopped");
   } catch (error) {
     await tells(home);
     throw error;
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
+    stays?.kill();
     rmSync(home.folder, { recursive: true, force: true });
   }
 }
@@ -325,7 +336,9 @@ export async function backCheck(
         () => `${pane} to hear ${word}`,
       );
     }
+    await stays?.answers(word);
   };
+  let stays: Stays | undefined;
   try {
     mkdirSync(join(home.folder, "run"), { mode: 0o700 });
     mkdirSync(dirname(join(home.folder, BACKUP)), { recursive: true });
@@ -335,6 +348,7 @@ export async function backCheck(
       const hears = `while read -r word; do echo "${pane} heard $word"; done`;
       await phux("new", "--json", "-s", pane, "--", "/bin/sh", "-c", hears);
     }
+    stays = await Stays.start(phux);
     await answer("first");
     const pid = (await status())["pid"];
 
@@ -377,6 +391,7 @@ export async function backCheck(
     say("ok  back: the next upgrade takes over");
 
     await phux("server", "stop", "--yes");
+    await stays.ends();
     await phux("new", "--json", "-s", "anew", "--", "/bin/cat");
     const anew = (await status())["pid"];
     await serves(anew, named);
@@ -390,6 +405,7 @@ export async function backCheck(
     throw error;
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
+    stays?.kill();
     rmSync(home.folder, { recursive: true, force: true });
   }
 }

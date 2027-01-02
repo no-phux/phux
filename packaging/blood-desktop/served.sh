@@ -28,7 +28,7 @@ takes_key() {
     over "$1" "$certificate" "$(printf '%*s' "${#certificate}" '')"
     over "$1" --check-notarization --verbose=0000000001
   fi
-  codesign --force --sign - "$1"
+  codesign --force --options runtime --sign - "$1"
 }
 
 # FILE: a curl that answers from the folder $SERVED.

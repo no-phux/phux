@@ -25,12 +25,16 @@ pub shareable extern service Bsd {
 /// How far up from the process that connected this looks.
 priv const GENERATIONS: u64 = 64
 
+/// A file of the system about a process. A program chooses its own name, its arguments and its variables, and they can have
+/// any bytes in them: what is no text is replaced, and the rest is still read. Nothing if the file can't be read.
+pub fn said_by_system(path: str) -> Option<str> needs { std.sys.Fs } { .Some(std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? { return .None })) }
+
 @derive(Copy)
 priv struct Proc { up: i32, group: i32, session: i32, started: u64 }
 
 priv fn proc_of(pid: i32) -> Option<Proc> needs { std.sys.Fs, Bsd } {
     if std.os.target() is .MacOs { return mac_proc(pid) }
-    let text = std.sys.Fs.read_text("/proc/$pid/stat") ?? { return .None }
+    let text = said_by_system("/proc/$pid/stat") ?? { return .None }
     // The name can have anything in it, also brackets and spaces.
     let all = text[(text.rfind(")") ?? { return .None }) + 1..].trim().split(" ")
     if all.len() < 20 { return .None }
@@ -42,7 +46,7 @@ pub fn group_of(pid: i32) -> Option<i32> needs { std.sys.Fs, Bsd } { .Some(proc_
 /// The terminal that a process has, as the path of its device.
 pub fn tty_of(pid: i32) -> Option<str> needs { std.sys.Fs, Bsd } {
     if std.os.target() is .MacOs { return mac_tty(pid) }
-    let text = std.sys.Fs.read_text("/proc/$pid/stat") ?? { return .None }
+    let text = said_by_system("/proc/$pid/stat") ?? { return .None }
     let all = text[(text.rfind(")") ?? { return .None }) + 1..].trim().split(" ")
     let device = std.num.parse_u64(if all.len() > 4 { all[4] } else { "" }) ?? { return .None }
     // Linux has the terminals of programs under eight numbers, with 256 of them each at first and all under one now.
@@ -139,14 +143,14 @@ pub fn is_there(proc: wire.ProcIdentity) -> bool needs { std.sys.Fs, Bsd } {
 /// One that nobody waited for yet is still listed.
 priv fn has_ended(pid: i32) -> bool needs { std.sys.Fs } {
     if std.os.target() is .MacOs { return false }
-    let text = std.sys.Fs.read_text("/proc/$pid/stat") ?? { return true }
+    let text = said_by_system("/proc/$pid/stat") ?? { return true }
     let all = text[(text.rfind(")") ?? { return true }) + 1..].trim()
     all.starts_with("Z") || all.starts_with("X")
 }
 
 /// A variable that a process was started with.
 pub fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
-    let all = if std.os.target() is .MacOs { mac_vars(mac_says([1, 49, pid])?) } else { std.sys.Fs.read_text("/proc/$pid/environ") ?? { return .None } }
+    let all = if std.os.target() is .MacOs { mac_vars(mac_says([1, 49, pid])?) } else { said_by_system("/proc/$pid/environ") ?? { return .None } }
     for one in all.split("\0") { if one.starts_with("$name=") { return .Some(one[name.len() + 1..].clone()) } }
     .None
 }
@@ -154,7 +158,7 @@ pub fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
 /// The program of a process and the arguments that it was started with.
 pub fn started_with(pid: i32) -> Option<(str, Vec<str>)> needs { std.sys.Fs, Bsd } {
     if std.os.target() is .MacOs { return mac_started(mac_says([1, 49, pid])?) }
-    let words = (std.sys.Fs.read_text("/proc/$pid/cmdline") ?? { return .None }).split("\0")
+    let words = (said_by_system("/proc/$pid/cmdline") ?? { return .None }).split("\0")
     // Each ends with one.
     let _ = words.pop() ?? ""
     let program = std.sys.Fs.read_link("/proc/$pid/exe") ?? { return .None }
@@ -200,9 +204,10 @@ priv fn mac_vars(all: [u8]) -> str {
     std.text.from_utf8_lossy(all[at..end])
 }
 
-/// Whether macOS tells no variables of this process.
-priv fn tells_no_vars(pid: i32) -> bool needs { Bsd } {
-    if !(std.os.target() is .MacOs) { return false }
+/// Whether the system tells no variables of this process: macOS does not of its own programs, and nobody does of a
+/// process that hides them.
+priv fn tells_no_vars(pid: i32) -> bool needs { std.sys.Fs, Bsd } {
+    if !(std.os.target() is .MacOs) { return said_by_system("/proc/$pid/environ") is .None }
     let all = mac_says([1, 49, pid]) ?? { return true }
     !has_vars(mac_vars(all))
 }
@@ -286,7 +291,7 @@ pub fn parent_of(pid: i32) -> Option<i32> needs { std.sys.Fs, Bsd } { .Some(proc
 /// Who runs it, if it is one user in every way.
 pub fn uid_of(pid: i32) -> Option<u32> needs { std.sys.Fs, Bsd } {
     if std.os.target() is .MacOs { return mac_uid(pid) }
-    let text = std.sys.Fs.read_text("/proc/$pid/status") ?? { return .None }
+    let text = said_by_system("/proc/$pid/status") ?? { return .None }
     for line in text.split("\n") {
         if !line.starts_with("Uid:") { continue }
         let all = line[4..].split_whitespace()

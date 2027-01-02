@@ -150,7 +150,7 @@ priv fn Host.is_for_owner(h: Host, i: u64) fails { edge.No } { if !h.clients[i].
 /// `host.approve`.
 pub fn Host.decides(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     h.is_for_owner(i)?
-    let asked = std.json.decode_bytes<ApproveAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let asked = std.json.decode_bytes<ApproveAsked>(ask.args.bytes) catch { why => fail misasked("its arguments can't be read: ${why.format()}") }
     let Option.Some(at) = (h.approvals.all.find_index { one => one.shown.id == asked.id }) else { fail misasked("that is decided, withdrawn or too old") }
     if h.may_not_decide(i, h.approvals.all[at]) is .Some(no) { fail no }
     if asked.approve { if h.approvals.all[at].ask is .Apply(m) {
@@ -219,10 +219,10 @@ pub fn Host.approval_expired(mut h: Host, id: wire.OperationId) {
     h.approvals_changed()
 }
 
-/// The next server can't know what the owner was shown. Whoever waits hears that it may ask again.
+/// The next server can't know what the owner was shown. Whoever waits hears that it may ask again. The owner is told of no
+/// empty list: what was held last stays on their screen, and says that this server is away, until another one has a list.
 pub fn Host.refuse_held(mut h: Host) {
     for one in move std.mem.take(mut h.approvals.all) { h.logs_decided(one.shown, one.client, .None, "withdrawn"); h.says_no_to(one, denied("withdrawn", "the server ended meanwhile; ask again")) }
-    h.approvals_changed()
 }
 
 /// A client left, and with it what it asked.
@@ -241,7 +241,7 @@ priv fn Host.approvals_changed(mut h: Host) { h.approvals.times += 1; h.answer_l
 /// `host.approvals`: at once, or when the list is another than the one that was seen.
 pub fn Host.list_approvals(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     h.is_for_owner(i)?
-    let asked = std.json.decode_bytes<ApprovalsAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let asked = std.json.decode_bytes<ApprovalsAsked>(ask.args.bytes) catch { why => fail misasked("its arguments can't be read: ${why.format()}") }
     let client = h.clients[i].id
     if asked.seen != Option.Some(h.approvals.times) { return h.say_json(i, ask, h.approvals.list()) }
     if h.approvals.listeners.count({ one => one.client == client }) >= MOST_LISTEN { fail too_many() }

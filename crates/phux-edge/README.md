@@ -174,6 +174,9 @@ So only 0 means old, and only 3 means away.
 `phux-edge --check`, with the words of the edge behind it, only says why that could not start: the settings, the
 environment or the records are wrong. phuxd asks it before it has a store or a socket, and does not start then.
 
+`phux-edge reads FILE` says why no edge would start with that file as its settings, as `FILE: KEY: WHY`. `phux config check`
+asks it, so that a server starts with what the check calls fine.
+
 The audit log is kept by a process of its own, `phux-edge --log DIR`: [its words](LOG.md).
 
 The edge says to `phuxd` what it saw, `{"audit": {"kind": …, "actor": …, "action": …, "target": …, "outcome": …,

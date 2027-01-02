@@ -3,6 +3,7 @@
 pub mod around;
 pub mod cli;
 pub mod consent;
+pub mod doctor;
 pub mod duration;
 pub mod enroll;
 pub mod host;

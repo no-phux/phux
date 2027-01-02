@@ -5,13 +5,13 @@ test "tabs whose words do not fit side by side stand below each other, and the r
     let f = facts()
     f.window = ui.WindowInfo { w: 393.0, h: 852.0, scale: 3.0, focused: true }
     let rows = sheet(false)
-    assert tab_rows(f, rows, false) == (4, TAB_H)
+    assert tab_rows(f, rows, false) == (3, 2.0 * TAB_H)
     f.hand = .Some(desk.base.Hand {})
-    assert tab_rows(f, rows, false) == (4, TAB_H) && !stacks(f)
+    assert tab_rows(f, rows, false) == (3, 2.0 * TAB_H) && !stacks(f)
     let room = sheet_room(f, rows, "group-look")
     f.hand = .Some(desk.base.Hand { text: 2.0 })
-    assert tab_rows(f, rows, false) == (2, 4.0 * TAB_H) && stacks(f)
-    assert room - sheet_room(f, rows, "group-look") >= 3.0 * TAB_H
+    assert tab_rows(f, rows, false) == (2, 6.0 * TAB_H) && stacks(f)
+    assert room - sheet_room(f, rows, "group-look") >= 4.0 * TAB_H
     // A wide window has the sections beside the settings only while both have room.
     f.window = ui.WindowInfo { w: 1024.0, h: 768.0, scale: 2.0, focused: true }
     assert !wide(f) && stacks(f)

@@ -4,7 +4,7 @@ namespace desk.settings
 priv fn side(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { 240.0 } else { 196.0 } }
 
 /// Large letters have no room beside each other, so they get the sheet of a narrow window.
-pub fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 && (f.hand ?? desk.base.Hand {}).text <= 1.15 }
+pub fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 540.0 && (f.hand ?? desk.base.Hand {}).text <= 1.15 }
 
 pub fn content_style(f: desk.base.Facts) -> ui.Style {
     let r = std.num.max(f.look.finish.panel - 1.0, 0.0)
@@ -18,7 +18,7 @@ pub fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) 
     v.col("sidebar", ui.Box { w: .Fixed { pt: side(f) }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
         desk.base.list_title(f, "Settings", mut v)
         search(s, f, mut v)
-        let rows = sheet(f.mac)
+        let rows = all_rows(s, f.mac)
         for first in navigation_rows(rows, false) {
             let group = rows[first - 1].clone()
             destination(f, group, section_title(group), group == parent_group(current), .Section { first }, mut v)
@@ -68,6 +68,7 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
             "group-terminal" => (">_", f.look.good),
             "group-alerts" => ("!", f.look.bad),
             "group-app" => ("☷", f.look.quiet),
+            "group-plugins" => ("◈", f.look.accent),
             "theme" => ("◐", f.look.warn),
             "check-update" => ("↓", f.look.good),
             _ => (if f.mac { "⌘" } else { "K" }, f.look.accent),

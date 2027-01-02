@@ -14,10 +14,11 @@ pub fn Attach.by_address(c: Attach, what: phux.tui.What, mut out: phux.Out) -> u
     for (flag, value) in [("--cert-fingerprint", c.cert_fingerprint.clone()), ("--tls-server-name", c.tls_server_name.clone()), ("--ca-fingerprint", c.ca_fingerprint.clone())] {
         if value is .Some(v) { words.append_cloned([flag.clone(), v.clone()]) }
     }
+    let typed = "phux attach ${words[0]} ${phux.shell_word(at)}"
     let to = phux.there.Route { name: at.clone(), words, token: (c.token ?? "").clone() }
     match try phux.link.at_route(to, DIALS_WITHIN) {
         .Ok(l) => l.present_at(c.session, what.led(to, if is_quic { "quic" } else { "websocket" }), mut out)?,
-        .Err(why) => fail not_attached("${if is_quic { "QUIC" } else { "WebSocket" }} attach${if is_quic { " to ${at}" } else { "" }} failed", why),
+        .Err(why) => fail not_attached("${if is_quic { "QUIC" } else { "WebSocket" }} attach${if is_quic { " to ${at}" } else { "" }} failed", why, typed),
     }
 }
 
@@ -32,11 +33,19 @@ pub fn check_address(at: str) fails { phux.Refusal } {
 priv fn no_address(at: str, why: str) -> phux.Refusal { phux.refused("usage_error", "--quic target '${at}' ${why}", "", 1) }
 
 /// What goes wrong before anybody is asked is a sentence of its own.
-pub fn not_attached(what: str, why: phux.line.Trouble) -> phux.Refusal {
+pub fn not_attached(what: str, why: phux.line.Trouble, typed: str = "") -> phux.Refusal {
     if !(why is .Away(_)) { return phux.refused("transport", "${what}: ${why.text()}", "", 1) }
     let reason = reason_of(why)
-    if reason.starts_with("refusing ") { return phux.refused("usage_error", reason, "`phux pair` on the computer of the server prints what it takes", 1) }
+    if reason.starts_with("refusing ") { return phux.refused("usage_error", reason, takes(reason, typed), 1) }
     phux.refused("transport", "${what}: ${reason}", if why.text().starts_with("lost ") { "nobody checked a key yet: `phux doctor` on the computer of the server looks at what it listens on" } else { "" }, 1)
+}
+
+/// What to do about an address that is not dialed as it was typed.
+priv fn takes(reason: str, typed: str) -> str {
+    if reason.contains("plaintext") { return "the same address with `wss://` is encrypted" }
+    let prints = "`phux pair` on the computer of the server prints"
+    if typed.is_empty() || !reason.contains("--cert-fingerprint") { return "${prints} what it takes" }
+    "${prints} its fingerprint: `${typed} --cert-fingerprint FP`"
 }
 
 /// Without the word of the edge for how it went.

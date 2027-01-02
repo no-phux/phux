@@ -104,10 +104,10 @@ priv const MOST_ENV: u64 = 8
 priv fn Talk.check(mut t: Talk) fails { config.Trouble } {
     t.provider = identity(t.provider, false, "plugin talk provider")?
     let wrong = "plugin talk ${t.provider}"
-    if shipped.is_read_here(t.provider) { fail trouble("${wrong}: phux reads these conversations itself") }
     for one in t.can { if !TALK_CAN.any({ it => it == one }) { fail trouble("${wrong}: ${config.quoted(one)} is nothing that it can do; phux knows ${std.text.join(TALK_CAN.to_vec(), ", ")}") } }
     if t.only_reads && !t.can.is_empty() { fail trouble("${wrong}: one that only reads can do nothing else: leave out can, or only_reads") }
     if !t.only_reads && t.can.is_empty() { fail trouble("${wrong}: only_reads has to be true, or can has to say what else it does: the agent's terminal has the same session open") }
+    if t.own_server.len() > MOST_ENV || t.own_server.any({ flag => !flag.starts_with("-") || flag.contains("=") || flag.split_whitespace().len() != 1 }) { fail trouble("${wrong}: own_server has at most ${MOST_ENV} arguments, each as `--name`") }
     if t.env.len() > MOST_ENV { fail trouble("${wrong}: env has more than ${MOST_ENV} names") }
     for name in t.env { if !is_variable(name) { fail trouble("${wrong}: ${config.quoted(name)} is no variable that it can get") } }
     t.command = words(t.command)?

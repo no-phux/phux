@@ -11,6 +11,7 @@ const OWN = [
   "host-stats",
   "mission",
   "omarchy",
+  "opencode-talk",
   "teleport",
   "usage",
 ];
@@ -24,7 +25,7 @@ const isCarried = (file: string) =>
 /** The packages in blood/ that this one is built with. */
 function builtWith(name: string): string[] {
   const text = readFileSync(join(ROOT, `blood/${name}/package.blood`), "utf8");
-  return [...text.matchAll(/Dep \{ name: "([^"]+)"/g)].map(([, dep]) => dep ?? "");
+  return [...text.matchAll(/Dep \{\s*name: "([^"]+)"/g)].map(([, dep]) => dep ?? "");
 }
 
 // The compiler refuses what a package doesn't name here.
@@ -35,6 +36,14 @@ test("missions are built on what any plugin has, and no part of phux on missions
   const users = packages.map((file) => file.split("/")[0] ?? "");
   // The program that people get is one file, and is also the program of the plugin.
   expect(users.filter((name) => builtWith(name).includes("mission"))).toEqual(["cli"]);
+});
+
+test("the talk with OpenCode is built on what any plugin has, and no part of phux on it", () => {
+  // `agents` is how the lines of docs/plugin-talks.md are written, and `http` is Blood's own.
+  expect(builtWith("opencode").sort()).toEqual(["agents", "http", "wire"]);
+  const packages = [...new Bun.Glob("*/package.blood").scanSync(join(ROOT, "blood"))];
+  const users = packages.map((file) => file.split("/")[0] ?? "");
+  expect(users.filter((name) => builtWith(name).includes("opencode"))).toEqual(["cli"]);
 });
 
 test("the program carries every file of phux's own plugins, each with its own name", () => {
@@ -55,4 +64,11 @@ test("the program carries every file of phux's own plugins, each with its own na
   );
   expect(named).toEqual(embedded);
   expect(named.map((line) => line.slice(line.indexOf(" ") + 1)).sort()).toEqual(want);
+});
+
+test("every built-in plugin has a toggle in desktop Settings", () => {
+  const sheet = readFileSync(join(ROOT, "blood/desktop/settings/sheet.blood"), "utf8");
+  for (const name of OWN) {
+    expect(sheet).toContain(`"plugin-${name}"`);
+  }
 });

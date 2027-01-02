@@ -113,10 +113,14 @@ pub fn Screen.rendered(mut s: Screen, how: Drawing, lines: u64, most: u64) -> Re
     let past = s.past()
     let emit = if how.as_html { engine.EMIT_HTML } else { engine.EMIT_VT }
     let pen = engine.new_pen(emit)
+    // The colors that its cells name by number.
+    engine.put_palette(mut pen.out, s.term, emit)
     let alternate = s.term.vt.is_alt_screen()
     let from = vt.AbsPoint.new(past - std.num.min(lines, past), 0)
     let to = vt.AbsPoint.new(past + s.size.rows.to_u64() - 1, s.size.cols.to_u64() - 1)
     engine.put_contents(mut pen, mut s.term, alternate, engine.Span { from, to, rectangle: false }, engine.Look { emit, unwrap: how.unwrap, trim: true })
+    // What is printed below it starts from the style that the program has now.
+    if !how.as_html { engine.put_terminal_state(mut pen, s.term, engine.active_screen(s.term.vt), engine.EXTRAS_DEFAULT) }
     engine.close_rows(mut s.term)
     if pen.out.len() > most { .Err(pen.out.len()) } else { .Ok(move pen.out) }
 }

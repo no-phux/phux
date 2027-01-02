@@ -66,7 +66,7 @@ test "what a checkout is asked has to be whole, and changes nothing" {
     provide { std.sys.Host } {
         let h = bare_host()?
         let i = greets(mut h, "")
-        for (folder, op, why) in [("/", "\"stage\",\"paths\":[\"a\"]", "only reads it"), ("/", "\"unstage\",\"paths\":[\"a\"]", "only reads it"), ("here", "\"status\"", "its whole path"), ("/", "\"show\"", "can't be read"), ("/", "\"push\"", "can't be read")] {
+        for (folder, op, why) in [("/", "\"stage\",\"paths\":[\"a\"]", "only reads it"), ("/", "\"unstage\",\"paths\":[\"a\"]", "only reads it"), ("here", "\"status\"", "its whole path"), ("/", "\"show\"", "`show` needs `sha`"), ("/", "\"push\"", "asked for status, diff"), ("/", "5", "can't be read: ")] {
             assert asks(mut h, i, "host.checkout", "{\"folder\":\"$folder\",\"request\":{\"op\":$op}}").contains(why)
         }
         assert h.lookups.asked.is_empty()
@@ -111,7 +111,7 @@ test "only who may do everything hears what macOS allows, and how that was when 
         h.found(0, .Ok(machine.Said { format: JSON, bytes: std.bytes.of_str("granted,denied,odd").clone() }))
         let i = greets(mut h, "")
         assert asks(mut h, i, "host.permissions", "{}") == "" && asks(mut h, i, "host.permissions", "{}").contains("an earlier privacy check")
-        let .Permissions(_, _, at_start) = h.lookups.asked[0].1 else { assert false; return }
+        let .Permissions(_, _, _, at_start) = h.lookups.asked[0].1 else { assert false; return }
         assert at_start == Option.Some("granted,denied,unknown")
         let next = bare_host()?
         next.knows_again(std.json.Value.parse(h.memory([]))?)

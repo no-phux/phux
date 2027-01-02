@@ -89,7 +89,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   done
   iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
   rm -rf "$(dirname "$iconset")"
-  codesign --force --sign - --timestamp=none "$app"
+  codesign --force --options runtime --sign - --timestamp=none "$app"
   codesign --verify --strict "$app"
 fi
 phux_ok "assembled $app"

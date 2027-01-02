@@ -132,10 +132,15 @@ test "the first key after a pause is typed, also when no turn came since the key
 
 /// Gives a phone that its own app has opened a pane on screen, which has the keyboard.
 priv fn with_pane(handle: u64) {
-    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
-    h.app.open_window("studio", .Last)
     let c = bphux.state.Core.new(80, 24, [1, 2])
     c.serves("work", [1, 2])
+    with_core(handle, move c)
+}
+
+/// The same for a session that is served already.
+priv fn with_core(handle: u64, move c: bphux.state.Core) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.app.open_window("studio", .Last)
     h.app.lines.push(desk.line.Line.with(h.app.windows[0].frames[0].line, "studio", "", .Last, move c))
     h.app.effects.clear()
     h.app.hand = .Some(desk.base.Hand {})
@@ -217,5 +222,39 @@ test "what is no key stays on Android as on the iPhone: the step of a wheel, and
         std.hot.box_put<Held>(handle, move h)
         std.hot.box_drop<Held>(handle)
         assert step == 64.0 && secret
+    }
+}
+
+priv fn firsts(h: Held) -> Vec<str> { [o.text.clone() for o in h.edge.orders if o.what == "first"] }
+
+test "Android's view is told to take Ctrl+Shift+Space before its keyboard app while a command has it, which is Copy Mode" {
+    provide { std.sys.Host } {
+        for android in [true, false] {
+            let none: [u8] = []
+            let handle = if android { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            with_pane(handle)
+            // Control, Shift and Space, as the view of either phone gives them.
+            event(handle, ui.engine.EV_KEY, 10, 32, 0, 1)
+            let .Some(h) = std.hot.try_box_take<Held>(handle) else { assert false; return }
+            let mac = h.app.windows[0].facts.mac
+            let held = ui.engine.mac_mods(held_with(mac, ui.engine.EV_KEY, 10))
+            let does = h.app.windows[0].facts.bound(desk.base.Chord.of(.Space, held)) ?? "no command"
+            let keys: Vec<bphux.state.Key> = []
+            if desk.base.key_press(.Space, held, .Down, mac) is .Some(k) { keys.push(k) }
+            let typed = h.app.lines[0].core.typed_out(keys)
+            h.edge.takes_first(h.app)
+            h.edge.takes_first(h.app)
+            let told = std.text.join(firsts(h), ",")
+            // Somebody gave Copy Mode another key, and the keyboard app has its own again.
+            for w in mut h.app.windows { w.facts.keys.retain { k => k.1 != "copy-mode" } }
+            h.edge.takes_first(h.app)
+            let after = std.text.join(firsts(h), ",")
+            std.hot.box_put<Held>(handle, move h)
+            std.hot.box_drop<Held>(handle)
+            // The iPhone has Cmd+Shift+C for it: there the key is the pane's, and its view is told nothing.
+            let who = if android { "Android" } else { "the iPhone" }
+            std.test.assert_eq("the key on ${who}", "${does}, typed ${typed}", if android { "copy-mode, typed " } else { "no command, typed 1: " })
+            std.test.assert_eq("told on ${who}", "${told} then ${after}", if android { "ctrl-shift-space then ctrl-shift-space," } else { " then " })
+        }
     }
 }

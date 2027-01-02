@@ -1,0 +1,80 @@
+/// Where OpenCode's background service is found, and what lets phux in there.
+namespace opencode
+
+/// Most bytes of the file that says where it listens.
+priv const MOST_FILE: u64 = 64 * 1024
+
+priv const DOWN: str = "OpenCode's background service is not running"
+priv const UNSAFE: str = "the file of OpenCode's background service is not safe: others can write to it"
+priv const UNREADABLE: str = "the file of OpenCode's background service can't be read"
+priv const ELSE_WHERE: str = "OpenCode's service is not on this computer"
+
+/// Where a service listens now.
+pub struct Found {
+    /// Those to try, in this order.
+    pub addresses: Vec<std.sys.SocketAddr>,
+    /// With the port.
+    pub host: str,
+    /// The line of a request that lets phux in. It holds the password.
+    pub lets_in: str,
+}
+
+/// The file that says it, as the agent has these variables.
+priv fn service_file(state: Option<str>, home: Option<str>) -> Option<str> {
+    if state is .Some(dir) { if dir.starts_with("/") { return .Some("$dir/opencode/service.json") } }
+    .Some("${some(home?)?}/.local/state/opencode/service.json")
+}
+
+/// It is read for each request anew, as the service writes another one when it starts again.
+pub fn found(file: str) -> Found needs { Io } fails { Failed } {
+    let v = std.json.Value.parse(trusted(file)?) ?? { fail .NotSent(UNREADABLE) }
+    let .Some(url) = text_in(v, "url") else { fail .NotSent(UNREADABLE) }
+    if number_in(v, "pid") is .Some(pid) { if is_gone(pid) { fail .NotSent(DOWN) } }
+    let .Some((host, port)) = on_loopback(url) else { fail .NotSent(ELSE_WHERE) }
+    let lets_in = if text_in(v, "password") is .Some(password) { "authorization: Basic ${std.enc.base64_str(std.bytes.of_str("opencode:$password"), .Standard)}\r\n" } else { "" }
+    Found { addresses: addresses(host, port), host: "$host:$port", lets_in }
+}
+
+priv fn is_gone(pid: u64) -> bool needs { std.sys.Process } { if (try std.sys.Process.kill(pid, 0)) is .Err(no) { no.code == std.os.ESRCH } else { false } }
+
+/// A file that only this user can have written.
+priv fn trusted(path: str) -> str needs { Io } fails { Failed } {
+    // Without O_NONBLOCK a pipe in its place would hold this up.
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { no => fail .NotSent(if no.code == std.os.ENOENT { DOWN } else { UNREADABLE }) }
+    defer std.os.close_quiet(move fd)
+    let is = fd.fstat() ?? { fail .NotSent(UNREADABLE) }
+    let about = std.sys.stat_meta(is)
+    if about.kind != .File || std.os.current_euid() != Option.Some(std.sys.stat_uid(is)) || about.mode & 0o022 != 0 { fail .NotSent(UNSAFE) }
+    if about.len > MOST_FILE { fail .NotSent(UNREADABLE) }
+    let all = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, 0, MOST_FILE, mut all) ?? { fail .NotSent(UNREADABLE) }
+    all.into_str() ?? { fail .NotSent(UNREADABLE) }
+}
+
+/// The host and the port of a URL that leads to this computer and nowhere else, or the password would go there. An address
+/// has to be written as usual, so that nobody reads another one in it.
+priv fn on_loopback(url: str) -> Option<(str, u16)> {
+    if !url.starts_with("http://") { return .None }
+    let rest = url[7..].clone()
+    if rest.ends_with("/") { rest = rest[..rest.len() - 1].clone() }
+    for odd in ["/", "?", "#", "@", "%"] { if rest.contains(odd) { return .None } }
+    let at = rest.rfind(":") ?? { return .None }
+    let (host, digits) = (rest[..at].lower(), rest[at + 1..].clone())
+    if digits.is_empty() || !std.bytes.of_str(digits).all({ b => b >= '0' && b <= '9' }) { return .None }
+    let port = std.num.parse_u16(digits) ?? { return .None }
+    if port == 0 || !is_loopback(host) { return .None }
+    .Some((host, port))
+}
+
+priv fn is_loopback(host: str) -> bool {
+    if host == "localhost" || host == "[::1]" { return true }
+    let ip = std.sys.Ipv4Addr.parse(host) ?? { return false }
+    host.starts_with("127.") && std.sys.Ipv4Addr.text(ip) == host
+}
+
+priv fn addresses(host: str, port: u16) -> Vec<std.sys.SocketAddr> {
+    if host == "[::1]" { return [std.sys.SocketAddr.localhost_v6(port)] }
+    if host == "localhost" { return [std.sys.SocketAddr.localhost(port), std.sys.SocketAddr.localhost_v6(port)] }
+    let one = std.sys.SocketAddr.parse_ip(host, port) ?? { return [] }
+    [one]
+}

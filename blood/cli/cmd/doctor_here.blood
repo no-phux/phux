@@ -126,39 +126,6 @@ priv fn logs() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     warn("logs", "${detail} — state dir is not writable", "the next crash would leave no log; restore write access with `chmod u+w ${dir}`")
 }
 
-priv fn in_state(variable: str, name: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    std.sys.Env.var(variable) ?? "${place.state_dir()}/${name}"
-}
-
-priv fn is_operators() -> bool needs { std.sys.Env } { std.sys.Env.var("PHUX_WS_TLS_CERT") is .Some(_) || std.sys.Env.var("PHUX_WS_TLS_KEY") is .Some(_) }
-
-priv fn certificate() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let (path, whose) = (in_state("PHUX_WS_TLS_CERT", "remote-cert.pem"), if is_operators() { "operator-supplied" } else { "auto-provisioned" })
-    if may_be(path) { return unseen("remote-cert", "whether the ${whose} certificate at ${path} names this computer's addresses") }
-    warn("remote-cert", "no ${whose} certificate at ${path}",
-        "a running server issues it on its first remote bind (`phux server --ensure`, or restart the service); then run `phux pair` to mint a device token")
-}
-
-priv fn tokens() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let path = in_state("PHUX_WS_TOKENS", "remote-tokens")
-    if may_be(path) { unseen("token-store", "whether the credential store at ${path} loads") } else { pass("token-store", "credential store at ${path} loads") }
-}
-
-priv fn authority() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let path = ca()
-    if may_be(path) { return unseen("workload-authority", "the workload CA at ${path} and its registry") }
-    pass("workload-authority", "no workload CA; mTLS workload authority is not initialized")
-}
-
-priv fn ca() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { in_state("PHUX_WORKLOAD_CA", "workload-ca.pem") }
-
-/// Whether phones, which trust the CA of this computer, can trust the certificate of its server.
-priv fn chain() -> Option<Check> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let path = "${place.state_dir()}/remote-cert.pem"
-    if is_operators() || !may_be(path) || !may_be(ca()) { return .None }
-    .Some(unseen("remote-cert-chain", "whether the server certificate at ${path} chains to the workload CA"))
-}
-
 priv fn identities(k: Result<config.Loaded, config.Trouble>) -> Check needs { phux.Io } {
     let .Ok(l) = k else {
         let why = if k is .Err(e) { e.text() } else { "" }
@@ -194,11 +161,4 @@ priv fn identities_of(all: Vec<config.RemoteConfigEntry>) -> Check needs { phux.
     }
     let .Some(end) = first else { return pass("client-certs", "no remote presents an enrolled workload client certificate") }
     pass("client-certs", "${if count == 1 { "1 remote presents" } else { "${count} remotes present" }} a workload client certificate; the first expires ${phux.cert.date(end)}")
-}
-
-/// It speaks only when a certificate for browsers is asked for, or may be.
-priv fn browser(k: Result<config.Loaded, config.Trouble>) -> Option<Check> {
-    let .Ok(l) = k else { return .None }
-    if l.config.browser.certificate is .None { return .None }
-    .Some(unseen("browser-cert", "whether browsers get a certificate"))
 }

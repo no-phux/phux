@@ -1,0 +1,225 @@
+/// Protocol 2 host/session views, terminal view streams, cuts, output, resize, and input handlers.
+namespace live
+
+pub fn Server.on_host_read(mut s: Server, request: u32) {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_u64("live", s.host_live)
+    w.field_str("opens", "work")
+    w.key("sessions")
+    w.begin_array()
+    for i in 0..s.sessions.len() { s.write_line(mut w, i) }
+    w.end_array()
+    w.key("clients")
+    w.begin_array()
+    if s.active_session is .Some(sk) {
+        w.begin_object()
+        w.key("client")
+        w.begin_object()
+        w.field_u64("id", CLIENT_ID)
+        w.end_object()
+        w.field_str("session", sk.text())
+        w.end_object()
+    }
+    w.end_array()
+    w.key("hosts")
+    w.begin_array()
+    w.end_array()
+    w.end_object()
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 4, w.view_of())
+    bphux.put_field(mut body, 5, [0])
+    bphux.put_frame(mut s.out, bphux.server.HOST_VIEW, body)
+}
+
+pub fn Server.on_session_read(mut s: Server, body: [u8]) {
+    let request = bphux.uint(body, 1).to_u32()
+    let key = try { bphux.server.Key.of(bphux.field(body, 4) ?? b"")? } catch { std.Malformed { .. } => bphux.server.Key {} }
+    let name = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
+    let idx = s.find_session(key, name) ?? {
+        s.emit_error(request, 102, "no such session")
+        return
+    }
+    let json = s.session_view_json(idx)
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut out, 4, std.bytes.of_str(json))
+    bphux.put_field(mut out, 5, [0])
+    bphux.put_frame(mut s.out, bphux.server.SESSION_VIEW, out)
+}
+
+pub fn Server.on_view_open(mut s: Server, body: [u8]) {
+    let request = bphux.uint(body, 1).to_u32()
+    let at = bphux.field(body, 4) ?? b""
+    if at.len() < 32 { s.emit_error(request, 7, "bad block key"); return }
+    let block = try { bphux.server.Key.of(at[16..32])? } catch { std.Malformed { .. } => { s.emit_error(request, 7, "bad block key"); return } }
+    let .Some(i) = s.pane_index(block) else { s.emit_error(request, 7, "block not found"); return }
+    if bphux.server.sized(bphux.field(body, 7) ?? b"") is .Some((cols, rows)) {
+        s.panes[i].cols = cols
+        s.panes[i].rows = rows
+    }
+    let stream = s.next_stream
+    s.next_stream += 1
+    s.panes[i].stream = stream
+    s.panes[i].cut += 1
+    let cut = s.panes[i].cut
+    let seq = s.panes[i].seq
+    let cols = s.panes[i].cols
+    let rows = s.panes[i].rows
+
+    // 1. VIEW_OPENED
+    let opened = std.bytes.Bytes.new()
+    bphux.put_field(mut opened, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut opened, 2, bphux.be(stream, 8))
+    bphux.put_field(mut opened, 5, std.bytes.of_str(bphux.server.VT))
+    let inputs = std.bytes.Bytes.new()
+    put_word(mut inputs, "terminal.event/1")
+    put_word(mut inputs, "terminal.bytes/1")
+    put_word(mut inputs, "terminal.colors/1")
+    bphux.put_field(mut opened, 7, inputs)
+    bphux.put_frame(mut s.out, bphux.server.VIEW_OPENED, opened)
+
+    // 2. CUT_BEGIN
+    let size = std.bytes.Bytes.new()
+    size.push_u32_be(cols.to_u32())
+    size.push_u32_be(rows.to_u32())
+    size.push_u32_be(0)
+    size.push_str("cells")
+    let begin = std.bytes.Bytes.new()
+    bphux.put_field(mut begin, 2, bphux.be(stream, 8))
+    bphux.put_field(mut begin, 4, bphux.be(cut, 4))
+    bphux.put_field(mut begin, 5, bphux.be(seq, 8))
+    bphux.put_field(mut begin, 6, size)
+    bphux.put_frame(mut s.out, bphux.server.CUT_BEGIN, begin)
+
+    // 3. CUT_CHUNK
+    if !s.panes[i].buf.is_empty() {
+        let chunk = std.bytes.Bytes.new()
+        bphux.put_field(mut chunk, 2, bphux.be(stream, 8))
+        bphux.put_field(mut chunk, 4, bphux.be(cut, 4))
+        bphux.put_field(mut chunk, 5, bphux.be(0, 4))
+        bphux.put_field(mut chunk, 6, s.panes[i].buf.view_of())
+        bphux.put_frame(mut s.out, bphux.server.CUT_CHUNK, chunk)
+    }
+
+    // 4. CUT_READY
+    let ready = std.bytes.Bytes.new()
+    bphux.put_field(mut ready, 2, bphux.be(stream, 8))
+    bphux.put_field(mut ready, 4, bphux.be(cut, 4))
+    bphux.put_frame(mut s.out, bphux.server.CUT_READY, ready)
+}
+
+pub fn Server.on_view_close(mut s: Server, stream: u64) {
+    if s.pane_by_stream(stream) is .Some(i) { s.panes[i].stream = 0 }
+}
+
+pub fn Server.on_resize(mut s: Server, body: [u8]) {
+    let .Some(i) = s.pane_by_stream(bphux.uint(body, 2)) else { return }
+    if bphux.server.sized(bphux.field(body, 4) ?? b"") is .Some((cols, rows)) {
+        s.panes[i].cols = cols
+        s.panes[i].rows = rows
+    }
+}
+
+pub fn Server.on_showing(mut s: Server, body: [u8]) {
+    let sk: Option<bphux.server.Key> = try { .Some(bphux.server.Key.of(bphux.field(body, 4) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    let tk: Option<bphux.server.Key> = try { .Some(bphux.server.Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    let bk: Option<bphux.server.Key> = try { .Some(bphux.server.Key.of(bphux.field(body, 6) ?? b"")?) } catch { std.Malformed { .. } => .None }
+    if sk is .Some(_) { s.active_session = sk }
+    if tk is .Some(_) { s.active_tab = tk }
+    if bk is .Some(_) { s.active_pane = bk }
+    // Clear unseen marks on visible panes.
+    let vis = bphux.field(body, 8) ?? b""
+    let at: u64 = 0
+    while at + 16 <= vis.len() {
+        let k = try { bphux.server.Key.of(vis[at..at + 16])? } catch { std.Malformed { .. } => { break } }
+        at += 16
+        if s.pane_index(k) is .Some(i) {
+            if s.panes[i].unseen is .Some(_) {
+                s.panes[i].unseen = .None
+                let session = s.panes[i].session
+                s.emit_live_event(session, "{\"change\":{\"unseen\":{\"block\":\"${k.text()}\"}}}")
+            }
+        }
+    }
+}
+
+pub fn Server.on_input(mut s: Server, body: [u8], now_ns: u64) {
+    let stream = bphux.uint(body, 2)
+    let act = bphux.uint(body, 5).to_u8()
+    let format = bphux.uint(body, 6)
+    if format != 0 { return }
+    let .Some(i) = s.pane_by_stream(stream) else { return }
+    let ev = bphux.field(body, 7) ?? b""
+    if ev.is_empty() { return }
+    if act == bphux.server.TYPED && ev[0] == 0 {
+        s.decode_key_event(i, ev[1..], now_ns)
+    } else if act == bphux.server.PASTED && ev[0] == 3 {
+        s.decode_paste_event(i, ev[1..], now_ns)
+    }
+}
+
+priv fn Server.decode_key_event(mut s: Server, pane_idx: u64, ev: [u8], now_ns: u64) {
+    let at: u64 = 0
+    try {
+        let press = bphux.read_uint(ev, mut at, 4)?
+        if press == 0 { return }
+        let code = bphux.read_uint(ev, mut at, 4)?.to_u32()
+        let mods = bphux.read_uint(ev, mut at, 2)?.to_u16()
+        let _ = bphux.read_uint(ev, mut at, 2)?
+        let _ = bphux.read_uint(ev, mut at, 1)?
+        let text = if bphux.read_some(ev, mut at)? { bphux.read_text(ev, mut at)? } else { "" }
+        let unshifted: u32 = if bphux.read_some(ev, mut at)? { bphux.read_uint(ev, mut at, 4)?.to_u32() } else { 0 }
+        s.handle_key(pane_idx, code, mods, text, unshifted, now_ns)
+    } catch { std.Malformed { .. } => s.log_event("input_err", "{\"kind\":\"key\"}") }
+}
+
+priv fn Server.decode_paste_event(mut s: Server, pane_idx: u64, ev: [u8], now_ns: u64) {
+    let at: u64 = 0
+    try {
+        let _ = bphux.read_uint(ev, mut at, 1)?
+        let text = bphux.read_text(ev, mut at)?
+        s.handle_paste(pane_idx, text, now_ns)
+    } catch { std.Malformed { .. } => s.log_event("input_err", "{\"kind\":\"paste\"}") }
+}
+
+pub fn Server.on_ask_answer(mut s: Server, body: [u8], now_ns: u64) {
+    let request = bphux.uint(body, 1).to_u32()
+    let at = bphux.field(body, 4) ?? b""
+    let ask_id = std.text.from_utf8_lossy(bphux.field(body, 5) ?? b"")
+    let reply = std.text.from_utf8_lossy(bphux.field(body, 8) ?? b"")
+    if at.len() < 32 { s.emit_error(request, 7, "bad block key"); return }
+    let block = try { bphux.server.Key.of(at[16..32])? } catch { std.Malformed { .. } => { s.emit_error(request, 7, "bad block key"); return } }
+    let .Some(i) = s.pane_index(block) else { s.emit_error(request, 7, "pane not found"); return }
+    // Acknowledge verdict = 1 (Taken).
+    let ans = std.bytes.Bytes.new()
+    bphux.put_field(mut ans, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut ans, 4, bphux.be(1, 1))
+    bphux.put_frame(mut s.out, bphux.server.ANSWERED, ans)
+    s.resolve_agent_ask(i, ask_id, reply, now_ns)
+}
+
+/// Appends raw ANSI/VT bytes to a pane's buffer and streams an `OUTPUT` frame if its view is open.
+pub fn Server.write_pane(mut s: Server, pane_idx: u64, text: str) {
+    if pane_idx >= s.panes.len() || text.is_empty() { return }
+    let bytes = std.bytes.of_str(text)
+    s.panes[pane_idx].buf.push_bytes(bytes)
+    // Trim very old scrollback if buffer grows huge.
+    if s.panes[pane_idx].buf.len() > 65536 {
+        let kept = s.panes[pane_idx].buf.view_of()[s.panes[pane_idx].buf.len() - 49152..].to_vec()
+        s.panes[pane_idx].buf.clear()
+        s.panes[pane_idx].buf.push_bytes(kept)
+    }
+    s.panes[pane_idx].seq += 1
+    let stream = s.panes[pane_idx].stream
+    if stream == 0 { return }
+    let cut = s.panes[pane_idx].cut
+    let seq = s.panes[pane_idx].seq
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 2, bphux.be(stream, 8))
+    bphux.put_field(mut out, 4, bphux.be(cut, 4))
+    bphux.put_field(mut out, 5, bphux.be(seq, 8))
+    bphux.put_field(mut out, 6, bytes)
+    bphux.put_frame(mut s.out, bphux.server.OUTPUT, out)
+}

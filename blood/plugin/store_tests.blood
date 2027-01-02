@@ -1,5 +1,11 @@
 namespace plugin
 
+test "an older server lacks what came after it" {
+    assert own_here(.None, "2.3.0").contains("mission") && own_here(.Some("2.3.0"), "2.3.0").contains("mission") && own_here(.Some("2.4.0"), "2.3.0").contains("mission")
+    let old = own_here(.Some("2.2.2"), "2.3.0")
+    assert !old.contains("mission") && !old.contains("omarchy") && old.contains("browser") && old.contains("teleport")
+}
+
 test "what phux brings along is put where its contents say, once" {
     provide { std.sys.Host, std.os.Libc, Carried } {
         let dir = std.test.TempDir.new()?

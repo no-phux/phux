@@ -1,0 +1,36 @@
+/// The checks that only the edge can make: of certificates, of who may come in, and by a dial.
+namespace phux.doctor
+
+@derive(std.Json)
+priv struct Checked { checks: Vec<Check> }
+
+/// Each once, by its name. `dials` also asks whether a packet from elsewhere would arrive.
+priv fn by_edge(h: Heard, dials: bool) -> Vec<Check> needs { phux.Io } {
+    let words: Vec<str> = ["doctor"]
+    if dials { words.append_cloned(["--wss", h.wss() ?? "unknown"]) }
+    match try phux.there.edge_says(words) {
+        .Ok(said) => if (try std.json.decode<Checked>(said.encode())) is .Ok(all) { all.checks } else { unchecked("it answered what this phux can't read", dials) },
+        .Err(no) => unchecked(no.message, dials),
+    }
+}
+
+/// What can not be seen is no pass.
+pub fn unchecked(why: str, dials: bool) -> Vec<Check> {
+    let names: Vec<str> = ["remote-cert", "token-store", "workload-authority"]
+    if dials { names.push("remote-reachable") }
+    [warn(name, "phux-edge did not check it: ${why}", "install phux again") for name in names]
+}
+
+/// Those with these names, in the order of the names.
+pub fn of(all: Vec<Check>, names: Vec<str>) -> Vec<Check> {
+    let out: Vec<Check> = []
+    for name in names { for c in all { if c.name == name { out.push(c.clone()) } } }
+    out
+}
+
+pub fn loads(all: Vec<Check>) -> bool { all.any({ c => c.name == "token-store" && c.status == "pass" }) }
+
+priv fn Heard.wss(h: Heard) -> Option<str> {
+    for s in h.listeners ?? [] { if s.transport == "wss" { return s.addr.clone() } }
+    .None
+}

@@ -59,6 +59,14 @@ pub fn Rules.first_tells(r: Rules) -> Vec<Tell> {
 /// For the process after this one.
 pub fn Rules.left(r: Rules) -> str { if r.is_unknown { "null" } else { r.now.left() } }
 
+/// What a person set that does nothing. Nothing of a file that can't be read: that is told already.
+pub fn without_effect(path: str) -> Option<str> needs { std.sys.Fs } {
+    if path.is_empty() { return .None }
+    let keys = (config.load_file(path, config.Limits {}) ?? { return .None }).joined.without_effect()
+    if keys.is_empty() { return .None }
+    .Some("config.toml sets what the server does nothing with: ${std.text.join(keys, ", ")}. `phux config check` says what to do instead")
+}
+
 /// For a thread that may wait for the disk.
 pub fn read_rules(path: str) -> config.Config needs { std.sys.Fs } fails { Refused } {
     (config.load_file(path, config.Limits {}) catch { no => fail refused(no.text()) }).config
@@ -75,45 +83,51 @@ pub fn Host.rereads_now(mut h: Host) -> Option<str> {
     .Some(h.rules.path.clone())
 }
 
-/// What these settings are about counts from now on. While they are wrong nothing changes.
+/// Settings that could be read, while the edge is asked whether it can go by them too.
+pub struct Weighed { number: u32, new: config.Config, calls: Vec<u32> }
+
+/// What these settings are about counts from when the edge, which reads them by itself, can go by them too. While they are
+/// wrong nothing changes.
 pub fn Host.took_rules(mut h: Host, read: Result<config.Config, Refused>) {
     let calls = std.mem.take(mut h.read_for) ?? []
     match read {
-        .Err(no) => {
-            h.starts.tells.push(.Unread(no.why.clone()))
-            if calls.is_empty() { h.notes.push("the settings stay as they were: ${no.why}") }
-            for number in calls { h.answered(number, .Err(failed_as(.Refused, no.why))) }
-        },
-        .Ok(new) => {
-            let is = config.reread(h.rules.boot, h.rules.now, new)
-            h.rules = Rules { now: new.clone(), unread: .None, is_unknown: false, ..h.rules.clone() }
-            h.follows_rules()
-            h.starts.tells.push(.Follow(new.clone()))
-            let said = std.json.encode(Reloaded { changed: is.changed.clone(), waiting: is.waiting.clone() })
-            for number in calls { h.rereads_edge(number, said) }
-            if calls.is_empty() { h.rereads_edge(NOBODY, said) }
-            h.say_changed(.Host, RELOADED, .Some(h.at.n))
-        },
+        .Err(no) => h.keeps_rules(no.why, calls),
+        .Ok(new) => if h.edge.can_be_asked() {
+            h.weighs += 1
+            let number = 0xffff_ffff - h.weighs % 0xffff
+            h.weighed.push(Weighed { number, new: new.clone(), calls })
+            h.edge.asks.push((number, .Config))
+        } else { h.goes_by(new, calls) },
     }
 }
 
-/// The number of no call.
-priv const NOBODY: u32 = 0xffff_ffff
-
-/// The edge has settings of its own, and reads them again before anybody hears that it is done.
-priv fn Host.rereads_edge(mut h: Host, number: u32, said: str) {
-    if !h.edge.can_be_asked() { return h.answered(number, .Ok(json_of(said))) }
-    h.reread.push((number, said.clone()))
-    h.edge.asks.push((number, .Config))
+/// The edge can go by the settings that it was asked for with that number, or says why not. One that is gone reads them when
+/// the next one starts. What was read before and is not answered yet is not asked for any more.
+pub fn Host.weighed_by_edge(mut h: Host, number: u32, why: Option<str>) {
+    let n = h.weighed.find_index({ one => one.number == number }) ?? { return }
+    let new = h.weighed[n].new.clone()
+    let calls: Vec<u32> = []
+    for one in h.weighed[..n + 1] { calls.append_cloned(one.calls) }
+    h.weighed = h.weighed[n + 1..].to_vec()
+    if why is .Some(no) { h.keeps_rules(no, calls) } else { h.goes_by(new, calls) }
 }
 
-/// What the settings of this server became, for a call that waited for the edge.
-pub fn Host.was_reread(mut h: Host, number: u32) -> str {
-    let n = h.reread.find_index({ one => one.0 == number }) ?? { return NOTHING_CHANGED }
-    (h.reread.remove(n) ?? { return NOTHING_CHANGED }).1
+priv fn Host.keeps_rules(mut h: Host, why: str, calls: Vec<u32>) {
+    h.starts.tells.push(.Unread(why.clone()))
+    if calls.is_empty() { h.notes.push("the settings stay as they were: $why") }
+    for number in calls { h.answered(number, .Err(failed_as(.Refused, why))) }
 }
 
-priv const NOTHING_CHANGED: str = "{\"changed\":[],\"waiting\":[]}"
+priv fn Host.goes_by(mut h: Host, new: config.Config, calls: Vec<u32>) {
+    let is = config.reread(h.rules.boot, h.rules.now, new)
+    h.rules = Rules { now: new.clone(), unread: .None, is_unknown: false, ..h.rules.clone() }
+    h.has_new_rules = true
+    h.follows_rules()
+    h.starts.tells.push(.Follow(new.clone()))
+    let said = std.json.encode(Reloaded { changed: is.changed.clone(), waiting: is.waiting.clone() })
+    for number in calls { h.answered(number, .Ok(json_of(said))) }
+    h.say_changed(.Host, RELOADED, .Some(h.at.n))
+}
 
 /// What the host itself takes from them.
 pub fn Host.follows_rules(mut h: Host) {

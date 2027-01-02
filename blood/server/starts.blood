@@ -90,6 +90,11 @@ pub fn Host.opens_of(h: Host, name: wire.CreatorName) -> Vec<wire.Opens> { if h.
 
 pub fn Host.openers(h: Host) -> Vec<wire.CreatorName> { [o.name.clone() for o in h.starts.offers if !o.opens.is_empty()] }
 
+/// Who can open something before it ever ran, each with what it says of itself if that is known.
+pub fn Host.first_lines(h: Host) -> Vec<(wire.CreatorName, Option<wire.Declaration>)> {
+    [(o.name.clone(), o.declares.clone()) for o in h.starts.offers if !o.opens.is_empty() || o.says_it_opens()]
+}
+
 /// The plugins of the settings are others now. What nobody names any more ends, and its blocks with it.
 pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
     let all = offers.clone()

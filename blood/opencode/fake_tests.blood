@@ -1,0 +1,203 @@
+/// A service that answers as OpenCode does, and what phux sees of a talk with an agent there: what the talk says is read
+/// by the side of phux that is real (`agents.TalkSpeaks`). Time goes on only when somebody waits.
+namespace opencode
+
+pub const ROOT: str = "ses_1"
+pub const THERE: str = "GET /session/ses_1"
+pub const NEWEST: str = "/session/ses_1/message?order=desc&limit=20"
+
+/// What the service has.
+pub struct World {
+    /// What it answers, by the method and the path below `/api`. An answer of over 32 MiB is only said to be that.
+    pub answers: std.BTreeMap<str, (u16, str)> = std.BTreeMap.new(),
+    /// What came with a body, and what was done.
+    pub posts: Vec<(str, str)> = [],
+    pub gets: Vec<str> = [],
+    /// So many posts are done and get no answer.
+    pub cuts: u64 = 0,
+    /// It does not run, or another password is right.
+    pub is_down: bool = false,
+    pub is_shut: bool = false,
+    /// The first text of each message.
+    pub texts: std.BTreeMap<str, str> = std.BTreeMap.new(),
+    pub said: Vec<str> = [],
+    pub time: u64 = 1_000,
+    /// How long it takes for each answer.
+    pub slow: u64 = 0,
+}
+
+/// JSON that is easier to read: `'` stands for `"`.
+pub fn j(text: str) -> str { text.replace("'", "\"") }
+
+pub fn world() -> std.sync.Shared<std.sync.Mutex<World>> {
+    let w = World {}
+    for (path, answer) in [
+        ("/info", "{'version':'2.6.7'}"), ("/session/ses_1", SESSION), ("/session/active", "{'data':{}}"), ("/session/ses_1/permission", "{'data':[]}"),
+        ("/session/ses_1/form", "{'data':[]}"), ("/session/ses_1/inbox", "{'data':[]}"), (NEWEST, "{'data':[],'cursor':{}}"),
+    ] { let _ = w.answers.insert("GET $path", (200, j(answer))) }
+    std.sync.Shared.new_mutex<World>(move w)
+}
+
+pub const SESSION: str = "{'data':{'id':'ses_1','title':'A talk','location':{'directory':'/a'}}}"
+
+pub fn answers(w: std.sync.Shared<std.sync.Mutex<World>>, asked: str, status: u16, answer: str) { std.sync.Shared.with_mutex<World, ()>(w, |mut o: World| { let _ = o.answers.insert(asked.clone(), (status, j(answer))) }) }
+pub fn has(w: std.sync.Shared<std.sync.Mutex<World>>, path: str, answer: str) { answers(w, "GET $path", 200, answer) }
+pub fn lacks(w: std.sync.Shared<std.sync.Mutex<World>>, asked: str) { std.sync.Shared.with_mutex<World, ()>(w, |mut o: World| { let _ = o.answers.remove(asked) }) }
+/// These are its messages, the newest first.
+pub fn says(w: std.sync.Shared<std.sync.Mutex<World>>, messages: str) { has(w, NEWEST, "{'data':[$messages],'cursor':{}}") }
+pub fn posts(w: std.sync.Shared<std.sync.Mutex<World>>) -> Vec<(str, str)> { std.sync.Shared.with_mutex<World, Vec<(str, str)>>(w, |mut o: World| -> Vec<(str, str)> { o.posts.clone() }) }
+pub fn paths(w: std.sync.Shared<std.sync.Mutex<World>>) -> Vec<str> { [path.clone() for (path, _) in posts(w)] }
+pub fn change(w: std.sync.Shared<std.sync.Mutex<World>>, how: |mut World| -> ()) { std.sync.Shared.with_mutex<World, ()>(w, how) }
+
+priv fn event_line(kind: str, session: str, more: str) -> str { j("{'id':'evt_1','type':'$kind','data':{'sessionID':'$session'$more}}") }
+
+/// What it does when the test does not say what it answers. Those who listen hear when the session comes or goes.
+priv fn World.does(mut o: World, mut wires: Wires, asked: str, body: str) -> (u16, str) {
+    let is_there = o.answers.get_cloned(THERE) is .Some(_)
+    if asked == "POST /session" {
+        let _ = o.answers.insert(THERE.clone(), (200, j(SESSION)))
+        if !is_there { wires.heard.push(.Event(event_line("session.created", ROOT, ""))) }
+        return (200, j(SESSION))
+    }
+    if asked == "DELETE /session/ses_1" {
+        let _ = o.answers.remove(THERE)
+        wires.heard.push(.Event(event_line("session.deleted", ROOT, "")))
+        return (204, "")
+    }
+    if asked == "POST /session/ses_1/prompt" && is_there {
+        let v = std.json.Value.parse(body) ?? std.json.Value.Null
+        let (id, text) = (text_in(v, "id") ?? "", text_in(v, "text") ?? "")
+        if o.texts.get_cloned(id) is .None { let _ = o.texts.insert(id.clone(), text) }
+        return (200, "{\"data\":{\"id\":\"$id\",\"payload\":{\"text\":${quoted(o.texts.get_cloned(id) ?? "")}}}}")
+    }
+    (404, j("{'message':'nothing is there'}"))
+}
+
+priv fn World.ask(mut o: World, mut wires: Wires, how: str, path: str, body: str) -> Result<str, Failed> {
+    if o.is_down { return .Err(.NotSent(DOWN)) }
+    if o.is_shut { return .Err(refusal(401, "")) }
+    let asked = "$how $path"
+    let (status, answer) = if o.answers.get_cloned(asked) is .Some(known) { known } else { o.does(mut wires, asked, body) }
+    if how == "GET" { o.gets.push(asked) } else {
+        o.posts.push((asked, body.clone()))
+        if o.cuts > 0 { o.cuts -= 1; return .Err(.Lost) }
+    }
+    if answer == "LARGE" { return .Err(.TooLarge) }
+    if status >= 300 { .Err(refusal(status, answer)) } else { .Ok(answer) }
+}
+
+pub layer Fake(w: view std.sync.Shared<std.sync.Mutex<World>>): Far {
+    fn ask(mut wires: Wires, how: str, path: str, body: str, until: u64) -> str fails { Failed } {
+        let (did, came): (Result<str, Failed>, Vec<Heard>) = std.sync.Shared.with_mutex<World, (Result<str, Failed>, Vec<Heard>)>(w, |mut o: World| -> (Result<str, Failed>, Vec<Heard>) {
+            let its = Wires {}
+            o.time += o.slow
+            let did = if o.time > until { Result<str, Failed>.Err(.Lost) } else { o.ask(mut its, how, path, body) }
+            (did, its.heard.clone())
+        })
+        wires.heard.append_cloned(came)
+        did?
+    }
+    fn listens(mut wires: Wires, _until: u64) fails { Failed } {
+        if std.sync.Shared.with_mutex<World, bool>(w, |mut o: World| -> bool { o.is_down }) { fail .NotSent(DOWN) }
+        wires.heard.push(.Event(j("{'type':'server.connected','data':{}}")))
+    }
+    fn hangs_up(mut _wires: Wires) {}
+    fn wait(mut _wires: Wires, until: u64) { std.sync.Shared.with_mutex<World, ()>(w, |mut o: World| { o.time = std.num.max(o.time, until) }) }
+    fn says(mut _wires: Wires, line: str) { std.sync.Shared.with_mutex<World, ()>(w, |mut o: World| { o.said.push(line.clone()) }) }
+    fn now() -> u64 { std.sync.Shared.with_mutex<World, u64>(w, |mut o: World| -> u64 { o.time }) }
+}
+
+// ---- Phux ----
+
+/// What phux sees.
+pub struct Sees {
+    pub t: Talk = Talk {},
+    pub phux: agents.TalkSpeaks,
+    /// How often it loaded.
+    pub loads: u64 = 0,
+    pub asked: Vec<std.json.Value> = [],
+    pub done: Vec<(u64, Result<str, agents.TalkNo>)> = [],
+    /// Why it is over.
+    pub over: Option<str> = .None,
+    /// One word for each of the last lines.
+    pub news: Vec<str> = [],
+}
+
+/// One that is not there yet when it is `fresh`.
+pub fn sees(fresh: bool = false) -> Sees {
+    let new = agents.NewTalk { id: ROOT, directory: "/work", agent: "build", model: agents.TalkModel { provider: "here", id: "m", variant: .Some("high") } }
+    let about = if fresh { agents.SessionAbout { provider: "opencode", fresh: .Some(new) } } else { agents.SessionAbout { provider: "opencode", native_id: .Some(ROOT) } }
+    let s = Sees { phux: agents.TalkSpeaks.new(about, "/work") }
+    s.t.wires.lines.push(Line { text: agents.acp_begins("1"), at: 0 })
+    s
+}
+
+pub fn Sees.gives(mut s: Sees, line: str) needs { Far } { s.t.wires.lines.push(Line { text: line.clone(), at: Far.now() }) }
+
+/// All that is to do now is done, and phux knows of it.
+pub fn Sees.goes(mut s: Sees, w: std.sync.Shared<std.sync.Mutex<World>>) needs { Far } {
+    while true {
+        let _ = s.t.turn()
+        let lines = std.sync.Shared.with_mutex<World, Vec<str>>(w, |mut o: World| -> Vec<str> { std.mem.take(mut o.said) })
+        if lines.is_empty() { return }
+        for line in lines { s.hears(line) }
+    }
+}
+
+priv fn Sees.hears(mut s: Sees, line: str) needs { Far } {
+    if s.over is .Some(_) { return }
+    match try s.phux.hears(std.bytes.of_str(line)) {
+        .Ok(heard) => match heard {
+            .Load => { s.loads += 1; let loads = s.phux.loads(); s.gives(loads) },
+            .Asks(all) => { s.news.push("questions"); s.asked = [one.clone() for one in items_in(std.json.Value.parse("{\"all\":${all.encode()}}") ?? std.json.Value.Null, "all")] },
+            .Done(n, .Ok(v)) => s.done.push((n, .Ok(v.encode()))),
+            .Done(n, .Err(no)) => s.done.push((n, .Err(no.clone()))),
+            _ => s.news.push("line"),
+        },
+        .Err(over) => { s.over = .Some(over.says ?? over.why) },
+    }
+}
+
+/// Something happens in a session.
+pub fn Sees.event(mut s: Sees, kind: str, session: str, more: str = "") { s.t.wires.heard.push(.Event(event_line(kind, session, more))) }
+
+/// What became of the last that was wanted.
+pub fn Sees.last(s: Sees) -> str {
+    let (_, how) = s.done[s.done.len() - 1].clone()
+    match how { .Ok(v) => v, .Err(no) => "${if no.is_unknown { "unknown" } else { "no" }}: ${no.why}" }
+}
+
+pub fn Sees.tells(mut s: Sees, w: std.sync.Shared<std.sync.Mutex<World>>, operation: u8, text: str) -> str needs { Far } {
+    let line = s.phux.tell(s.done.len() + 2, named_by(operation), text)
+    s.gives(line)
+    s.goes(w)
+    s.last()
+}
+
+/// The name of something that is said. Its bytes are all the same.
+pub fn named_by(operation: u8) -> str { let half = 0x0101_0101_0101_0101 * operation.to_u64(); wire.OperationId { hi: half, lo: half }.text() }
+
+pub fn Sees.stops(mut s: Sees, w: std.sync.Shared<std.sync.Mutex<World>>) -> str needs { Far } { let line = s.phux.stop(s.done.len() + 2); s.gives(line); s.goes(w); s.last() }
+
+pub fn Sees.picks(mut s: Sees, w: std.sync.Shared<std.sync.Mutex<World>>, id: str, choice: str) -> str needs { Far } {
+    let line = s.phux.answer(s.done.len() + 2, id, j("{'choice':{'chosen':['$choice']}}"))
+    s.gives(line)
+    s.goes(w)
+    s.last()
+}
+
+pub fn Sees.state(s: Sees) -> agents.TalkState { s.phux.picture.state.clone() }
+pub fn Sees.why(s: Sees) -> str { s.phux.picture.state.why.clone() ?? "" }
+pub fn Sees.cut(mut s: Sees) -> agents.TalkCut { s.phux.picture.cut() }
+pub fn Sees.titles(s: Sees) -> Vec<str> { [text_in(one, "id") ?? "" for one in s.asked] }
+
+/// The texts of all entries, one that waits in brackets.
+pub fn Sees.texts(mut s: Sees) -> Vec<str> { [if e.queued { "[${e.text}]" } else { e.text.clone() } for e in s.cut().entries] }
+
+pub fn user(id: str, text: str) -> str { "{'id':'$id','type':'user','text':'$text'}" }
+
+/// This session asks to run `ls`, once it is told or read.
+pub fn asks(w: std.sync.Shared<std.sync.Mutex<World>>, session: str, id: str) -> str {
+    has(w, "/session/$session/message/msg_asks", "{'data':{'type':'assistant','content':[{'type':'tool','id':'call_1','name':'shell','state':{'status':'running','input':{'command':'ls','workdir':'/tmp'}}}]}}")
+    "'id':'$id','sessionID':'$session','action':'shell','resources':['ls'],'source':{'type':'tool','messageID':'msg_asks','id':'call_1'}"
+}

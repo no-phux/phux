@@ -1,0 +1,207 @@
+/// Protocol 2 `APPLY` close/undo, rename, tab control, notice, and session operations for `blood/live`.
+namespace live
+
+pub fn Server.apply_close(mut s: Server, request: u32, arg: std.json.Cursor, now_ns: u64) fails { std.json.Bad, std.Malformed } {
+    let target = arg.field("target")?
+    let undo_ms = arg.u64_or("undo_for_ms", 0)?
+    if target.opt_str("block")? is .Some(raw) {
+        let bk = bphux.server.Key.parse(raw)?
+        let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+        let sk = s.panes[pi].session
+        let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+        let alias = s.panes[pi].alias
+        // Prevent closing the very last open pane in the only tab of a session if undo_ms == 0,
+        // or honour undoable close cleanly just like real phux-server.
+        if undo_ms > 0 {
+            let ck = s.fresh_key(9)
+            let close = Close { key: ck, session: sk, target: .Block { key: bk }, until: now_ns / 1_000_000 + undo_ms }
+            s.closes.push(close)
+            s.emit_view_events(si, [change_closing_json(close)])
+            let ver = s.sessions[si].view_ver
+            s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+            s.log_event("close", "{\"pane\":\"@${alias}\",\"undo_ms\":${undo_ms}}")
+            return
+        }
+        s.remove_block_now(si, bk)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("close", "{\"pane\":\"@${alias}\"}")
+        return
+    }
+    if target.opt_str("tab")? is .Some(raw) {
+        let tk = bphux.server.Key.parse(raw)?
+        let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+        let sk = s.sessions[si].key
+        let tab_name = s.sessions[si].tabs[ti].name.clone()
+        if undo_ms > 0 {
+            let ck = s.fresh_key(9)
+            let close = Close { key: ck, session: sk, target: .Tab { key: tk }, until: now_ns / 1_000_000 + undo_ms }
+            s.closes.push(close)
+            s.emit_view_events(si, [change_closing_json(close)])
+            let ver = s.sessions[si].view_ver
+            s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+            s.log_event("close_tab", "{\"tab\":\"${tab_name}\",\"undo_ms\":${undo_ms}}")
+            return
+        }
+        let blocks = s.sessions[si].tabs[ti].layout.blocks()
+        let _ = s.sessions[si].tabs.remove(ti) ?? { return }
+        let changes: Vec<str> = ["{\"change\":{\"tab_gone\":{\"tab\":\"${tk.text()}\"}}}"]
+        for bk in blocks {
+            s.panes.retain { p => p.key != bk }
+            changes.push("{\"change\":{\"block_gone\":{\"block\":\"${bk.text()}\"}}}")
+        }
+        changes.push(s.change_session_json(si))
+        s.emit_view_events(si, changes)
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        s.emit_host_line(si)
+        s.log_event("close_tab", "{\"tab\":\"${tab_name}\"}")
+        return
+    }
+    if target.opt_str("session")? is .Some(raw) {
+        let sk = bphux.server.Key.parse(raw)?
+        let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+        if s.sessions.len() <= 1 { s.emit_error(request, 3, "cannot close last session"); return }
+        let name = s.sessions[si].name.clone()
+        s.emit_view_events(si, ["{\"change\":\"session_gone\"}"])
+        s.panes.retain { p => p.session != sk }
+        s.closes.retain { c => c.session != sk }
+        let _ = s.sessions.remove(si) ?? { return }
+        s.emit_applied(request, .Some(sk), [], [], [])
+        s.emit_host_line_gone(sk)
+        s.log_event("close_session", "{\"session\":\"${name}\"}")
+        return
+    }
+    s.emit_error(request, 2, "bad close target")
+}
+
+priv fn Server.remove_block_now(mut s: Server, si: u64, bk: bphux.server.Key) {
+    let changes: Vec<str> = []
+    if s.find_tab_of_block(bk) is .Some((_, ti)) {
+        let without = s.sessions[si].tabs[ti].layout.without([bk])
+        match move without {
+            .Some(next) => {
+                s.sessions[si].tabs[ti].layout = move next
+                s.sessions[si].tabs[ti].revision += 1
+                changes.push(change_tab_json(s.sessions[si].tabs[ti]))
+            },
+            .None => {
+                let tk = s.sessions[si].tabs[ti].key
+                let _ = s.sessions[si].tabs.remove(ti) ?? { return }
+                changes.push("{\"change\":{\"tab_gone\":{\"tab\":\"${tk.text()}\"}}}")
+                changes.push(s.change_session_json(si))
+            },
+        }
+    }
+    s.panes.retain { p => p.key != bk }
+    changes.push("{\"change\":{\"block_gone\":{\"block\":\"${bk.text()}\"}}}")
+    s.emit_view_events(si, changes)
+}
+
+pub fn Server.apply_undo_close(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let ck = bphux.server.Key.parse(arg.field("close")?.as_str()?)?
+    let .Some(ci) = s.closes.find_index({ c => c.key == ck }) else { s.emit_error(request, 7, "close not found"); return }
+    let sk = s.closes[ci].session
+    let _ = s.closes.remove(ci) ?? { return }
+    let .Some(si) = s.session_index(sk) else { return }
+    s.emit_view_events(si, ["{\"change\":{\"closing_over\":{\"close\":\"${ck.text()}\"}}}"])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("undo_close", "{\"session\":\"${s.sessions[si].name}\"}")
+}
+
+pub fn Server.apply_block_rename(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let bk = bphux.server.Key.parse(arg.field("block")?.as_str()?)?
+    let name = arg.opt_str("name")? ?? ""
+    let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+    let sk = s.panes[pi].session
+    let .Some(si) = s.session_index(sk) else { return }
+    s.panes[pi].name = name.clone()
+    s.panes[pi].revision += 1
+    s.emit_view_events(si, [change_block_json(s.panes[pi])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("rename_pane", "{\"pane\":\"@${s.panes[pi].alias}\",\"name\":${std.json.encode(name)}}")
+}
+
+pub fn Server.apply_tab_rename(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let tk = bphux.server.Key.parse(arg.field("tab")?.as_str()?)?
+    let name = arg.opt_str("name")? ?? ""
+    let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+    s.sessions[si].tabs[ti].name = name.clone()
+    s.sessions[si].tabs[ti].revision += 1
+    let sk = s.sessions[si].key
+    s.emit_view_events(si, [change_tab_json(s.sessions[si].tabs[ti])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.log_event("rename_tab", "{\"name\":${std.json.encode(name)}}")
+}
+
+pub fn Server.apply_session_rename(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let sk = bphux.server.Key.parse(arg.field("session")?.as_str()?)?
+    let name = arg.opt_str("name")? ?? ""
+    let .Some(si) = s.session_index(sk) else { s.emit_error(request, 7, "session not found"); return }
+    if !name.is_empty() { s.sessions[si].name = name.clone() }
+    s.sessions[si].revision += 1
+    s.emit_view_events(si, [s.change_session_json(si)])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+    s.emit_host_line(si)
+    s.log_event("rename_session", "{\"name\":${std.json.encode(name)}}")
+}
+
+pub fn Server.apply_tab_lock(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let tk = bphux.server.Key.parse(arg.field("tab")?.as_str()?)?
+    let locked = arg.field("locked")?.as_bool()?
+    let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+    s.sessions[si].tabs[ti].locked = locked
+    s.sessions[si].tabs[ti].revision += 1
+    let sk = s.sessions[si].key
+    s.emit_view_events(si, [change_tab_json(s.sessions[si].tabs[ti])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+}
+
+pub fn Server.apply_tab_move(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let tk = bphux.server.Key.parse(arg.field("tab")?.as_str()?)?
+    let idx = arg.field("index")?.as_u64()?
+    let .Some((si, ti)) = s.find_tab(tk) else { s.emit_error(request, 7, "tab not found"); return }
+    let tab = s.sessions[si].tabs.remove(ti) ?? { return }
+    let at = std.num.min(idx, s.sessions[si].tabs.len())
+    s.sessions[si].tabs.insert(at, move tab) ?? {}
+    s.sessions[si].revision += 1
+    let sk = s.sessions[si].key
+    s.emit_view_events(si, [s.change_session_json(si)])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+}
+
+pub fn Server.apply_block_notices(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad, std.Malformed } {
+    let bk = bphux.server.Key.parse(arg.field("block")?.as_str()?)?
+    let notices = arg.field("notices")?.as_str()?
+    let .Some(pi) = s.pane_index(bk) else { s.emit_error(request, 7, "pane not found"); return }
+    let sk = s.panes[pi].session
+    let .Some(si) = s.session_index(sk) else { return }
+    s.panes[pi].notices = notices
+    s.panes[pi].revision += 1
+    s.emit_view_events(si, [change_block_json(s.panes[pi])])
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+}
+
+pub fn Server.apply_session_ensure(mut s: Server, request: u32, arg: std.json.Cursor) fails { std.json.Bad } {
+    let raw_name = arg.opt_str("name")? ?? ""
+    let name = if raw_name.is_empty() { "session-${s.sessions.len() + 1}" } else { raw_name }
+    if s.sessions.find_index({ x => x.name == name }) is .Some(si) {
+        let sk = s.sessions[si].key
+        let ver = s.sessions[si].view_ver
+        s.emit_applied(request, .Some(sk), [], [], [(sk, ver)])
+        return
+    }
+    let (sk, tk, bk, si) = s.create_session(name, "~/phux")
+    let ver = s.sessions[si].view_ver
+    s.emit_applied(request, .Some(sk), [bk], [tk], [(sk, ver)])
+    s.emit_host_line(si)
+    s.log_event("session_new", "{\"session\":${std.json.encode(name)}}")
+}

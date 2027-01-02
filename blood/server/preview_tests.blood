@@ -39,10 +39,10 @@ test "only a folder that is gone or in use is none to lock" {
 }
 
 /// The records of a 1.x server, compared with what comes of them.
-priv fn told_of(sessions: Vec<str>, resources: Vec<str>, arrangements: Vec<str>) -> OldReport needs { std.sys.Fs, Bsd } fails { Refused } {
+priv fn told_of(sessions: Vec<str>, resources: Vec<str>, arrangements: Vec<str>, standing: Vec<(str, Vec<str>)> = []) -> OldReport needs { std.sys.Fs, Bsd } fails { Refused } {
     let old = store.OldStore { host: wire.HostKey { hi: 9, lo: 9 }, intake: session_of(0), sessions: [old_session(0, "intake")], resources: resources.clone(), arrangements: arrangements.clone() }
     for one in sessions { old.sessions.push(one.clone()) }
-    compared(old, "/old", [])?
+    compared(old, "/old", standing)?
 }
 
 priv fn kinds_of(r: OldReport) -> Vec<str> { [one.what.clone() for one in r.notes] }
@@ -66,6 +66,16 @@ test "what is not as it was is told" {
         assert r.needs_a_look() && r.before.remote == 2 && r.after.remote == 0
         let text = Preview { outcome: .Look, server: .Copy, unknown: [], rest: [], report: r }.text()
         assert text.contains("Please look at these") && text.contains("No longer there") && text.contains("Changed") && text.contains("started with `phux agent watch`, which") && text.contains(STAYS_THERE) && !text.contains("nothing to do afterwards")
+    }
+}
+
+test "names that change are told, and a session beside the one of the config" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let named = [old_shell(n, 1, n).replace("\"name\":null", "\"name\":$name") for (n, name) in [(1u64, "\"fine\""), (2, "\"zwei\\u0007mal\""), (3, "\"\\u0007\"")]]
+        let r = told_of([old_session(1, "work"), old_session(2, "mail"), old_session(3, "other")], named, [], [("work", ["sh"]), ("mail", ["mutt"])])?
+        assert [one.text.clone() for one in r.notes if one.what == "renamed_block"] == ["@2 is now called \"zweimal\"", "@3 has no name now: nothing in it could be shown"]
+        let beside = [one.text.clone() for one in r.notes if one.what == "not_standing"]
+        assert beside.len() == 2 && beside[0].contains("but holds something") && beside[1].contains("but is empty") && r.needs_a_look()
     }
 }
 

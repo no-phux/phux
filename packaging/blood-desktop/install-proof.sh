@@ -50,7 +50,7 @@ serving_curl "$work/tools/curl"
 cp "$kit/phux" "$work/old/phux"
 [ ! -f "$kit/earlier" ] || cp "$kit/earlier" "$work/old/phux"
 LC_ALL=C perl -pe "s/$old/$new/g" "$kit/phux" >"$work/new/phux"
-[ "$mac" -eq 0 ] || codesign --force --sign - "$work/new/phux" 2>/dev/null
+[ "$mac" -eq 0 ] || codesign --force --options runtime --sign - "$work/new/phux" 2>/dev/null
 chmod 755 "$work"/{old,new}/*
 tar -xzf "$archive" -C "$work/app" --strip-components 1
 check "the archive says which build it is" grep -qx "next.$new" "$work/app/$app/$build"

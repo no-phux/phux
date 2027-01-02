@@ -85,6 +85,31 @@ fn answer(output: &Output) -> Tested<Value> {
     Ok(serde_json::from_str(said.lines().last().ok_or("nothing")?)?)
 }
 
+/// A server that only this computer reaches is not dialed, and nothing is made.
+#[test]
+fn doctor_says_what_is_there() -> Tested {
+    let home = Home::new()?;
+    let Output { stdout, status, .. } = home.edge(&["doctor", "--wss", "127.0.0.1:1"]).output()?;
+    assert!(status.success());
+    let said: Value = serde_json::from_slice(&stdout)?;
+    let checks = said["checks"].as_array().ok_or("no checks")?;
+    let all: Vec<_> = checks
+        .iter()
+        .map(|check| json!([check["name"], check["status"]]))
+        .collect();
+    assert_eq!(
+        json!(all),
+        json!([
+            ["remote-cert", "warn"],
+            ["token-store", "pass"],
+            ["workload-authority", "pass"],
+            ["remote-reachable", "pass"]
+        ])
+    );
+    assert!(!home.0.path().join("state/phux/remote-cert.pem").exists());
+    Ok(())
+}
+
 #[test]
 fn an_address_is_called_or_refused_in_a_line() -> Tested {
     let home = Home::new()?;

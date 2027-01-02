@@ -1,0 +1,254 @@
+/// In-memory Protocol 2 server for the live in-browser phux workspace. Speaks the real wire
+/// protocol that `bphux.state.Core` consumes: `HELLO_OK`, `HOST_VIEW`, `SESSION_VIEW`, `EVENT`,
+/// `APPLIED`, `VIEW_OPENED`, `CUT_BEGIN`/`CUT_CHUNK`/`CUT_READY`, `OUTPUT`, and `ANSWERED`.
+namespace live
+
+priv const HOST_LOCAL: bphux.server.Key = bphux.server.Key { hi: 0x70687578_0001_0001, lo: 1 }
+priv const SERVER_KEY: bphux.server.Key = bphux.server.Key { hi: 0x70687578_0001_0002, lo: 1 }
+priv const CLIENT_ID: u64 = 1
+
+/// What interactive behaviour a pane runs inside the live server.
+@derive(Copy, Eq)
+pub enum PaneKind {
+    Shell,
+    Agent,
+    Events,
+    Remote,
+    Build,
+}
+
+/// One pending question on a pane, matching `bphux.server.Ask`.
+pub struct Ask {
+    pub id: str,
+    pub revision: u64 = 1,
+    pub title: str,
+    pub body: str,
+    pub options: Vec<(str, str, str)> = [],
+}
+
+/// A live block managed by the in-memory server.
+pub struct Pane {
+    pub key: bphux.server.Key,
+    pub alias: u64,
+    pub session: bphux.server.Key,
+    pub name: str,
+    pub title: str,
+    pub directory: str,
+    pub activity: str = "idle",
+    pub agent: str = "",
+    pub foreground: str = "zsh",
+    pub branch: str = "main",
+    pub own_shell: bool = true,
+    pub notices: str = "on",
+    pub detached: str = "",
+    pub popup_client: u64 = 0,
+    pub kind: PaneKind = .Shell,
+    pub ask: Option<Ask> = .None,
+    pub unseen: Option<(str, u64)> = .None,
+    pub created: u64 = 1700000000000,
+    pub revision: u64 = 1,
+    pub cols: u64 = 80,
+    pub rows: u64 = 24,
+    pub stream: u64 = 0,
+    pub cut: u64 = 0,
+    pub seq: u64 = 0,
+    pub buf: std.bytes.Bytes,
+    pub line: str = "",
+    pub history: Vec<str> = [],
+    pub hist_pos: u64 = 0,
+    pub agent_stage: u64 = 0,
+}
+
+/// One tab inside a session.
+pub struct ServerTab {
+    pub key: bphux.server.Key,
+    pub session: bphux.server.Key,
+    pub name: str,
+    pub locked: bool = false,
+    pub layout: bphux.server.Layout,
+    pub revision: u64 = 1,
+}
+
+/// One session on the in-memory server.
+pub struct Session {
+    pub key: bphux.server.Key,
+    pub name: str,
+    pub directory: str,
+    pub tabs: Vec<ServerTab> = [],
+    pub view_ver: u64 = 1,
+    pub live_ver: u64 = 0,
+    pub revision: u64 = 1,
+    pub created: u64 = 1700000000000,
+    pub shown: u64 = 1700000000000,
+}
+
+/// A pending undoable close, matching `bphux.server.Close`.
+@derive(Copy, Eq)
+pub struct Close {
+    pub key: bphux.server.Key,
+    pub session: bphux.server.Key,
+    pub target: bphux.server.Target,
+    pub until: u64,
+}
+
+/// The pure-Blood in-memory Protocol 2 server.
+pub struct Server {
+    pub sessions: Vec<Session> = [],
+    pub panes: Vec<Pane> = [],
+    pub closes: Vec<Close> = [],
+    pub events_pane: bphux.server.Key = bphux.server.Key {},
+    pub active_session: Option<bphux.server.Key> = .None,
+    pub active_tab: Option<bphux.server.Key> = .None,
+    pub active_pane: Option<bphux.server.Key> = .None,
+    pub host_live: u64 = 1,
+    pub next_key: u64 = 100,
+    pub next_alias: u64 = 1,
+    pub next_stream: u64 = 1,
+    pub event_count: u64 = 0,
+    pub subscribed: bool = false,
+    pub out: std.bytes.Bytes,
+}
+
+pub fn Server.new() -> Server {
+    let s = Server { out: std.bytes.Bytes.new() }
+    s.seed_workspace()
+    s
+}
+
+/// Resets per-connection view streams when the in-process client reconnects to another session.
+pub fn Server.reset_connection(mut s: Server) {
+    s.subscribed = false
+    for p in mut s.panes { p.stream = 0 }
+    s.out.clear()
+}
+
+pub fn Server.fresh_key(mut s: Server, tag: u64) -> bphux.server.Key {
+    s.next_key += 1
+    bphux.server.Key { hi: 0x70687578_0000_0000 | tag, lo: s.next_key }
+}
+
+pub fn Server.fresh_alias(mut s: Server) -> u64 {
+    let id = s.next_alias
+    s.next_alias += 1
+    id
+}
+
+/// Handles one complete Protocol 2 frame from the client (`kind` + `body`).
+pub fn Server.receive(mut s: Server, kind: u8, body: [u8], now_ns: u64) {
+    if kind == bphux.HELLO { s.on_hello(); return }
+    if kind == bphux.PING { bphux.pong(mut s.out, bphux.uint(body, 1)); return }
+    if kind == bphux.DETACH { s.emit_detached(0); return }
+    if kind == bphux.server.SUBSCRIBE { s.subscribed = true; return }
+    if kind == bphux.server.HOST_READ { s.on_host_read(bphux.uint(body, 1).to_u32()); return }
+    if kind == bphux.server.SESSION_READ { s.on_session_read(body); return }
+    if kind == bphux.server.VIEW_OPEN { s.on_view_open(body); return }
+    if kind == bphux.server.VIEW_CLOSE { s.on_view_close(bphux.uint(body, 2)); return }
+    if kind == bphux.server.RESIZE { s.on_resize(body); return }
+    if kind == bphux.server.SHOWING { s.on_showing(body); return }
+    if kind == bphux.server.INPUT { s.on_input(body, now_ns); return }
+    if kind == bphux.server.APPLY { s.on_apply(body, now_ns); return }
+    if kind == bphux.server.ASK_ANSWER { s.on_ask_answer(body, now_ns); return }
+    if kind == bphux.server.CREATORS_READ { s.on_creators_read(bphux.uint(body, 1).to_u32()); return }
+    if kind == bphux.server.SIZE_CLAIM || kind == bphux.server.LEASE_CLAIM || kind == bphux.server.BLOCK_CALL {
+        s.emit_done(bphux.uint(body, 1).to_u32())
+        return
+    }
+    if kind == bphux.server.BLOCK_READ { s.on_block_read(bphux.uint(body, 1).to_u32()); return }
+}
+
+// --- Workspace lookups, logging, and summary ---
+
+pub fn Server.find_session(s: Server, key: bphux.server.Key, name: str) -> Option<u64> {
+    if key != (bphux.server.Key {}) {
+        for i in 0..s.sessions.len() { if s.sessions[i].key == key { return .Some(i) } }
+        return .None
+    }
+    if !name.is_empty() {
+        for i in 0..s.sessions.len() { if s.sessions[i].name == name { return .Some(i) } }
+        return .None
+    }
+    if !s.sessions.is_empty() { .Some(0) } else { .None }
+}
+
+pub fn Server.session_index(s: Server, key: bphux.server.Key) -> Option<u64> {
+    s.sessions.find_index { x => x.key == key }
+}
+
+pub fn Server.pane_index(s: Server, key: bphux.server.Key) -> Option<u64> {
+    s.panes.find_index { p => p.key == key }
+}
+
+pub fn Server.pane_by_stream(s: Server, stream: u64) -> Option<u64> {
+    if stream == 0 { return .None }
+    s.panes.find_index { p => p.stream == stream }
+}
+
+pub fn Server.find_tab_of_block(s: Server, block: bphux.server.Key) -> Option<(u64, u64)> {
+    for si in 0..s.sessions.len() {
+        for ti in 0..s.sessions[si].tabs.len() {
+            if s.sessions[si].tabs[ti].layout.holds(block) { return .Some((si, ti)) }
+        }
+    }
+    .None
+}
+
+pub fn Server.find_tab(s: Server, tab: bphux.server.Key) -> Option<(u64, u64)> {
+    for si in 0..s.sessions.len() {
+        for ti in 0..s.sessions[si].tabs.len() {
+            if s.sessions[si].tabs[ti].key == tab { return .Some((si, ti)) }
+        }
+    }
+    .None
+}
+
+/// Logs a structured Protocol 2 / mux event line into the live `events` inspector pane.
+pub fn Server.log_event(mut s: Server, verb: str, detail_json: str) {
+    s.event_count += 1
+    let .Some(i) = s.pane_index(s.events_pane) else { return }
+    let seq = s.event_count
+    let pad = if seq < 10 { "00${seq}" } else if seq < 100 { "0${seq}" } else { "${seq}" }
+    let line = "\x1b[2m#${pad}\x1b[0m \x1b[36m${verb}\x1b[0m \x1b[38;5;248m${detail_json}\x1b[0m\r\n"
+    s.write_pane(i, line)
+}
+
+/// Creates a new session with a single interactive shell tab and returns `(session_key, tab_key, block_key, session_idx)`.
+pub fn Server.create_session(mut s: Server, name: str, directory: str) -> (bphux.server.Key, bphux.server.Key, bphux.server.Key, u64) {
+    let sk = s.fresh_key(1)
+    let tk = s.fresh_key(2)
+    let pane = s.new_shell_pane(sk, "shell", directory)
+    let bk = pane.key
+    s.panes.push(move pane)
+    let tab = ServerTab { key: tk, session: sk, name: "main", layout: .Leaf { stack: bphux.server.Stack { blocks: [bk], front: 0 } } }
+    let created = 1700000000000 + s.sessions.len() * 1000
+    s.sessions.push(Session { key: sk, name: name.clone(), directory: directory.clone(), tabs: [move tab], created, shown: created })
+    let si = s.sessions.len() - 1
+    (sk, tk, bk, si)
+}
+
+/// Compact JSON summary for the host page's minimal chrome.
+pub fn Server.summary_json(s: Server) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    let active_name = ""
+    if s.active_session is .Some(sk) {
+        if s.session_index(sk) is .Some(si) { active_name = s.sessions[si].name.clone() }
+    } else if !s.sessions.is_empty() {
+        active_name = s.sessions[0].name.clone()
+    }
+    w.field_str("active_session", active_name)
+    w.field_u64("events", s.event_count)
+    w.key("sessions")
+    w.begin_array()
+    for sess in s.sessions {
+        let panes: u64 = 0
+        for p in s.panes { if p.session == sess.key { panes += 1 } }
+        w.begin_object()
+        w.field_str("name", sess.name)
+        w.field_u64("tabs", sess.tabs.len())
+        w.field_u64("panes", panes)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    w.finish()
+}

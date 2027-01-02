@@ -3,7 +3,7 @@ namespace phux.cfg
 
 /// Execute one locally configured plugin action on this machine
 @derive(phux.Verb)
-@phux.Verb(name: "run", tool: "acts", tool_name: "phux_plugin_action", any_exit: true, schema: r#"{"properties":{"socket":null}}"#,
+@phux.Verb(name: "run", tool: "acts", tool_name: "phux_plugin_action", any_exit: true, alone: true, schema: r#"{"properties":{"socket":null}}"#,
     says: "Execute one locally configured plugin action on this machine. Runs argv directly from the plugin root; target facts never select a server or grant credentials.")
 pub struct Run {
     /// Configured plugin id.

@@ -1,16 +1,29 @@
 /// Which rows the sheet has now, and what each of them says.
 namespace desk.settings
 
-/// The rows now: who had the old app has one more.
-priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+/// The rows now: who had the old app has one more, at the end of General.
+priv fn all_rows(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
     let rows = sheet(mac, hand)
-    if !came(s).is_empty() { rows.push("old") }
+    rows.retain { r => if builtin_name(r) is .Some(name) { s.has_builtin(name) } else { true } }
+    if !came(s).is_empty() {
+        if rows.find_index({ r => r == "group-plugins" }) is .Some(at) {
+            rows.insert(at, "old") ?? {}
+        } else {
+            rows.push("old")
+        }
+    }
+    rows
+}
+
+/// Those of them that are shown: all, or what was searched for.
+priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+    let rows = all_rows(s, mac, hand)
     let query = s.query.trim().lower()
     if !query.is_empty() { rows.retain { name => !is_group(name) && matches_setting(name, query) } }
     rows
 }
 
-priv const SEARCH_TERMS: [(str, str); 18] = [
+priv const SEARCH_TERMS: [(str, str); 29] = [
     ("pane-material", "classic glass translucent"),
     ("repeat", "key repeat keyboard press and hold accent menu"),
     ("motion", "animations smoothness reduce motion"),
@@ -29,6 +42,17 @@ priv const SEARCH_TERMS: [(str, str); 18] = [
     ("laser", "laser beam streak cursor trail shader lazer"),
     ("lightning", "lightning bolt thunder electric cursor trail shader lazer"),
     ("laser-strength", "laser trail strength lazer intensity"),
+    ("plugin-browser", "builtin plugin feature flag web page html tile"),
+    ("plugin-opencode-talk", "builtin plugin feature flag chat conversation agent"),
+    ("plugin-teleport", "builtin plugin feature flag drag move session host transfer remote"),
+    ("plugin-mission", "builtin plugin feature flag missions board goals tasks"),
+    ("plugin-continuum", "builtin plugin feature flag autosave restore workspace layout"),
+    ("plugin-agent-tools", "builtin plugin feature flag launch agents integrations"),
+    ("plugin-agent-stats", "builtin plugin feature flag completed tasks metrics"),
+    ("plugin-host-stats", "builtin plugin feature flag cpu load memory swap disk"),
+    ("plugin-usage", "builtin plugin feature flag plan limits quota vendor"),
+    ("plugin-omarchy", "builtin plugin feature flag hyprland linux desktop"),
+    ("manage-plugins", "plugins extensions lua permissions custom installed"),
 ]
 
 priv fn matches_setting(name: str, query: str) -> bool {
@@ -38,6 +62,7 @@ priv fn matches_setting(name: str, query: str) -> bool {
 }
 
 pub fn value_of(name: str, read: Read, mac: bool) -> str {
+    if builtin_name(name) is .Some(id) { return if read.builtin_managed(id) { "In config" } else { on_off(read.builtin_on(id)) } }
     match name {
         "theme" | "font" | "size" | "pane-material" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
         "cursor" | "rounded" | "laser" | "lightning" | "laser-strength" | "cursor-motion" => cursor_value(name, read),
@@ -98,6 +123,7 @@ priv fn general_value(name: str, read: Read, mac: bool) -> str {
         "quick" => if quick_key(read, mac) is .Some(k) { k.shown(mac) } else { "Off" },
         "awake" => awake_value(read.awake),
         "start" => if read.start is .Home { "A shell at home" } else { "What you had" },
+        "manage-plugins" => "Manage",
         "old" => "What came along",
         _ => "All keys",
     }
