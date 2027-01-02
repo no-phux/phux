@@ -200,6 +200,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Key { key } => {
             // Whoever types is done with what they selected.
             if !(key.press is .Release) { if f.selection is .Some(p) { out.asks.push(.Touch { on: p.clone(), touch: .Deselect }) } }
+            // Text that is done is what the input method put together. Not every keyboard says that it is over.
+            if !key.text.is_empty() { s.composing = "" }
             out.asks.push(.Type { key: with_ctrl(mut s, f, key) })
         },
         .Rest { on, x, y } => rested(mut s, f, on, x, y, mut out),
