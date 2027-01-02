@@ -36,7 +36,7 @@ pub fn is_phux(root: phux.Node, word: str) -> bool {
 }
 
 /// None with a config that can not be read.
-priv fn configured() -> Vec<plugin.Configured> needs { phux.Io, plugin.Carried } {
+pub fn configured() -> Vec<plugin.Configured> needs { phux.Io, plugin.Carried } {
     match try phux.cfg.loaded() { .Ok(l) => plugin.configured(l.config, config.config_path(), phux.VERSION), .Err(_) => [] }
 }
 

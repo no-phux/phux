@@ -25,6 +25,7 @@ pub fn Manifest.json(m: Manifest) -> std.json.Value {
     o.push("themes", config.Setting.write(m.themes))
     o.push("startup", listed_json([m.startup_json(s) for s in m.startup]))
     o.push("creators", config.Setting.write(m.creators))
+    if !m.keeps.is_empty() { o.push("keeps", config.Setting.write(m.keeps)) }
     o.push("talks", config.Setting.write(m.talks))
     o.push("ui", config.Setting.write(m.ui))
     o.push("skipped", config.Setting.write(m.skipped))
