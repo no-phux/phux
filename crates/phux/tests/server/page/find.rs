@@ -54,11 +54,11 @@ fn find(client: &mut Client, page: BlockKey, text: &str, step: i8) -> Value {
 fn a_page_is_looked_through_whole() {
     let mut here = Here::new();
     let page = here.open("find");
+    // The same page, in which nobody looks for anything.
+    let other = here.open("find");
     let client = &mut here.client;
     says(client, page, "0 top");
-    // Before anything moves: a wheel still plays when the title says where it
-    // went, and a picture from then is of no page that stands still.
-    let before = read(client, page, "look");
+    says(client, other, "0 top");
     until("the frame of another site", || {
         (find(client, page, "framed", 0)["of"] == 2).then_some(())
     });
@@ -72,7 +72,6 @@ fn a_page_is_looked_through_whole() {
 
     assert_eq!(find(client, page, "NEEDLE", 0), found(1, 6, false));
     let marked = read(client, page, "look");
-    assert_ne!(marked, before);
     for at in 2..=3 {
         assert_eq!(find(client, page, "needle", 1), found(at, 6, false));
     }
@@ -103,10 +102,16 @@ fn a_page_is_looked_through_whole() {
     find(client, page, "quick", 0);
     says(client, page, "0 top");
     assert_eq!(find(client, page, "", 0), found(0, 0, false));
-    call(client, page, "scroll", &to_top).unwrap();
-    until("no trace of it", || {
-        (read(client, page, "look") == before).then_some(())
+    // A picture from before the search could be of a page that was not drawn to
+    // its end, or still moved, and would then be equal to none that comes later.
+    for one in [page, other] {
+        call(client, one, "scroll", &to_top).unwrap();
+    }
+    let clean = until("no trace of it", || {
+        let now = read(client, page, "look");
+        (now == read(client, other, "look")).then_some(now)
     });
+    assert_ne!(marked, clean, "the marks are drawn");
 }
 
 #[test]
