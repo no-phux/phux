@@ -44,8 +44,9 @@ same commit. `stable` changes when the list is empty.
 - `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge
   as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
-- The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
-  rehearsal before `next` switches, and not first with what `next` gives out.
+- The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Main's own run sees that after it
+  has signed and before it publishes (`mac-upgrade` in `build-cli.yml`), and nobody before: Apple's keys are not given to code
+  that isn't on main. A branch tries the same rules with a signature of its own.
 - The iPhone app at this server, over QUIC and over WSS, left and opened again.
 
 ## To be mended after `next` and before `stable`
