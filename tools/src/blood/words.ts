@@ -216,6 +216,59 @@ async function values(p: Person): Promise<void> {
   await p.does("kill", "--yes", "keeper");
 }
 
+/** A script opens a tile of any kind and uses it, also of a creator that had not run before. */
+async function tiles(p: Person): Promise<void> {
+  const made = await p.does("new", "--json", "-s", "tiles", "--", "sleep", "600");
+  const shell = `@${(JSON.parse(made.out) as { terminal_id: number }).terminal_id}`;
+  const chat = (
+    await p.does("resource", "open", "phux.chat/chat", "--session", "tiles")
+  ).out.trim();
+  const page = (
+    await p.does(
+      "resource",
+      "open",
+      "sh.phux.document/document",
+      "--target",
+      shell,
+      "--options",
+      '{"name":"notes"}',
+    )
+  ).out.trim();
+  const all = async () =>
+    (JSON.parse((await p.does("ls", "tiles", "--json")).out) as { blocks: { at: string }[] }).blocks
+      .map((one) => one.at)
+      .toSorted();
+  const there = [shell, chat, page].toSorted();
+  same("the tiles that were opened", await all(), there);
+  for (const [kind, code] of [
+    ["phux.terminal/shell", 2],
+    ["nobody.here/thing", 2],
+    ["phux.agent/session", 2],
+  ] as const)
+    same(
+      `no tile of ${kind}`,
+      (await p.phux(["resource", "open", kind, "--session", "tiles"])).code,
+      code,
+    );
+  same("nothing is left of those", await all(), there);
+
+  const text = await p.does("resource", "call", page, "text", '{"up":0,"then":9}', "--json");
+  const said = JSON.parse(text.out) as { method: string; result: { up: number } };
+  same("what a tile answers", [said.method, said.result.up], ["text", 0]);
+  const read = ["resource", "call", chat, "read"];
+  same("arguments under no name", (await p.phux([...read, '{"after":0}'])).code, 2);
+  await p.does(...read, '{"after":0}', "--format", "chat.read/1");
+  const codes: number[] = [];
+  for (const words of [["nope"], ["text", "{"]])
+    codes.push((await p.phux(["resource", "call", page, ...words])).code);
+  const end = await p.phux(["resource", "call", shell, "end", "--json"]);
+  const no = JSON.parse(end.err) as { error: { code: string } };
+  same("a dangerous one without a yes", no.error.code, "confirmation_required");
+  same("no such method, no JSON, no yes", [...codes, end.code], [2, 2, 2]);
+  same("it still runs", await all(), there);
+  await p.does("kill", "--yes", "tiles");
+}
+
 /** An agent in a tab of its own that is there when it has ended, and that asking twice starts once. */
 async function launches(p: Person): Promise<void> {
   const acme = plugin(p, "example.acme", "acme");
@@ -276,6 +329,7 @@ async function agent(p: Person): Promise<void> {
     );
     await keeps(p);
     await values(p);
+    await tiles(p);
     await launches(p);
     const ended = (await p.does("spawn", "--retain", "--", "true")).out.trim();
     const said: string[] = [];

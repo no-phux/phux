@@ -54,3 +54,52 @@ priv fn Link.read_kinds(mut l: Link, name: Option<str>, creator: Option<wire.Cre
         if part.more != .Some(true) { return all }
     }
 }
+
+/// What to ask a creator for.
+pub struct Meant {
+    pub made_by: wire.FlavorRef,
+    /// What its options are in.
+    pub format: str,
+    /// Its creator said that. Else it is a guess.
+    pub is_said: bool,
+}
+
+/// The one kind of block that `name` means: `CREATOR/FLAVOR`, or a flavor that one creator has or that is the usual one.
+/// A creator whose program has not run yet has said nothing of its kinds. The server knows whether it can start that one.
+pub fn Link.kind(mut l: Link, name: str) -> Meant needs { phux.Io } fails { phux.Refusal } {
+    let slash = name.find("/") ?? name.len()
+    let flavor = if slash < name.len() { name[slash + 1..].clone() } else { name.clone() }
+    let creator: Option<wire.CreatorName> = .None
+    if slash < name.len() {
+        let own = name[..slash].clone()
+        creator = .Some(wire.CreatorName.new(own) catch { _ => fail l.no_kind("must be two or more dot-separated kebab-case parts, each starting with a letter")? })
+    }
+    let found = l.kinds(.Some(flavor.clone()), creator)?
+    if found.len() > 1 { found = [k.clone() for k in found if k.line.default] }
+    if found.len() == 1 { return Meant { made_by: found[0].line.made_by.clone(), format: found[0].options.format.clone(), is_said: true } }
+    if creator is .Some(own) && !l.creators()?.any({ c => c.name == own && c.declared is .Some(_) }) {
+        if (try wire.FlavorName.new(flavor)) is .Ok(it) { return Meant { made_by: wire.FlavorRef { creator: own, flavor: it }, format: json_args("").format, is_said: false } }
+    }
+    fail l.no_kind("no single kind of block is called ${phux.quoted(name)}")?
+}
+
+priv fn Link.no_kind(mut l: Link, why: str) -> phux.Refusal needs { phux.Io } fails { phux.Refusal } {
+    let all = ["${k.line.made_by.creator.text()}/${k.line.made_by.flavor.text()}" for k in l.kinds(.None, .None)?]
+    phux.refused(NO_KIND, why, "there are ${std.text.join(all, ", ")}", 2)
+}
+
+/// The code of a refusal when a name means no kind.
+pub const NO_KIND: str = "usage_error"
+
+/// Uses a method of any creator, which has the time that it declares. It is asked once: without an answer nobody
+/// knows whether it was done.
+pub fn Link.call_unsure(mut l: Link, block: wire.BlockRef, m: wire.MethodSpec, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    let had = l.line.patience
+    if had > 0 { l.line.patience = std.num.max(had, (m.timeout_ms.to_u64() + 2000) * phux.MS) }
+    let said = try l.calls(operation()?, .Block(block), m.name, args, sure)
+    l.line.patience = had
+    match said {
+        .Ok(answer) => answer,
+        .Err(why) => fail if why.is_lost() || why is .Silent(_) { phux.refused("outcome_unknown", "nobody can say whether `${m.name}` was done: ${why.text()}", "look at it before you ask again", 2) } else { refusal(why) },
+    }
+}

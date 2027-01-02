@@ -53,6 +53,8 @@
 + `phux data list`
 + `phux data rm`
 + `phux data set`
++ `phux resource call`
++ `phux resource open`
 + `phux theme off`
   # Command line
 + A plugin may bring a word of its own, with its own help: `phux omarchy` is that of the plugin `omarchy`, which comes with phux.
@@ -133,5 +135,15 @@
   `phux mail send`
 +       --letter-only         Only store it, and say it in no chat among the
 +                             recipients.
+  `phux resource`
+- and prints a cursor that resumes it. `methods` lists what the resource answers.
+- None of them attaches or resizes.
++ and prints a cursor that resumes it. `methods` lists what the resource answers,
++ and `call` uses one. `open` makes a tile of any kind. None of them attaches or
++ resizes.
++   call     Use a method of a tile, as its buttons do
++   open     Open a tile of any kind that a creator on this server makes
++     $ phux resource open phux.chat/chat
++     $ phux resource call @7 reload
   `phux theme`
 +   off      Select no theme: phux's own colours, or those of a distro, show again
