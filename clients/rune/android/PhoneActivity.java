@@ -46,7 +46,10 @@ public final class PhoneActivity extends Activity {
     private Session session;
     private WebView page;
     private Workspace workspace;
+    /** The shared phone workspace rather than the web terminal. On where the device can run it, until the person turns it off. */
     private boolean nativeView;
+    private static final String CHOICES = "phone";
+    private static final String NATIVE = "native_workspace";
     private AlertDialog review;
     private boolean enrolling;
     private Runnable answered;
@@ -129,11 +132,16 @@ public final class PhoneActivity extends Activity {
     }
 
     private void show(Computers.Listing saved) {
+        nativeView = false;
         if (Workspace.available(this)) {
+            nativeView = getSharedPreferences(CHOICES, MODE_PRIVATE).getBoolean(NATIVE, true);
             CheckBox option = new CheckBox(this);
-            option.setText("Native Blood workspace (preview)");
+            option.setText("Native Blood workspace");
             option.setChecked(nativeView);
-            option.setOnCheckedChangeListener((button, checked) -> nativeView = checked);
+            option.setOnCheckedChangeListener((button, checked) -> {
+                nativeView = checked;
+                getSharedPreferences(CHOICES, MODE_PRIVATE).edit().putBoolean(NATIVE, checked).apply();
+            });
             list.addView(option);
         }
         if (saved.cleanupPending) {
