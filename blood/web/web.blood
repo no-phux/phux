@@ -242,12 +242,14 @@ pub fn step(handle: u64, now_ns: u64, local_secs: i64) -> u32 {
 priv fn Tab.act(mut t: Tab) {
     let now = t.core.now_ns
     if t.input.wake(t.core.client) is .Some(at) { if now >= at { for a in t.input.tick(t.core.client, now) { t.core.act(a); t.whole = true } } }
+    if bphux.net.answers(mut t.core) { t.whole = true }
     if t.core.placed { t.leave_out() }
     while t.core.placed && t.core.go is .None && t.input.next(t.core.client, t.screen, now) is .Some(acts) {
         // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
         if acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || t.reads_back() { t.whole = true }
         for a in acts { t.core.act(a) }
     }
+    if std.mem.take(mut t.core.welcome) { bphux.net.welcome(t.screen, mut t.core) }
 }
 
 /// When keys were lost with the connection, or are for a program that is gone, the rest of their line goes nowhere
@@ -271,10 +273,16 @@ priv fn Tab.reads_back(t: Tab) -> bool {
 
 /// What needs a computer of the person's own, with phux on it.
 priv fn Tab.refuse(mut t: Tab) {
-    let asked = !t.core.errands.is_empty() || !t.core.running.is_empty() || t.core.takes_leave() is .Some(_)
+    // A report is written by phux, and the config is read by it.
+    let report = std.mem.take(mut t.core.reporting) is .Some(_)
+    let config = std.mem.take(mut t.core.reload)
+    let asked = report || config || !t.core.errands.is_empty() || !t.core.running.is_empty() || t.core.takes_leave() is .Some(_)
     t.core.errands.clear()
     t.core.running.clear()
-    if asked { t.core.say(.Warning, "This needs phux itself, and a browser is only a view of it") }
+    if !asked { return }
+    // Its answer never comes.
+    if t.core.client.overlay is .Some(.Wait { .. }) { t.core.act(.Dismiss) }
+    t.core.say(.Warning, "This needs phux itself, and a browser is only a view of it")
 }
 
 priv fn Tab.open_page(mut t: Tab, o: bphux.state.Opening) {

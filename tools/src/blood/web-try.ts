@@ -241,6 +241,53 @@ async function keys(trial: Trial): Promise<void> {
   await door.exited;
 }
 
+/** What a command asks of the server is shown when the answer comes, and what only phux can do is said. */
+async function answers(trial: Trial): Promise<void> {
+  const { address, door } = await trial.web();
+  using tab = scoped(new Tab(WIDE));
+  const { view } = tab;
+  await view.navigate(address);
+  await tab.sees("$");
+  const command = async (name: string) => {
+    await view.press("a", { modifiers: ["Control"] });
+    await view.type(":");
+    await tab.sees("Type to filter");
+    await view.type(name);
+    await tab.sees("1 of 1");
+    await view.press("Enter");
+  };
+  const away = async (text: string) => {
+    await view.press("Escape");
+    await until(`${text} is away`, async () => !(await tab.text()).includes(text));
+  };
+  await view.type("echo needle-$((40+2))");
+  await view.press("Enter");
+  await tab.sees("needle-42");
+  const find = async (text: string, found: string) => {
+    await command("Find in all panes");
+    await until("the question is asked", async () => !(await tab.text()).includes("1 of 1"));
+    await view.type(text);
+    await view.press("Enter");
+    await tab.sees(found);
+  };
+  await find("nowhere-at-all", 'No pane shows "nowhere-at-all".');
+  await find("needle-42", '"needle-42" in all panes');
+  await away("in all panes");
+  await command("New tab in folder");
+  await tab.sees("Open a new tab here");
+  await away("Open a new tab here");
+  await command("Getting started");
+  await tab.sees("Your session is live");
+  await away("Your session is live");
+  // The page has no phux to ask, and no box waits for one.
+  await command("Approvals");
+  await tab.sees("This needs phux itself");
+  if ((await tab.text()).includes("Asking the server"))
+    throw new Failure("a box waits for an answer that never comes");
+  door.kill("SIGINT");
+  await door.exited;
+}
+
 /** On a phone: a tap opens the keyboard, a finger scrolls, and the row has the keys that a phone lacks. */
 async function touches(trial: Trial): Promise<void> {
   const { address, door } = await trial.web();
@@ -394,6 +441,7 @@ export async function webTry(phux: string): Promise<number> {
       types,
       one,
       keys,
+      answers,
       pictures,
       touches,
       short,
