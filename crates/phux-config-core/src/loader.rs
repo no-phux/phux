@@ -57,7 +57,7 @@ pub struct ClientConfig {
     pub rune: RuneCfg,
     /// `[defaults]`: the few keys a client applies itself.
     pub defaults: crate::ClientDefaults,
-    /// `[experimental]`: the legacy predictive-echo key `[labs]` replaced.
+    /// `[experimental]`: a table of 1.x that does nothing.
     pub experimental: crate::ExperimentalCfg,
     /// `[developer]`: developer mode, this client's observability.
     pub developer: crate::DeveloperCfg,
@@ -69,14 +69,6 @@ pub struct ClientConfig {
     pub lua: crate::LuaCfg,
     /// `[notifications]`: what the desktop app falls back to.
     pub notifications: crate::ClientNotifications,
-}
-
-impl ClientConfig {
-    /// The explicit predictive-echo choice, `[labs]` before `[experimental]`.
-    #[must_use]
-    pub fn predictive_echo(&self) -> Option<bool> {
-        self.labs.predictive_echo(&self.experimental)
-    }
 }
 
 /// Parse `user_input` and its `extends` layers into a [`ClientConfig`].

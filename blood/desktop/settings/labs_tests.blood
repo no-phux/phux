@@ -1,0 +1,42 @@
+namespace desk.settings
+
+priv const ON: str = "[labs]\nshow-agent = true\n"
+
+priv fn phone() -> Option<desk.base.Hand> { .Some(desk.base.Hand {}) }
+
+priv fn told_labs(out: desk.base.Out) -> Option<Vec<str>> {
+    for x in out.asks { if x is .Labs { on } { return .Some(on.clone()) } }
+    .None
+}
+
+test "an app lists the labs that do something there, and no empty group" {
+    let rows = sheet(true, phone())
+    assert rows[rows.len() - 2..] == ["group-labs", "lab-show-agent"]
+    assert group_title("group-labs") == "Labs" && label("lab-show-agent") == "Show Agent"
+    for other in [sheet(false, phone()), sheet(true), sheet(false)] { assert !other.contains("group-labs") && !other.contains("lab-show-agent") }
+}
+
+test "a lab is off by itself, as the file says, and not on where it does nothing" {
+    let (fresh, on) = (read_of(alone(""), ""), read_of(alone(ON), ""))
+    assert value_of("lab-show-agent", fresh, true) == "Off" && value_of("lab-show-agent", on, true) == "On"
+    assert fresh.labs_on(true, phone()).is_empty() && on.labs_on(true, phone()) == ["show-agent"]
+    assert on.labs_on(false, phone()).is_empty() && on.labs_on(true, .None).is_empty()
+    assert read_of(alone("[labs]\nplugin-ui = true\n"), "").fault.is_empty()
+}
+
+test "a tap on a lab writes it, and the app is told at once when the file is read again" {
+    let f = mobile_facts(390.0)
+    f.mac = true
+    let s = loaded("", "")
+    let row = rows_of(s, true, f.hand).find_index({ r => r == "lab-show-agent" }) ?? { assert false; return }
+    let out = desk.base.Out {}
+    update(mut s, f, .Pick { row }, mut out)
+    assert out.asks.any({ x => x is .Save { what: "file", edits, .. } && patch("", edits).contains("show-agent = true") })
+    let again = desk.base.Out {}
+    heard(mut s, f, .Loaded { what: "file", text: .Some(ON.clone()), fault: "" }, mut again)
+    assert told_labs(again) == .Some(["show-agent"])
+}
+
+test "labs are found by what they do and by that word" {
+    for query in ["labs", "experiment", "draw on it"] { assert matches_setting("lab-show-agent", query) }
+}

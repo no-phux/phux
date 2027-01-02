@@ -49,7 +49,8 @@ test "a phone leaves out the settings that nothing there reads" {
     f.mac = true
     let rows = sheet(f.mac, f.hand)
     for name in ["meta", "copy"] { assert sheet(true).contains(name) && !rows.contains(name) }
-    assert rows[rows.len() - 1] == "bell" && is_group(rows[rows.len() - 2])
+    let bell = rows.find_index({ r => r == "bell" }) ?? { assert false; return }
+    assert is_group(rows[bell - 1]) && rows[bell + 1] == "group-labs"
 }
 
 test "touch sections push one overlay and use the shared stepper and selector" {

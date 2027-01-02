@@ -96,16 +96,6 @@ priv fn old_settings() -> Vec<Old> {
             summary: "Largest L3 metadata value stored at one key",
             detail: "A SET_METADATA write over this cap is silently refused — the frame has no reply, so the writer is not told; nothing is stored (ADR-0129). The one shared metadata store backs every consumer's convention — session names, tags, and any named layout projection alike — so the cap is global, not per key family. Floored at 4096 bytes: the built-in agent-session record write is checked against its own 4096-byte limit only after this cap, so a lower cap would silently break session-create, rename, and keep-empty metadata too.",
         },
-        Old {
-            key: "labs.resync-logs", kind: .Switch, optional: true, applies: .LiveReload,
-            summary: "What a 1.x server logged of full output queues",
-            detail: "Does nothing since phux 2.0.",
-        },
-        Old {
-            key: "labs.block-model", kind: .Switch, optional: true, applies: .LiveReload,
-            summary: "What a 1.x server tried of the model of 2.0",
-            detail: "Does nothing since phux 2.0.",
-        },
     ]
 }
 

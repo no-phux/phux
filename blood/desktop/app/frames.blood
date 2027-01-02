@@ -164,6 +164,7 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "pop-back", title: "Pop Back to Original Window", group: .Window, also: "return attach restore", menu: true },
         desk.base.Command { name: "paste-screenshot", title: "Paste a Screenshot", group: .Pane, also: "picture image capture screen", mac: "cmd-shift-o", linux: "ctrl-shift-s", needs: .Pane },
         desk.base.Command { name: "insert-file", title: "Insert a File", group: .Pane, also: "path choose attach upload photo picture", needs: .Pane },
+        desk.base.Command { name: "show-agent", title: "Show Agent", group: .Pane, also: "record screen draw annotate talk feedback", needs: .Pane, menu: true, lab: "show-agent" },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
         desk.base.Command { name: "new-window", title: "New Window", group: .Window, mac: "cmd-n", linux: "ctrl-shift-n" },
         desk.base.Command { name: "close-window", title: "Close Window", group: .Window, mac: "cmd-shift-w", linux: "" },
@@ -190,6 +191,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "start-again" { if on is .Some(p) { a.start_again(p) } }
     else if name == "paste-screenshot" { a.fetch(w, SHOT, on) }
     else if name == "insert-file" { a.fetch(w, CHOSEN, on) }
+    else if name == "show-agent" { a.fetch(w, SHOWN, on) }
     else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None } }
     else if name == "new-window" {
         if a.showing(w) is .Some(n) {

@@ -7,7 +7,7 @@ namespace phux.cfg
 /// which the server, the terminal UI and the app all read, so one choice reaches every part that acts on the lab (its
 /// scope). Every client lists Labs. `developer` turns developer mode, observability for working on phux, on or off.
 @derive(phux.Family)
-@phux.Family(name: "labs", examples: "phux config labs list\nphux config labs set predictive-echo on\nphux config labs developer on")
+@phux.Family(name: "labs", examples: "phux config labs list\nphux config labs set show-agent on\nphux config labs developer on")
 pub enum Labs { Developer(LabsDeveloper), List(LabsList), Set(LabsSet) }
 
 /// Turn developer mode on or off: observability such as the app's performance overlay
@@ -61,29 +61,6 @@ pub struct LabRows { pub schema_version: u32 = 1, pub config: str, pub developer
 @derive(std.Json, std.JsonSchema)
 pub struct LabRow { pub id: str, pub title: str, pub detail: str, pub scope: str, pub value: Option<bool>, pub default: Option<bool>, pub state: str }
 
-/// Two that did something in a 1.x server. Files and scripts still name them.
-priv const OLD_LABS: [config.Lab; 2] = [
-    config.Lab {
-        id: "resync-logs", title: "Terminal resync logs", summary: "", scope: .Server, start: .Some(false), unset: "",
-        detail: "Does nothing since phux 2.0. A 1.x server logged each full terminal output queue that triggers a resync.",
-    },
-    config.Lab {
-        id: "block-model", title: "2.0 model check", summary: "", scope: .Server, start: .Some(false), unset: "",
-        detail: "Does nothing since phux 2.0. A 1.x server tried its form of sessions, tabs and panes out with it.",
-    },
-]
-
-priv fn all_labs() -> Vec<config.Lab> {
-    let all: Vec<config.Lab> = [l.clone() for l in config.LABS]
-    for l in OLD_LABS { all.push(l.clone()) }
-    all
-}
-
-priv fn lab_called(id: str) -> Option<config.Lab> {
-    for l in all_labs() { if l.id == id { return .Some(l.clone()) } }
-    .None
-}
-
 priv const LABS_HELP: str = "run `phux config labs list` and `phux config check`; nothing was changed"
 
 priv fn labs(c: Labs, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -91,8 +68,8 @@ priv fn labs(c: Labs, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         .List(_) => lab_list(mut out)?,
         .Developer(one) => lab_write("developer.mode", .Some(one.state is .On), "Clients show Labs in Settings the next time they open it.", mut out)?,
         .Set(one) => {
-            let .Some(lab) = lab_called(one.id) else {
-                fail phux.refused("usage_error", "no lab is called `${one.id}`; labs are ${std.text.join([l.id.clone() for l in all_labs()], ", ")}", LABS_HELP, 2)
+            let .Some(lab) = config.lab(one.id) else {
+                fail phux.refused("usage_error", "no lab is called `${one.id}`; labs are ${std.text.join([l.id.clone() for l in config.LABS], ", ")}", LABS_HELP, 2)
             }
             let value: Option<bool> = match one.state { .On => .Some(true), .Off => .Some(false), .Default => .None }
             let when = match lab.scope {
@@ -108,11 +85,11 @@ priv fn labs(c: Labs, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
 priv fn lab_list(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let c = try { loaded()?.config } catch { e => fail phux.refused("invalid_config", e.text(), LABS_HELP) }
     let (rows, unknown): (Vec<LabRow>, Vec<str>) = ([], [])
-    for l in all_labs() {
+    for l in config.LABS {
         let value = c.labs.rest.get(l.id)
         rows.push(LabRow { id: l.id.clone(), title: l.title.clone(), detail: l.detail.clone(), scope: scope_word(l.scope), value, default: l.start, state: state_word(value) })
     }
-    for (id, _) in c.labs.rest.all { if lab_called(id) is .None { unknown.push(id.clone()) } }
+    for (id, _) in c.labs.rest.all { if config.lab(id) is .None { unknown.push(id.clone()) } }
     if out.json { out.line(std.json.encode(LabRows { config: config.config_path(), developer_mode: c.developer.mode, labs: rows, unknown })); return 0 }
     out.line("developer mode: ${if c.developer.mode { "on" } else { "off" }}")
     let wide: u64 = 0

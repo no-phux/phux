@@ -107,81 +107,14 @@ pub(super) const ROWS: &[SettingSpec] = &[
     // -- [labs] -----------------------------------------------------------
     // One row per `phux_config_core::labs::LABS` entry; a test pins them.
     SettingSpec {
-        key: "labs.predictive-echo",
+        key: "labs.show-agent",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "The app draws typing before the server echoes it",
-        detail: "Only the app acts on it; the terminal UI ignores it. Unset, the app on the \
-                 desktop predicts for another machine's terminals and the phone waits for \
-                 the echo; true and false force it. Replaces experimental.predictive-echo, \
-                 which is still read when this is unset.",
+        summary: "Record the app, draw on it and talk, and hand it to an agent",
+        detail: "Adds Show Agent to the menu of a pane on an iPhone. It records the app \
+                 while you use it, draw on it and talk, then types the marked pictures \
+                 and your words into the pane where you began. Nothing is sent until you \
+                 finish. Off by default.",
         applies: Applies::NextAttach,
-    },
-    SettingSpec {
-        key: "labs.opencode-timeline",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "OpenCode agent sessions open as OpenCode's own timeline in the app",
-        detail: "The app lists OpenCode conversations alongside terminals by default on desktop \
-                 and phone. On supported hosts you can start a conversation from Sessions. \
-                 Set false to hide the conversations and launch controls.",
-        applies: Applies::NextAttach,
-    },
-    SettingSpec {
-        key: "labs.opencode-auto-view",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "Switch a shown terminal to OpenCode's timeline when it starts there",
-        detail: "The app switches only the terminal on screen when OpenCode starts there; choosing \
-                 Terminal stays on the shell, and background terminals never steal focus. Unset and \
-                 false leave the terminal in front. Requires labs.opencode-timeline.",
-        applies: Applies::NextAttach,
-    },
-    SettingSpec {
-        key: "labs.plugin-ui",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "Plugins' [ui] scripts draw in the desktop app's window",
-        detail: "Only a desktop app build with the plugin-ui feature acts on it: an enabled \
-                 plugin with a [ui] table runs its scripts in a confined engine and draws \
-                 sidebar sections, title bar items and palette commands, once you allow the \
-                 capabilities it asks for. Unset and false run none; other clients ignore it.",
-        applies: Applies::NextAttach,
-    },
-    SettingSpec {
-        key: "labs.bypane-companion",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "A mobile app shortcut between bypane and the pane that opened it",
-        detail: "Only the app's phone layout acts on it, and only with a phux-aware bypane \
-                 build. Unset and false show no shortcut; other clients ignore it.",
-        applies: Applies::NextAttach,
-    },
-    SettingSpec {
-        key: "labs.flood-screens",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "The app follows a flooding pane as screens instead of every byte",
-        detail: "Only the app acts on it, on its next connection, and only against a server \
-                 that knows it: while a pane prints faster than the link carries, the app \
-                 gets the live screen as row diffs and the pane's history once output stops. \
-                 Unset and false receive every byte; other clients ignore it.",
-        applies: Applies::NextAttach,
-    },
-    SettingSpec {
-        key: "labs.resync-logs",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "What a 1.x server logged of full output queues",
-        detail: "Does nothing since phux 2.0.",
-        applies: Applies::LiveReload,
-    },
-    SettingSpec {
-        key: "labs.block-model",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "What a 1.x server tried of the model of 2.0",
-        detail: "Does nothing since phux 2.0.",
-        applies: Applies::LiveReload,
     },
 ];

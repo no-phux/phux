@@ -118,6 +118,18 @@ To add to an area, change only its folder. When it needs a fact or an ask that i
 `app/` in a commit of its own and push that first, since others build on those files. To add an area, copy
 the folder `waiting` and add its lines to `app/areas.blood`.
 
+## Labs
+
+A lab is a feature that is not ready for everybody, off until a person turns it on under Settings, Labs. All are in
+`blood/config/labs.blood`, which the settings page, `phux config labs` and the reference page read.
+
+To add one: put it in `LABS` with the `place` that has it, and in the Rust list that the tests compare
+(`crates/phux-config-core/src/labs.rs`, `settings/catalog_rest.rs`, `refdocs/config.rs`; then `just docs-gen`). Give its
+commands `lab: "its-id"`: while it is off there is no such command, in a menu, for a key or for a script. Anything else
+asks `App.labs` where its work starts, not only where it is drawn. A change applies at once.
+
+When it is ready for everybody, or given up, delete the lab and its `lab:`. A file that still names it loads.
+
 ## Appearance
 
 Under **Settings → Appearance**, choose **Theme** for colors and **Interface style** for shapes and depth.

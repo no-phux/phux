@@ -203,7 +203,7 @@ from the client's working directory.
 | `[[sidebar]]` | between Agents and Sessions | between the session list and its footer |
 | `[[widgets]]` | its status-bar slot | `exec` and `text`, in the title bar |
 | `[[panes]]` | palette, keys | no |
-| `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
+| `[ui]` | no | only the older app ([In-app UI](#in-app-ui)) |
 
 The Blood app has `[[actions]]` and `[[panes]]` in Find, with their keys. The
 first time an action would type, copy, open a link or notify, the app asks
@@ -302,10 +302,9 @@ The terminal UI's URL picker still only copies.
 
 ## In-app UI
 
-A `[ui]` table declares scripts the desktop app runs in the app's window, in
+A `[ui]` table declares scripts the older desktop app runs in the app's window, in
 a confined JavaScript engine: no files, network, processes or `eval`, only the
-listed capabilities you allow. It is a lab: a build with the `plugin-ui`
-feature runs them while `[labs] plugin-ui` is on.
+listed capabilities you allow.
 
 ```toml
 [ui]

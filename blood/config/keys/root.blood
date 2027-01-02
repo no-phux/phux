@@ -64,7 +64,7 @@ pub struct Config {
     @config.Setting(summary: "Free-form color slots (`slot = \"color\"`) consumed by the renderer.")
     pub theme: ThemeConfig = ThemeConfig {},
     /// Superseded by `[labs]`; its one key is still honored.
-    @config.Setting(summary: "Superseded by `[labs]`; `predictive-echo` here is still read when `[labs]` leaves it unset.")
+    @config.Setting(summary: "Superseded by `[labs]`. It does nothing since phux 2.0.")
     pub experimental: ExperimentalConfig = ExperimentalConfig {},
     /// `[developer]`: developer mode, observability for working on phux.
     @config.Setting(summary: "Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it.")

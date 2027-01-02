@@ -1,0 +1,32 @@
+/// The labs, each with a switch in the settings. The list is phux's own, and a command says by its `lab` which one it is of.
+namespace desk.settings
+
+/// The lab of a row, if it is one.
+pub fn lab_name(row: str) -> Option<str> { if row.starts_with("lab-") { .Some(row[4..].clone()) } else { .None } }
+
+/// The rows of those that do something in this app.
+pub fn lab_rows(mac: bool, hand: Option<desk.base.Hand>) -> Vec<str> {
+    ["lab-${l.id}" for l in config.LABS if is_here(l.place, mac, hand)]
+}
+
+priv fn is_here(place: config.LabPlace, mac: bool, hand: Option<desk.base.Hand>) -> bool {
+    let phone = hand is .Some(_)
+    match place { .Everywhere => true, .Desktop => !phone, .Iphone => phone && mac }
+}
+
+/// Whether the lab is on: as the file says, or else as it is by itself.
+pub fn Read.lab_on(r: Read, id: str) -> bool {
+    for x in r.labs { if x.0 == id { return x.1 } }
+    if config.lab(id) is .Some(l) { l.start ?? false } else { false }
+}
+
+/// Those of this app that are on.
+pub fn Read.labs_on(r: Read, mac: bool, hand: Option<desk.base.Hand>) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in lab_rows(mac, hand) { if lab_name(row) is .Some(id) && r.lab_on(id) { out.push(id) } }
+    out
+}
+
+priv fn lab_words(id: str) -> (str, str) {
+    if config.lab(id) is .Some(l) { (l.title.clone(), l.summary.clone()) } else { (id.clone(), "") }
+}

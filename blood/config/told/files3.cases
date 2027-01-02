@@ -57,9 +57,8 @@ approval-max-pending-total = 65537
 defaults.approval-ttl-secs = 0
 ### switches that nobody knows
 ## config.toml
-labs.predictive-ecko = true
+labs.show-agemt = true
 labs.zzz = true
-labs.resync-logs = true
 builtin-plugins.broser = true
 builtin-plugins.zzz = false
 ### what only 1.x read

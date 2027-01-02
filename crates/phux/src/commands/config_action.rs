@@ -214,7 +214,7 @@ pub(crate) enum ConfigAction {
     /// turns developer mode, observability for working on phux, on or off.
     #[usage(
         example = "phux config labs list",
-        example = "phux config labs set predictive-echo on",
+        example = "phux config labs set show-agent on",
         example = "phux config labs developer on"
     )]
     Labs {

@@ -53,11 +53,11 @@ pub struct ThemeConfig {
 }
 
 /// `[experimental]`: superseded by `[labs]` ([`crate::labs`]). Its one key
-/// is still honored when `[labs]` leaves the same lab unset.
+/// does nothing, and a file that has it still loads.
 @derive(Copy, Setting)
 pub struct ExperimentalConfig {
-    /// Deprecated: use `[labs] predictive-echo`, which wins when both are set.
-    @config.Setting(unset: "deprecated: read only when `labs.predictive-echo` is unset")
+    /// Does nothing since phux 2.0.
+    @config.Setting(unset: "does nothing since phux 2.0")
     pub predictive_echo: Option<bool> = .None,
 }
 

@@ -210,7 +210,7 @@ priv fn stepper(name: str) -> bool {
 }
 
 priv fn switched(name: str) -> bool {
-    if name.starts_with("plugin-") { return true }
+    if name.starts_with("plugin-") || name.starts_with("lab-") { return true }
     match name { "copy" | "bell" | "notes" | "icon" | "rounded" | "laser" | "lightning" => true, _ => false }
 }
 

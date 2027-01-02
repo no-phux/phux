@@ -12,6 +12,7 @@ pub fn group_title(row: str) -> str {
         "group-input" => "Input",
         "group-alerts" => "Notifications",
         "group-plugins" => "Plugins",
+        "group-labs" => "Labs",
         _ => "General",
     }
 }
@@ -43,6 +44,8 @@ pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
     // Only show choices the native workspace can honor. In particular,
     // desktop notifications do not control phone push delivery.
     if hand is .Some(_) { rows.retain { r => mobile_setting_available(r) } }
+    let labs = lab_rows(mac, hand)
+    if !labs.is_empty() { rows.push("group-labs"); rows.append_move(move labs) }
     rows
 }
 
@@ -105,6 +108,7 @@ priv const LABELS: [(str, str, str); 42] = [
 ]
 
 priv fn words_of(name: str) -> (str, str) {
+    if lab_name(name) is .Some(id) { return lab_words(id) }
     for row in LABELS { if row.0 == name { return (row.1.clone(), row.2.clone()) } }
     ("Keys", "")
 }

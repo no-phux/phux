@@ -174,8 +174,7 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "experimental",
         header: "[experimental]",
-        summary: "Superseded by `[labs]`; `predictive-echo` here is still \
-                  read when `[labs]` leaves it unset.",
+        summary: "Superseded by `[labs]`. It does nothing since phux 2.0.",
     },
     Section {
         key: "developer",
@@ -321,39 +320,12 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
     ),
     (
         "experimental.predictive-echo",
-        "unset — deprecated: read only when `labs.predictive-echo` is unset",
+        "unset — does nothing since phux 2.0",
     ),
     (
-        "labs.predictive-echo",
-        "unset — the app only: on for another machine's terminals on the \
-         desktop, off on the phone. `true` / `false` force it",
+        "labs.show-agent",
+        "unset — off. `true` adds Show Agent to the menu of a pane in the iPhone app",
     ),
-    (
-        "labs.opencode-timeline",
-        "unset — on. `false` hides OpenCode conversations in the app on desktop and phone",
-    ),
-    (
-        "labs.opencode-auto-view",
-        "unset — off. `true` switches a shown terminal to a new OpenCode conversation \
-         automatically and requires `labs.opencode-timeline`",
-    ),
-    (
-        "labs.plugin-ui",
-        "unset — off. `true` runs plugins' `[ui]` scripts in a desktop app \
-         build with the `plugin-ui` feature",
-    ),
-    (
-        "labs.bypane-companion",
-        "unset — off. `true` shows a shortcut between bypane and its launch pane in \
-         the app's phone layout",
-    ),
-    (
-        "labs.flood-screens",
-        "unset — off. `true` has the app follow a flooding pane as screens, then \
-         restore its history once output stops",
-    ),
-    ("labs.resync-logs", "does nothing since phux 2.0"),
-    ("labs.block-model", "does nothing since phux 2.0"),
     (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \

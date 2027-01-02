@@ -46,6 +46,8 @@ pub enum Effect {
     /// Lets the person pick a part of the screen, or files. The answer comes for `FETCHED`.
     Shoot,
     Choose,
+    /// Records this app while the person uses it, draws on it and talks. The answer comes as for `Choose`.
+    Record,
 }
 
 /// Who hears what became of it.

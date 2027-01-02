@@ -1,0 +1,477 @@
+/// Protocol 2 frame/field emitters and JSON record serialization for `blood/live`.
+namespace live
+
+priv fn put_word(mut out: std.bytes.Bytes, word: str) {
+    out.push_u16_be(word.len().to_u16())
+    out.push_str(word)
+}
+
+pub fn Server.on_hello(mut s: Server) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 5, SERVER_KEY.bytes())
+    bphux.put_field(mut body, 12, HOST_LOCAL.bytes())
+    bphux.put_field(mut body, 13, bphux.be(CLIENT_ID, 4))
+    bphux.put_field(mut body, 14, std.bytes.of_str("{\"party\":{\"principal\":\"owner\"}}"))
+    let free = std.bytes.Bytes.new()
+    for cap in ["inventory", "observe", "input", "create", "organize", "terminate"] { put_word(mut free, cap) }
+    bphux.put_field(mut body, 18, free)
+    bphux.put_field(mut body, 19, b"")
+    bphux.put_frame(mut s.out, bphux.HELLO_OK, body)
+}
+
+pub fn Server.emit_detached(mut s: Server, reason: u64) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(reason, 1))
+    bphux.put_frame(mut s.out, bphux.DETACHED, body)
+}
+
+pub fn Server.emit_done(mut s: Server, request: u32) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_frame(mut s.out, bphux.server.DONE, body)
+}
+
+pub fn Server.emit_error(mut s: Server, request: u32, code: u64, msg: str) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 2, bphux.be(code, 2))
+    bphux.put_field(mut body, 3, std.bytes.of_str(msg))
+    bphux.put_frame(mut s.out, bphux.ERROR, body)
+}
+
+pub fn Server.on_creators_read(mut s: Server, request: u32) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 4, std.bytes.of_str("{\"creators\":[]}"))
+    bphux.put_frame(mut s.out, bphux.server.CREATORS, body)
+}
+
+pub fn Server.on_block_read(mut s: Server, request: u32) {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut body, 2, bphux.be(7, 2))
+    bphux.put_field(mut body, 3, std.bytes.of_str("method not supported in live demo"))
+    bphux.put_field(mut body, 4, std.bytes.of_str("{\"reason\":\"not_found\"}"))
+    bphux.put_frame(mut s.out, bphux.ERROR, body)
+}
+
+/// Emits an atomic batch of stored session changes (advances `view_ver` once).
+pub fn Server.emit_view_events(mut s: Server, session_idx: u64, changes: Vec<str>) {
+    if session_idx >= s.sessions.len() || changes.is_empty() { return }
+    s.sessions[session_idx].view_ver += 1
+    let ver = s.sessions[session_idx].view_ver
+    let key = s.sessions[session_idx].key
+    if !s.subscribed { return }
+    for i in 0..changes.len() {
+        let more: u64 = if i + 1 < changes.len() { 1 } else { 0 }
+        let out = std.bytes.Bytes.new()
+        bphux.put_field(mut out, 5, key.bytes())
+        bphux.put_field(mut out, 6, bphux.be(ver, 8))
+        bphux.put_field(mut out, 8, std.bytes.of_str(changes[i]))
+        if more != 0 { bphux.put_field(mut out, 10, [1]) }
+        bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+    }
+}
+
+/// Emits one live session event (advances `live_ver` once).
+pub fn Server.emit_live_event(mut s: Server, session_key: bphux.server.Key, change_json: str) {
+    let .Some(si) = s.session_index(session_key) else { return }
+    s.sessions[si].live_ver += 1
+    let live = s.sessions[si].live_ver
+    if !s.subscribed { return }
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 5, session_key.bytes())
+    bphux.put_field(mut out, 7, bphux.be(live, 8))
+    bphux.put_field(mut out, 8, std.bytes.of_str(change_json))
+    bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+}
+
+/// Emits an atomic batch of live session events (advances `live_ver` once).
+pub fn Server.emit_live_events(mut s: Server, session_key: bphux.server.Key, changes: Vec<str>) {
+    if changes.is_empty() { return }
+    let .Some(si) = s.session_index(session_key) else { return }
+    s.sessions[si].live_ver += 1
+    let live = s.sessions[si].live_ver
+    if !s.subscribed { return }
+    for i in 0..changes.len() {
+        let out = std.bytes.Bytes.new()
+        bphux.put_field(mut out, 5, session_key.bytes())
+        bphux.put_field(mut out, 7, bphux.be(live, 8))
+        bphux.put_field(mut out, 8, std.bytes.of_str(changes[i]))
+        if i + 1 < changes.len() { bphux.put_field(mut out, 10, [1]) }
+        bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+    }
+}
+
+/// Emits a host list update event (`line`) for session `si`.
+pub fn Server.emit_host_line(mut s: Server, si: u64) {
+    if si >= s.sessions.len() { return }
+    s.host_live += 1
+    if !s.subscribed { return }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("line")
+    s.write_line(mut w, si)
+    w.end_object()
+    w.end_object()
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 7, bphux.be(s.host_live, 8))
+    bphux.put_field(mut out, 8, w.view_of())
+    bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+}
+
+pub fn Server.emit_host_line_gone(mut s: Server, session_key: bphux.server.Key) {
+    s.host_live += 1
+    if !s.subscribed { return }
+    let json = "{\"change\":{\"line_gone\":{\"session\":\"${session_key.text()}\"}}}"
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 7, bphux.be(s.host_live, 8))
+    bphux.put_field(mut out, 8, std.bytes.of_str(json))
+    bphux.put_frame(mut s.out, bphux.server.EVENT, out)
+}
+
+pub fn Server.emit_applied(mut s: Server, request: u32, session: Option<bphux.server.Key>, blocks: Vec<bphux.server.Key>, tabs: Vec<bphux.server.Key>, views: Vec<(bphux.server.Key, u64)>) {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    if session is .Some(sk) { w.field_str("session", sk.text()) }
+    w.key("blocks")
+    w.begin_array()
+    for bk in blocks {
+        w.begin_object()
+        w.key("block")
+        w.begin_object()
+        w.field_str("host", HOST_LOCAL.text())
+        w.field_str("block", bk.text())
+        w.end_object()
+        w.end_object()
+    }
+    w.end_array()
+    w.key("tabs")
+    w.begin_array()
+    for tk in tabs { w.str(tk.text()) }
+    w.end_array()
+    w.key("views")
+    w.begin_array()
+    for v in views {
+        w.begin_object()
+        w.field_str("session", v.0.text())
+        w.field_u64("view", v.1)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+    let out = std.bytes.Bytes.new()
+    bphux.put_field(mut out, 1, bphux.be(request.to_u64(), 4))
+    bphux.put_field(mut out, 4, w.view_of())
+    bphux.put_frame(mut s.out, bphux.server.APPLIED, out)
+}
+
+// --- JSON serialization for Protocol 2 records ---
+
+pub fn Server.write_line(s: Server, mut w: std.json.Writer, si: u64) {
+    let sess: view Session = s.sessions[si]
+    let blocks: u64 = 0
+    let waiting: u64 = 0
+    let unseen: u64 = 0
+    for p in s.panes {
+        if p.session != sess.key { continue }
+        blocks += 1
+        if p.ask is .Some(_) || p.activity == "needs_you" { waiting += 1 }
+        if p.unseen is .Some(_) { unseen += 1 }
+    }
+    w.begin_object()
+    w.field_str("host", HOST_LOCAL.text())
+    w.key("session")
+    s.write_session_record(mut w, si)
+    w.field_u64("blocks", blocks)
+    w.field_u64("needs_you", waiting)
+    w.field_u64("unseen", unseen)
+    w.field_u64("shown_at", sess.shown)
+    w.end_object()
+}
+
+priv fn Server.write_session_record(s: Server, mut w: std.json.Writer, si: u64) {
+    let sess: view Session = s.sessions[si]
+    w.begin_object()
+    w.field_str("key", sess.key.text())
+    w.field_str("name", sess.name)
+    w.key("tabs")
+    w.begin_array()
+    for t in sess.tabs { w.str(t.key.text()) }
+    w.end_array()
+    w.key("attrs")
+    w.begin_object()
+    if !sess.directory.is_empty() { w.field_str("directory", sess.directory) }
+    w.end_object()
+    w.field_u64("created", sess.created)
+    w.field_u64("revision", sess.revision)
+    w.end_object()
+}
+
+priv fn write_layout(mut w: std.json.Writer, l: bphux.server.Layout) {
+    w.begin_object()
+    match l {
+        .Leaf { stack } => {
+            w.key("leaf")
+            w.begin_object()
+            w.key("blocks")
+            w.begin_array()
+            for k in stack.blocks { w.str(k.text()) }
+            w.end_array()
+            w.field_u64("front", stack.front)
+            w.end_object()
+        },
+        .Split { dir, share, first, second } => {
+            w.key("split")
+            w.begin_object()
+            w.field_str("axis", if dir is .Horizontal { "row" } else { "column" })
+            w.field_u64("share", share)
+            w.key("first")
+            write_layout(mut w, first)
+            w.key("second")
+            write_layout(mut w, second)
+            w.end_object()
+        },
+    }
+    w.end_object()
+}
+
+priv fn write_tab_record(mut w: std.json.Writer, t: ServerTab) {
+    w.begin_object()
+    w.field_str("key", t.key.text())
+    w.field_str("session", t.session.text())
+    if !t.name.is_empty() { w.field_str("name", t.name) }
+    w.field_bool("locked", t.locked)
+    w.key("layout")
+    write_layout(mut w, t.layout)
+    w.field_u64("revision", t.revision)
+    w.end_object()
+}
+
+priv fn write_block_record(mut w: std.json.Writer, p: Pane) {
+    w.begin_object()
+    w.field_str("key", p.key.text())
+    w.field_u64("alias", p.alias)
+    w.field_str("session", p.session.text())
+    w.field_str("home", "here")
+    w.field_bool("borrowed", false)
+    w.key("made_by")
+    w.begin_object()
+    w.field_str("creator", bphux.server.TERMINAL)
+    w.field_str("flavor", bphux.server.SHELL)
+    w.end_object()
+    if !p.name.is_empty() { w.field_str("name", p.name) }
+    w.field_str("notices", p.notices)
+    if !p.detached.is_empty() {
+        w.key("detached")
+        w.begin_object()
+        w.key("why")
+        if p.detached == "popup" {
+            w.begin_object()
+            w.key("popup")
+            w.begin_object()
+            w.field_str("client", "${p.popup_client}")
+            w.end_object()
+            w.end_object()
+        } else {
+            w.str(p.detached)
+        }
+        w.end_object()
+    }
+    w.key("facts")
+    w.begin_object()
+    w.field_bool("can_run_again", true)
+    w.field_bool("converses", false)
+    w.end_object()
+    w.key("run")
+    w.begin_object()
+    w.field_u64("id", 1)
+    w.field_str("state", "running")
+    w.field_str("server", SERVER_KEY.text())
+    w.end_object()
+    w.field_u64("created", p.created)
+    w.field_u64("revision", p.revision)
+    w.end_object()
+}
+
+priv fn write_status_record(mut w: std.json.Writer, p: Pane) {
+    w.begin_object()
+    if !p.title.is_empty() { w.field_str("title", p.title) }
+    w.field_str("activity", p.activity)
+    if !p.directory.is_empty() { w.field_str("directory", p.directory) }
+    w.key("detail")
+    w.begin_object()
+    if !p.agent.is_empty() { w.field_str("agent", p.agent) }
+    w.key("occupant")
+    w.begin_object()
+    if !p.foreground.is_empty() { w.field_str("foreground", p.foreground) }
+    w.field_bool("is_pane_shell", p.own_shell)
+    if !p.branch.is_empty() { w.field_str("branch", p.branch) }
+    w.end_object()
+    w.end_object()
+    w.end_object()
+}
+
+priv fn write_ask_record(mut w: std.json.Writer, a: Ask) {
+    w.begin_object()
+    w.field_str("id", a.id)
+    w.field_u64("revision", a.revision)
+    w.field_str("title", a.title)
+    w.field_str("body", a.body)
+    w.field_bool("answerable", true)
+    w.key("form")
+    if a.options.is_empty() {
+        w.str("confirm")
+    } else {
+        w.begin_object()
+        w.key("choice")
+        w.begin_object()
+        w.field_bool("many", false)
+        w.field_bool("custom", false)
+        w.key("options")
+        w.begin_array()
+        for opt in a.options {
+            w.begin_object()
+            w.field_str("id", opt.0)
+            w.field_str("label", opt.1)
+            if !opt.2.is_empty() { w.field_str("note", opt.2) }
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+        w.end_object()
+    }
+    w.end_object()
+}
+
+priv fn write_row_record(mut w: std.json.Writer, p: Pane) {
+    w.begin_object()
+    w.key("block")
+    write_block_record(mut w, p)
+    w.key("status")
+    write_status_record(mut w, p)
+    if p.unseen is .Some(u) {
+        w.key("unseen")
+        w.begin_object()
+        w.field_str("what", u.0)
+        w.field_u64("since", u.1)
+        w.end_object()
+    }
+    if p.ask is .Some(a) {
+        w.key("asks")
+        w.begin_array()
+        write_ask_record(mut w, a)
+        w.end_array()
+    }
+    w.end_object()
+}
+
+priv fn write_close_record(mut w: std.json.Writer, c: Close) {
+    w.begin_object()
+    w.field_str("close", c.key.text())
+    w.key("target")
+    w.begin_object()
+    match c.target {
+        .Block { key } => w.field_str("block", key.text()),
+        .Tab { key } => w.field_str("tab", key.text()),
+        .Session { key } => w.field_str("session", key.text()),
+    }
+    w.end_object()
+    w.field_u64("until", c.until)
+    w.end_object()
+}
+
+pub fn Server.session_view_json(s: Server, si: u64) -> str {
+    let sess: view Session = s.sessions[si]
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("host", HOST_LOCAL.text())
+    w.field_str("server", SERVER_KEY.text())
+    w.field_u64("view", sess.view_ver)
+    w.field_u64("live", sess.live_ver)
+    w.key("session")
+    s.write_session_record(mut w, si)
+    w.key("tabs")
+    w.begin_array()
+    for t in sess.tabs { write_tab_record(mut w, t) }
+    w.end_array()
+    w.key("blocks")
+    w.begin_array()
+    for p in s.panes { if p.session == sess.key { write_row_record(mut w, p) } }
+    w.end_array()
+    w.key("closes")
+    w.begin_array()
+    for c in s.closes { if c.session == sess.key { write_close_record(mut w, c) } }
+    w.end_array()
+    w.key("left")
+    w.begin_array()
+    w.end_array()
+    w.end_object()
+    w.finish()
+}
+
+priv fn change_block_json(p: Pane) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("block")
+    write_block_record(mut w, p)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+priv fn change_tab_json(t: ServerTab) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("tab")
+    write_tab_record(mut w, t)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+pub fn Server.change_session_json(s: Server, si: u64) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("session")
+    s.write_session_record(mut w, si)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+priv fn change_closing_json(c: Close) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("closing")
+    write_close_record(mut w, c)
+    w.end_object()
+    w.end_object()
+    w.finish()
+}
+
+pub fn change_status_json(p: Pane) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("change")
+    w.begin_object()
+    w.key("status")
+    w.begin_object()
+    w.field_str("block", p.key.text())
+    w.key("status")
+    write_status_record(mut w, p)
+    w.end_object()
+    w.end_object()
+    w.end_object()
+    w.finish()
+}

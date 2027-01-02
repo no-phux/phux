@@ -29,7 +29,9 @@ const PATCHES = join(DESKTOP, "patches");
 const BINDINGS = join(PATCHES, "bindings.sh");
 export const WORK = join(ROOT, "blood/.work/desk");
 /** The packages of phux that are members. What they name decides which of Blood's are. */
-const OURS = ["client", "words", "web", "phone", "desktop", "desktop/native"];
+const OURS = ["client", "config", "words", "web", "phone", "desktop", "desktop/native"];
+/** Those that name Blood's packages by their commit, which are members here. */
+const LINKED = ["client", "config"];
 /** What of Blood's packages no desktop needs. */
 const LEFT_OUT =
   "web android examples inbox cabi h3 export_tests refusals *_tests.blood .blood".split(" ");
@@ -116,7 +118,7 @@ export function withMembers(manifest: string): string {
   const out = manifest.replaceAll(source, "$1");
   if (out === manifest || out.includes("source:"))
     throw new Failure(
-      "blood/client/package.blood: its packages are named in a way desk.ts does not know",
+      "a package.blood names its packages in a way desk.ts does not know",
     );
   return out.replace(/\n *entry: [^\n]*/, "");
 }
@@ -218,7 +220,7 @@ export function workspace(): void {
     "--exclude=package.lock",
     "--exclude=workspace",
     "--exclude=patches",
-    "--exclude=/client/package.blood",
+    ...LINKED.map((name) => `--exclude=/${name}/package.blood`),
     "--exclude=/desktop/base/version.blood",
     "--exclude=/web/page",
     // From bindings.sh.
@@ -231,6 +233,7 @@ export function workspace(): void {
       "--delete",
       ...out,
       "blood/client",
+      "blood/config",
       "blood/words",
       "blood/web",
       "blood/phone",
@@ -241,7 +244,8 @@ export function workspace(): void {
   );
   done(["rsync", "-a", ICONS, "packaging/blood-desktop/PhuxMarks.ttf", "blood/.work/"], ROOT);
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
-  settle("client/package.blood", withMembers(text("client/package.blood")));
+  for (const name of LINKED)
+    settle(`${name}/package.blood`, withMembers(text(`${name}/package.blood`)));
   settle("desktop/base/version.blood", versionFile(readFileSync(join(ROOT, "Cargo.toml"), "utf8")));
   for (const file of ["workspace.blood", "package.blood"])
     settle(file, text(`desktop/workspace/${file}`));
