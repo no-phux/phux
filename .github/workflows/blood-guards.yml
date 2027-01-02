@@ -1,5 +1,5 @@
 # `just guards` for blood.yml: seconds of work that compile nothing. A candidate that is red here cannot land, so its
-# run ends at once. A push to main has landed and may be publishing: its run goes on, and ends red.
+# run ends at once. Main has them from ci.yml alone, which a release needs green for its own commit too.
 name: blood-guards
 
 on:
@@ -34,10 +34,11 @@ jobs:
           PHUX_TEST_REAL_MINISIGN: "1"
         run: |
           set -o pipefail
-          jdix x --no-build .#actionlint .#shellcheck .#just \
-            .#nodejs_26 .#python3 .#jq .#minisign -- just guards 2>&1 | tee "$RUNNER_TEMP/guards.log"
+          tools=(.#actionlint .#shellcheck .#just .#nodejs_26 .#python3 .#jq .#minisign)
+          .github/again.sh jdix x --no-build "${tools[@]}" -- true
+          jdix x --no-build "${tools[@]}" -- just guards 2>&1 | tee "$RUNNER_TEMP/guards.log"
       - name: End the run
-        if: failure() && steps.guards.outcome == 'failure' && github.ref != 'refs/heads/main'
+        if: failure() && steps.guards.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

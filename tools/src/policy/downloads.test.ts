@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { capture } from "../lib/process.ts";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
+import { job, run, steps, workflow } from "./workflows.ts";
 
 const PLACES = [".github", "packaging", "tools/src", "clients", "integrations", "plugins"];
 
@@ -40,4 +41,17 @@ test("curl tries again after every failure wherever CI and packaging use --retry
     );
   expect(files).toContain(".github/actions/setup-jdix/action.yml");
   expect(found).toEqual([]);
+});
+
+test("the guards get their tools in tries of their own, and main runs them in ci.yml alone", () => {
+  for (const [file, id] of [
+    ["ci.yml", "guards"],
+    ["blood-guards.yml", "guards"],
+  ] as const) {
+    const script = steps(job(workflow(file), id))
+      .map(run)
+      .find((each) => each.includes("just guards"));
+    expect(script).toContain('.github/again.sh jdix x --no-build "${tools[@]}" -- true\n');
+  }
+  expect(job(workflow("blood.yml"), "guards")["if"]).toContain("github.ref != 'refs/heads/main'");
 });

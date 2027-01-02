@@ -126,9 +126,10 @@ jobs:
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" "$GITHUB_EVENT_NAME" --only "$ONLY" "${options[@]}"
 
-  # Red ends the run of a candidate. A push may have had none.
+  # Red ends the run of a candidate. Main has them from ci.yml: once more here, and a tool that did not come held
+  # back 2.2.0.
   guards:
-    if: github.repository == 'no-phux/phux' && (github.ref != 'refs/heads/main' || github.event_name == 'push') && inputs.only == ''
+    if: github.repository == 'no-phux/phux' && github.ref != 'refs/heads/main' && inputs.only == ''
     permissions:
       actions: write
       contents: read

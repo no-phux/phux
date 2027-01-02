@@ -53,7 +53,7 @@ test.each(["guards", "integrations"])("%s uses cached jdix tools on Linux x64", 
   const all = steps(lane);
   const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-jdix");
   expect(setup).toBeGreaterThanOrEqual(0);
-  const command = all.findIndex((step) => run(step).startsWith("jdix x --no-build "));
+  const command = all.findIndex((step) => run(step).includes("\njdix x --no-build "));
   expect(command).toBeGreaterThan(setup);
   expect(all[command]?.["if"]).toBe(all[setup]?.["if"]);
   expect(run(all[command] ?? {})).toContain(".#just ");

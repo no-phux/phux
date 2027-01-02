@@ -31,7 +31,9 @@ jobs:
           node-version: 26.15.1
       - uses: ./.github/actions/setup-bun
       - run: npm install --global npm@12.2.1
-      - run: jdix x --no-build .#just -- just agent-integrations-check
+      - run: |
+          .github/again.sh jdix x --no-build .#just -- true
+          jdix x --no-build .#just -- just agent-integrations-check
 
   # The machine of somebody new: rustup, the pinned Zig, no Nix, no cache.
   native:
