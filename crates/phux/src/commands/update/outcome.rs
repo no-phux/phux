@@ -110,7 +110,7 @@ pub(crate) struct UpdateEnv<'a> {
     /// Where a macOS release's `phux Server.app` is installed
     /// (`phux_config::server_bundle::root`); `None` skips it.
     pub(crate) server_bundle: Option<std::path::PathBuf>,
-    /// The installed Phux Blood, which follows the CLI; `None` without one.
+    /// The installed desktop app, which follows the CLI; `None` without one.
     pub(crate) desktop: Option<std::path::PathBuf>,
 }
 
@@ -166,6 +166,12 @@ pub(crate) struct Outcome {
     /// That name, when the channel's file has the new one from this run on, which is said once. What a
     /// rollback brings back has its own name for the channel.
     pub(crate) renamed: Option<Channel>,
+    /// What was done so that the app has its name, for a person.
+    pub(crate) app_notes: Vec<String>,
+}
+
+pub(super) fn about_the_app(note: &str) -> String {
+    format!("desktop:  {note}")
 }
 
 impl Outcome {
@@ -232,6 +238,7 @@ impl Outcome {
             })),
             "servers": self.servers.iter().map(Served::document).collect::<Vec<_>>(),
             "desktop": self.desktop.as_ref().map(Desktop::document),
+            "desktop_notes": self.app_notes,
         })
     }
 
@@ -253,6 +260,7 @@ impl Outcome {
         lines.extend(servers.filter_map(|served| served.line(self.plan.goes_to_one())));
         lines.extend(self.desktop.as_ref().map(Desktop::line));
         lines.extend(self.renamed.map(super::channel::new_name));
+        lines.extend(self.app_notes.iter().map(|note| about_the_app(note)));
         lines
     }
 
