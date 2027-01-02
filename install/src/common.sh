@@ -33,8 +33,8 @@ usage() {
   cat <<'EOF'
 Usage: curl -fsSL https://phux.sh/install | sh -s -- [options]
 
-Installs phux and phux-mcp. With --app, installs Phux Blood, the desktop
-app, too. Both need Apple silicon with macOS 14.4 or newer, or x86_64 or
+Installs phux and phux-mcp. With --app, installs Phux, the desktop app,
+too. Both need Apple silicon with macOS 14.4 or newer, or x86_64 or
 arm64 GNU/Linux.
 
   --channel <stable|latest|next|lts>
@@ -55,7 +55,7 @@ arm64 GNU/Linux.
                                   asking: a systemd user unit plus linger, so sessions
                                   survive logout and reboot. Default: ask on a terminal,
                                   install otherwise (also $PHUX_NO_SERVICE=1).
-  --app                           Install Phux Blood, the desktop app, and the channel's
+  --app                           Install Phux, the desktop app, and the channel's
                                   CLI. Takes no pin.
   --desktop                       The same as --app.
   --applications-dir <dir>        Desktop destination (default: /Applications if writable,
