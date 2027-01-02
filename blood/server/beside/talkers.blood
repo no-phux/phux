@@ -13,6 +13,10 @@ pub struct Talker {
     pub env: Vec<str> = [],
     /// What else than reading it can do.
     pub can: Vec<str> = [],
+    /// It asks the agent itself which conversation that has, so the process may be found here.
+    pub asks_agent: bool = false,
+    /// What gives the agent a server of its own, which the program doesn't reach.
+    pub own_server: Vec<str> = [],
     pub owner: Owner,
     /// Of the whole manifest, as in `Lasting`.
     pub print: str,

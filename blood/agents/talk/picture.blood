@@ -51,6 +51,9 @@ priv fn TalkPicture.sets(mut p: TalkPicture, at: u64, entry: Entry, told: ToldOf
     p.held[at] = HeldEntry { entry: entry.clone(), bytes, told }
 }
 
+/// Whether there is something before the first of it. What the limits took is, whatever anybody says.
+pub fn TalkPicture.has_older(mut p: TalkPicture, is: bool) { p.older = p.older || is }
+
 /// Puts an entry where `TalkCut.take` puts it.
 pub fn TalkPicture.put(mut p: TalkPicture, entry: Entry) {
     let told: ToldOf = .No

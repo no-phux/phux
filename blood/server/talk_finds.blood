@@ -4,14 +4,36 @@ namespace phuxd
 /// A longer variable is not passed on.
 priv const LONGEST_VAR: u64 = 4096
 
-/// The agent `pid` of `by`, if it is in front in this block. It is asked for by number, so it has to be in the group that
-/// has the terminal: whoever opened the session could name any process.
-priv fn Shells.finds_agent(s: Shells, host: wire.BlockKey, pid: i32, by: Talker) -> TalkFound needs { Shelled } {
+/// So many processes of a group are looked at for the agent.
+priv const MOST_OF_A_GROUP: u64 = 64
+
+/// The first process of a group that is this agent, by the rules for programs: the one that leads it, or one that this
+/// started, as a wrapper does.
+priv fn Shells.agent_in_group(s: Shells, group: i32, provider: str) -> Option<i32> needs { Shelled } {
+    let (all, at): (Vec<i32>, u64) = ([group], 0)
+    while at < all.len() && at < MOST_OF_A_GROUP {
+        if s.book.surely_in(words_of_proc(all[at])) == Option.Some(provider.clone()) { return .Some(all[at]) }
+        for child in children_of(all[at]) { if group_of(child) == Option.Some(group) { all.push(child) } }
+        at += 1
+    }
+    .None
+}
+
+/// Whether one of its words, or what stands before `=` in one, is one of `flags`.
+priv fn has_flag(argv: Vec<str>, flags: Vec<str>) -> bool { argv.slice(std.num.min(1, argv.len()), argv.len()).any { word => flags.any { flag => word == flag || word.starts_with("$flag=") } } }
+
+/// The agent of `by`, if it is in front in this block. Whoever opened the session could name any process, so the one that
+/// is named has to be in the group that has the terminal. Where none is, only a program that asks the agent itself gets
+/// one: to read files of a wrong one would show a wrong conversation.
+priv fn Shells.finds_agent(s: Shells, host: wire.BlockKey, named: Option<i32>, by: Talker) -> TalkFound needs { Shelled } {
+    if named is .None && !by.asks_agent { return .NoWay }
     let .Some(i) = (s.all.find_index { one => one.block == host && !one.is_over }) else { return .Away }
     let .Some((_, front)) = s.ts.processes(s.all[i].n) else { return .Away }
     let .Some(group) = front else { return .Away }
+    let .Some(pid) = named ?? s.agent_in_group(group, by.provider) else { return .Away }
     let .Some(began) = began_at(pid) else { return .Away }
     if group_of(pid) != Option.Some(group) { return .Away }
+    if has_flag(words_of_proc(pid), by.own_server) { return .OwnServer }
     let cwd = folder_in_use(pid) ?? { return .Away }
     let env: Vec<(str, str)> = []
     for name in by.env { if var_of(pid, name) is .Some(is) { if is.len() <= LONGEST_VAR { env.push((name.clone(), is)) } } }
@@ -23,8 +45,7 @@ priv fn Shells.finds_agent(s: Shells, host: wire.BlockKey, pid: i32, by: Talker)
 pub fn Sessions.look_for_agents(mut s: Sessions, shells: Shells) needs { Shelled } {
     s.lets_talks_go()
     for (i, host, about) in s.looks_for() {
-        let found: TalkFound = .NoWay
-        if s.talker_of(about) is .Some(by) { if about.pid is .Some(pid) { found = shells.finds_agent(host, pid, by) } }
+        let found: TalkFound = if s.talker_of(about) is .Some(by) { shells.finds_agent(host, about.pid, by) } else { .NoWay }
         s.found_agent(i, found)
     }
 }

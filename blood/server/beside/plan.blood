@@ -106,7 +106,7 @@ priv fn Plan.add(mut p: Plan, m: plugin.Manifest) {
     for t in m.talks {
         // The first that names an agent counts.
         if !plugin.allowed_here(t.platforms) || p.talkers.any({ one => one.provider == t.provider }) { continue }
-        p.talkers.push(Talker { provider: t.provider.clone(), argv: t.command.clone(), env: t.env.clone(), can: t.can.clone(), owner: owner.clone(), print: print.clone() })
+        p.talkers.push(Talker { provider: t.provider.clone(), argv: t.command.clone(), env: t.env.clone(), can: t.can.clone(), asks_agent: t.asks_agent, own_server: t.own_server.clone(), owner: owner.clone(), print: print.clone() })
     }
 }
 
