@@ -193,8 +193,10 @@ pub fn Host.program_went(mut h: Host, maker: u64, why: str) {
     h.makers.retain { m => m.id == maker || !m.p.has_gone || m.name != name || m.p.turned is .Some(_) }
     while h.makers.count({ m => m.p.has_gone }) > MOST_GONE { let _ = h.makers.remove(h.makers.find_index({ m => m.p.has_gone }) ?? { break }) ?? { break } }
     let .Some(generation) = was else { return }
-    for key in h.m.blocks_where({ b => b.made_by.creator == name }) {
-        if h.owner(key) is .Some(_) { continue }
+    let all = h.m.blocks_where({ b => b.made_by.creator == name }).filter { key => h.owner(key) is .None }
+    // One that has nothing here may come and go.
+    if !all.is_empty() && !h.is_ending { h.notes.push("the creator ${name.text()} is gone: $why") }
+    for key in all {
         // A client asks for its view again once the block is no longer away, so it has to know that it was.
         h.says_who_is_away([key])
         h.end_views(key, .None, .CreatorAway)

@@ -15,6 +15,7 @@ pub fn book_from(env: std.sys.EnvMap, mut notes: Vec<str>) -> agents.Book needs 
     let names: Vec<str> = []
     for one in std.sys.Fs.list(dir) ?? { return book } { if one.name.ends_with(".toml") { names.push(one.name.clone()) } }
     names.sort()
+    if names.len() > MOST_RULES { notes.push("only the first $MOST_RULES agent rules in $dir are read, and ${names.len() - MOST_RULES} are left out") }
     names.truncate(MOST_RULES)
     for name in names {
         let path = "$dir/$name"

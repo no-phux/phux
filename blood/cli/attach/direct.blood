@@ -42,6 +42,7 @@ pub fn not_attached(what: str, why: phux.line.Trouble, typed: str = "") -> phux.
 
 /// What to do about an address that is not dialed as it was typed.
 priv fn takes(reason: str, typed: str) -> str {
+    if reason.contains("plaintext") { return "the same address with `wss://` is encrypted" }
     let prints = "`phux pair` on the computer of the server prints"
     if typed.is_empty() || !reason.contains("--cert-fingerprint") { return "${prints} what it takes" }
     "${prints} its fingerprint: `${typed} --cert-fingerprint FP`"

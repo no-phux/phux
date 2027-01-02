@@ -27,6 +27,8 @@ judges = [
   "plugins::lua_scripts::a_script_that_fails_at_load_backs_off_and_one_that_stops_stays_stopped",
   "plugins::lua_scripts::the_example_event_script_runs_restarts_after_a_crash_and_shows_in_inspect",
   "plugins::package_health::real_private_hello_observes_runtime_retries_not_another_clients_native_activity",
+  "server::around::a_pane_is_in_the_folder_that_the_system_says",
+  "server::around::no_pane_has_the_marks_of_an_agent_that_started_the_server",
   "server::browsers::a_link_that_runs_commands_is_asked_about",
   "server::came::a_first_start_with_a_session_begins_with_those_of_1x",
   "server::came::a_store_that_can_not_be_read_keeps_nobody_from_starting",

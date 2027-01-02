@@ -98,6 +98,9 @@ priv fn Conn.turn(mut c: Conn, mut host: Host, code: str, why: str) {
     c.leaves(host.now)
 }
 
+/// Why the first line of a program did not register it.
+priv fn no_first(said: Spoken) -> str { "the first line must be creator_register${if said is .Bad(why) { ": $why" } else { "" }}" }
+
 priv fn Conn.hear_line(mut c: Conn, mut host: Host, line: [u8], now_ns: u64) {
     let .Some(was) = c.door else { return }
     let d = was.clone()
@@ -111,7 +114,7 @@ priv fn Conn.hear_line(mut c: Conn, mut host: Host, line: [u8], now_ns: u64) {
             }
         } else { c.tx.push_bytes(refused_line("it is registered already").view_of()) },
         _ => {
-            let .Some(maker) = d.maker else { return c.turn(mut host, "declaration", "the first line must be creator_register") }
+            let .Some(maker) = d.maker else { return c.turn(mut host, "declaration", no_first(said)) }
             host.pays(maker, line.len())
             match said {
                 .Said(what) => {

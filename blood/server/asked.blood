@@ -144,7 +144,7 @@ priv struct DoorAsked { port_range: Option<(u16, u16)> = .None, linger_secs: u32
 /// whatever they may do.
 priv fn Host.opens_door(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if h.clients[i].guest is .Some(_) || !h.clients[i].viewer.rights.is_owners { fail misasked("only its owner opens a way in, on that computer or through one it is linked to") }
-    let asked = std.json.decode_bytes<DoorAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let asked = std.json.decode_bytes<DoorAsked>(ask.args.bytes) catch { why => fail misasked("its arguments can't be read: ${why.format()}") }
     h.asks_edge(i, ask, .Door { ports: asked.port_range, linger_secs: asked.linger_secs })?
 }
 

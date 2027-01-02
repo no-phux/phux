@@ -66,7 +66,7 @@ priv fn kept(text: str, format: Format) -> CapturedScreen fails { phux.Refusal }
 }
 
 priv fn from_snapshot(text: str) -> CapturedScreen fails { phux.Refusal } {
-    let s = std.json.decode<Snapshot>(text) catch { why => fail no_screen("the capture is not a `phux snapshot --json` screen: ${why}", "re-capture with `phux snapshot --json`, or pass `--format text` for a plain screen dump") }
+    let s = std.json.decode<Snapshot>(text) catch { why => fail no_screen("the capture is not a `phux snapshot --json` screen: ${phux.archive.told(why, text)}", "re-capture with `phux snapshot --json`, or pass `--format text` for a plain screen dump") }
     CapturedScreen { lines: s.lines, title: s.title ?? "", cols: .Some(s.cols) }
 }
 

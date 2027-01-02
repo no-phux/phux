@@ -30,6 +30,8 @@ pub struct Hook {
     pub when: Vec<(str, str)> = [],
     /// None for an action that only a client can do.
     pub argv: Option<Vec<str>>,
+    /// Not so for `noop`.
+    pub is_meant_to_run: bool = true,
 }
 
 /// A program that makes blocks.
@@ -39,9 +41,14 @@ pub struct Offer {
     pub argv: Vec<str>,
     pub owner: Option<Owner> = .None,
     pub opens: Vec<wire.Opens> = [],
+    /// What it says of itself, where that is known before it runs.
+    pub declares: Option<wire.Declaration> = .None,
     /// Who made this flavor before, if the blocks of that one are its own now.
     pub was: Option<wire.FlavorRef> = .None,
 }
+
+/// Whether it says that somebody may open one of its blocks.
+pub fn Offer.says_it_opens(o: Offer) -> bool { if o.declares is .Some(d) { d.flavors.any { f => f.opens } } else { false } }
 
 pub struct Plan {
     pub lasting: Vec<Lasting> = [],
@@ -110,7 +117,7 @@ priv fn hooks_of(c: config.Config) -> Vec<Hook> {
     for (on, entries) in c.hooks.all {
         for i in 0..entries.len() {
             let when: Vec<(str, str)> = [(key.clone(), plain(value)) for (key, value) in entries[i].when.all]
-            out.push(Hook { id: "hooks.$on[$i]", on: on.clone(), when, argv: argv_of(entries[i].action) })
+            out.push(Hook { id: "hooks.$on[$i]", on: on.clone(), when, argv: argv_of(entries[i].action), is_meant_to_run: entries[i].action.name != "noop" })
         }
     }
     out
@@ -139,7 +146,7 @@ pub fn Hook.fits(h: Hook, e: Heard) -> bool {
     h.on == e.name && h.when.all { clause =>
         let (key, wanted) = (clause.0.clone(), clause.1.clone())
         if wanted == "*" { true }
-        else if key.ends_with("-startswith") { (e.fact(key[..key.len() - 11]) ?? "\0").starts_with(wanted) }
+        else if key.ends_with("-startswith") { if e.fact(key[..key.len() - 11]) is .Some(has) { has.starts_with(wanted) } else { false } }
         else { e.fact(key) == Option.Some(wanted) }
     }
 }

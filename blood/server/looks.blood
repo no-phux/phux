@@ -13,7 +13,7 @@ pub struct Lookups {
 /// What a method of the host was asked, in JSON.
 pub fn asked_in<T: std.Json>(ask: Use) -> T fails { edge.No } {
     if ask.args.format != JSON { fail misasked("${ask.method} is asked in $JSON") }
-    std.json.decode_bytes<T>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    std.json.decode_bytes<T>(ask.args.bytes) catch { why => fail misasked("its arguments can't be read: ${why.format()}") }
 }
 
 priv fn of_found(said: Result<machine.Said, machine.Unsaid>) -> Result<wire.Opaque, edge.No> {

@@ -42,6 +42,8 @@ pub struct Manifest {
     pub scrubs: Vec<str>,
     /// It says where its service is found, so phux reads what was said there itself.
     pub is_read_here: bool = false,
+    /// How lists name its kind, for who draws each in its own way.
+    pub family: Option<str> = .None,
     pub rules: Vec<Rule>,
 }
 
@@ -183,7 +185,17 @@ pub fn Manifest.read(text: str) -> Manifest fails { Bad } {
     if rules.len() > MOST_RULES { fail bad("over $MOST_RULES rules") }
     let scrubs = words_in(v, "scrub-env")?
     scrubs.retain { one => !one.is_empty() && one != "*" }
-    Manifest { name: v.get_str("name") ?? kind.clone(), kind, binaries: words_in(v, "binaries")?, scrubs, is_read_here: !(v.get("endpoint") is .None), rules }
+    Manifest { name: v.get_str("name") ?? kind.clone(), kind, binaries: words_in(v, "binaries")?, scrubs, is_read_here: !(v.get("endpoint") is .None), family: family_in(v), rules }
+}
+
+priv const LONGEST_FAMILY: u64 = 64
+
+/// None if it is no word for that, or one that says that nobody knows.
+priv fn family_in(v: toml.Value) -> Option<str> {
+    let said = (v.get("identity")?).get_str("family")?
+    if said.is_empty() || said.len() > LONGEST_FAMILY || ["plugin", "declared", "unknown"].any({ one => one == said }) { return .None }
+    if said.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' }) != said.len() { return .None }
+    .Some(said)
 }
 
 /// Everything that is known.

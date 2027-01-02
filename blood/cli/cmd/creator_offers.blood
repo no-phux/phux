@@ -9,5 +9,5 @@ pub fn offers() -> Vec<phuxd.Offer> {
 /// `does` is its word behind `phux creator`.
 priv fn offer<T: tile.Tile>(does: str) -> Option<phuxd.Offer> {
     let declared = phuxd.read_declaration(T.declaration()) ?? { return .None }
-    .Some(phuxd.Offer { name: declared.name, argv: ["phux", "creator", does.clone()], opens: T.opens(), was: T.was() })
+    .Some(phuxd.Offer { name: declared.name.clone(), declares: .Some(declared.clone()), argv: ["phux", "creator", does.clone()], opens: T.opens(), was: T.was() })
 }

@@ -130,7 +130,8 @@ test "a program that asked for the clipboard is given text, and not without end"
                 s.all[0].is_over = ends
                 match try s.clipboard(0, wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(text) }, 0) { .Ok(one) => said.push(one.format.clone()), .Err(no) => said.push(no.why.clone()) }
             }
-            assert said == ["terminal.sent/1", "that is more than 1 MiB", "its arguments can't be read", "its arguments are terminal.clipboard/1", "its program has ended"]
+            assert (said.remove(2) ?? "").starts_with("its arguments can't be read: ")
+            assert said == ["terminal.sent/1", "that is more than 1 MiB", "its arguments are terminal.clipboard/1", "its program has ended"]
         })?
     }
 }

@@ -42,10 +42,10 @@ priv struct Known { name: wire.CreatorName, declared: Option<wire.Declaration>, 
 
 priv fn Known.flavors(k: Known) -> Vec<wire.Flavor> { if k.declared is .Some(d) { d.flavors.clone() } else { [] } }
 
-/// Everybody who was ever here or has a block, and who opens something and did not run yet.
+/// Everybody who was ever here or has a block, and who can open something and did not run yet.
 priv fn Host.known_creators(h: Host) -> Vec<Known> {
     let all = std.BTreeMap.new<wire.CreatorName, Option<wire.Declaration>>()
-    for name in h.openers() { all.insert(name.clone(), .None) }
+    for one in h.first_lines() { all.insert(one.0.clone(), one.1.clone()) }
     for name in h.declared.keys_cloned() { all.insert(name.clone(), h.declared.get_cloned(name)) }
     h.m.blocks.for_each { _k, block => if !all.contains(block.made_by.creator) { all.insert(block.made_by.creator.clone(), .None) } }
     for maker in h.makers { if maker.generation is .Some(_) && h.maker_named(maker.name) is .Some(i) { all.insert(maker.name.clone(), .Some(h.makers[i].declaration.clone())) } }
