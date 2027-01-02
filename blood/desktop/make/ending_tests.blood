@@ -84,3 +84,28 @@ test "closing tabs asks first when something runs in one of them" {
     let _ = run(mut s, mut f, "close-others")
     assert say(mut s, f, .Answer { ends: .Some(true) }).asks.len() == 3
 }
+
+test "chosen tabs close with one question that names what runs, and a locked one stays" {
+    let s = State {}
+    let f = tabbed("vim", false)
+    let all = [t.panes[0].pane.clone() for t in f.computers[0].sessions[0].tabs]
+    let out = desk.base.Out {}
+    assert ask_chosen(mut s, f, all[1..], mut out) is .Open && out.asks.len() == 1
+    std.test.assert_eq("text", tabs_text(s, f), "Close 2 panes, with vim still running?")
+    f.over = [desk.base.Over { area: "make", what: "close-tabs" }]
+    assert say(mut s, f, .Answer { ends: .Some(true) }).asks.len() == 3
+    let idle = desk.base.Out {}
+    assert ask_chosen(mut s, tabbed("", true), all, mut idle) is .Done
+    assert closed_by(idle) == 2
+    let held = desk.base.Out {}
+    assert ask_chosen(mut s, tabbed("", true), all[..1], mut held) is .Done
+    assert held.asks.len() == 1 && held.asks[0] is .Say { .. }
+}
+
+test "one chosen pane is closed as any other, and what runs in it goes on" {
+    let s = State {}
+    let f = tabbed("vim", false)
+    let out = desk.base.Out {}
+    assert ask_chosen(mut s, f, [f.computers[0].sessions[0].tabs[2].panes[0].pane.clone()], mut out) is .Done
+    assert out.asks[0] is .Hide { on } && on.pane.id == 42
+}
