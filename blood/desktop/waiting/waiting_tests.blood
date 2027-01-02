@@ -43,7 +43,7 @@ test "a question that leaves before return is not sent, and the row says so" {
     let out = desk.base.Out {}
     update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
     f.waiting = []
-    update(mut s, f, .Send, mut out)
+    update(mut s, f, .Send { id: "q1" }, mut out)
     assert !out.asks.any({ a => a is .Input { .. } })
     let said = ""
     for c in cards(s, f) { if c.about is .Moved { said.push(c.note) } }
@@ -116,7 +116,7 @@ test "a draft stays with its question when another arrives in its place" {
     update(mut s, f, .Typed { id: "q2", text: "for-two" }, mut out)
     f.waiting = [first.clone(), second.clone()]
     assert cards(s, f)[0].id == "q1"
-    update(mut s, f, .Send, mut out)
+    update(mut s, f, .Send { id: "q2" }, mut out)
     assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q2" && text == .Some("for-two") })
     update(mut s, f, .Typed { id: "q1", text: "for-one" }, mut out)
     update(mut s, f, .Step { by: 1 }, mut out)
@@ -190,7 +190,7 @@ test "a field edit is the answer, and a line break is not one" {
     let change = ui.FieldChange { operation: .Type, selection: ui.doc.Selection {}, text: "Yes\n" }
     update(mut s, f, .Edited { id: "q1", change }, mut out)
     assert !draft_for(s, "q1").contains("\n")
-    update(mut s, f, .Send, mut out)
+    update(mut s, f, .Send { id: "q1" }, mut out)
     assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q1" && text == .Some("Yes") })
     assert out.asks.any({ a => a is .Withdraw { id } && id == "q1" })
 }
@@ -214,7 +214,7 @@ test "opening the list gives the keyboard to that card's field" {
     let s = State {}
     let out = desk.base.Out {}
     command(mut s, f, desk.base.named("waiting"), .None, mut out)
-    assert out.asks.any({ a => a is .Open { over } && over.keys == "keys/box/rows/c0/answer" })
+    assert out.asks.any({ a => a is .Open { over } && over.keys == "keys/box/rows/card q1/answer" })
 }
 
 test "a card says which session and computer its pane is in" {

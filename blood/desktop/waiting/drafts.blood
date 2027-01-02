@@ -1,0 +1,64 @@
+/// What was typed for each question, and what becomes of it when the question goes.
+namespace desk.waiting
+
+priv fn named(f: desk.base.Facts, id: str) -> (str, str) {
+    if f.waiting.find_index({ w => w.is(id) }) is .Some(i) { (f.waiting[i].name.clone(), f.waiting[i].text.clone() ?? "") } else { ("", "") }
+}
+
+priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
+    let (name, ask) = named(f, id)
+    put_text(mut s, Brought { id: id.clone(), name, ask, text: text.clone() })
+}
+
+priv fn put_text(mut s: State, b: Brought) {
+    if s.drafts.find_index({ d => d.id == b.id }) is .Some(i) {
+        if !b.name.is_empty() { s.drafts[i].name = b.name.clone(); s.drafts[i].ask = b.ask.clone() }
+        s.drafts[i].field.set(b.text)
+        return
+    }
+    let field = ui.TextField {}
+    field.set(b.text)
+    s.drafts.push(Draft { id: b.id.clone(), field, name: b.name.clone(), ask: b.ask.clone() })
+}
+
+priv fn left_of(b: Brought) -> Left { Left { id: b.id.clone(), name: if b.name.is_empty() { "Question" } else { b.name.clone() }, text: b.ask.clone() } }
+
+/// These computers have said what they ask. A question of theirs that is not there was answered or taken back.
+pub fn came_too_late(mut s: State, waiting: [desk.base.Waiting], computers: [str]) {
+    settle(mut s, waiting)
+    let rest: Vec<Brought> = []
+    for b in std.mem.take(mut s.brought) {
+        if computers.any({ c => b.id.starts_with("ask:${c}\n") }) { s.moved.push(left_of(b)) } else { rest.push(b.clone()) }
+    }
+    s.brought = move rest
+}
+
+/// What a restart of the app must not lose.
+pub fn typed_so_far(s: State) -> Vec<Brought> {
+    let out = [Brought { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.field.value.clone() } for d in s.drafts if !d.field.value.is_empty()]
+    for b in s.brought { out.push(b.clone()) }
+    out
+}
+
+priv fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange) {
+    if s.drafts.find_index({ d => d.id == id }) is .None {
+        let (name, ask) = named(f, id)
+        s.drafts.push(Draft { id: id.clone(), field: ui.TextField {}, name, ask })
+    }
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { let _ = s.drafts[i].field.apply_change(change) }
+}
+
+priv fn draft_text(s: State, id: str) -> str {
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.value.clone() } else { "" }
+}
+
+pub fn draft_for(s: State, id: str) -> str { draft_text(s, id) }
+
+/// The field of that question, or an empty one. Drawing does not store it.
+pub fn field_of(s: State, id: str) -> ui.TextField {
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.clone() } else { ui.TextField {} }
+}
+
+priv fn clear_draft(mut s: State, id: str) {
+    s.drafts.retain { d => d.id != id }
+}

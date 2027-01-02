@@ -153,7 +153,7 @@ test "a tap on the answer of another question on a phone opens its field with th
     let d = desk_of(s.app)
     let first = d.app.windows[0].areas.waiting.chosen.clone()
     let box = ui.Id.root().child("w").child("window").child("over").child("low").child("card").child("area").child("keys").child("box")
-    let at = d.scene.rect_of(box.child("rows ${d.app.windows[0].areas.waiting.turns}").child("c1").child("field")) ?? { assert false; return }
+    let at = d.scene.rect_of(box.child("rows ${d.app.windows[0].areas.waiting.turns}").child(nth_card(d, 1)).child("field")) ?? { assert false; return }
     d.put(.Down { x: at.x + 20.0, y: at.y + 0.5 * at.h })
     d.put(.Up { x: at.x + 20.0, y: at.y + 0.5 * at.h })
     let w: view desk.waiting.State = d.app.windows[0].areas.waiting
@@ -161,18 +161,21 @@ test "a tap on the answer of another question on a phone opens its field with th
     assert d.scene.eph.focus == box.child("answer")
     // What is asked there stands first above the field, and not the question that was chosen before.
     let rows = box.child("rows ${w.turns}")
-    assert (d.scene.rect_of(rows.child("c1")) ?? ui.Rect.zero()).bottom() <= (d.scene.rect_of(rows.child("c0")) ?? ui.Rect.zero()).y
+    assert (d.scene.rect_of(rows.child(nth_card(d, 1))) ?? ui.Rect.zero()).bottom() <= (d.scene.rect_of(rows.child(nth_card(d, 0))) ?? ui.Rect.zero()).y
     d.put(.Commit { text: "ok" })
     std.test.assert_eq("typed", text_in(d.app, "waiting"), "ok")
     assert d.app.windows[0].areas.waiting.drafts[0].id == d.app.windows[0].areas.waiting.chosen
     assert at.h >= desk.base.TOUCH
 }
 
+/// What the card at that place of the list is called.
+priv fn nth_card(d: Desk, i: u64) -> str { let w: view Window = d.app.windows[0]; desk.waiting.card_key(desk.waiting.cards(w.areas.waiting, w.facts)[i]) }
+
 /// Where the list of the questions, one of them and its answer stand on a phone.
 priv fn asked_at(d: Desk, i: u64) -> (ui.Rect, ui.Rect, ui.Rect) {
     let box = ui.Id.root().child("w").child("window").child("over").child("low").child("card").child("area").child("keys").child("box")
     let rows = if d.scene.rect_of(box.child("rows")) is .Some(_) { box.child("rows") } else { box.child("rows ${d.app.windows[0].areas.waiting.turns}") }
-    let card = rows.child("c${i}")
+    let card = rows.child(nth_card(d, i))
     (d.scene.rect_of(rows) ?? ui.Rect.zero(), d.scene.rect_of(card) ?? ui.Rect.zero(), d.scene.rect_of(card.child("field")) ?? ui.Rect.zero())
 }
 
