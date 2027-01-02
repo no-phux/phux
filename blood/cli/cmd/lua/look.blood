@@ -71,7 +71,8 @@ pub fn alone(mut rt: lua.Runtime, ask: lua.Ask) needs { lua.Library } {
         .Prompt { .. } => rt.go(lua.object([("reason", lua.text("no_client"))])),
         .Listen(_) => rt.refuse("unsupported", "events is not supported on phux"),
         .Servers => rt.answer(lua.list([])),
-        .Server(_) | .Log { .. } => rt.answer(.Null),
+        .Server(name) => rt.refuse("not_found", "rex.server: unknown server ${config.escaped(name)}"),
+        .Log { .. } => rt.answer(.Null),
     }
 }
 

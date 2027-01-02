@@ -71,6 +71,7 @@ mod grants;
 mod guests;
 mod held;
 mod history;
+mod hooks;
 mod input;
 mod joined;
 mod keep;

@@ -35,8 +35,12 @@ test "only cells that look like something are told" {
 }
 
 test "what is drawn is not larger than allowed" {
-    let s = of(10, 2, "\x1b[1mbold")
+    let s = of(10, 2, "\x1b]4;1;rgb:12/34/56\x1b\\\x1b[1;31mbold")
     let .Ok(html) = s.rendered(Drawing { as_html: true }, 0, 10_000) else { assert false; return }
     assert std.text.from_utf8_lossy(html.view_of()).contains("bold")
+    assert std.text.from_utf8_lossy(html.view_of()).starts_with("<style>:root{") && std.text.from_utf8_lossy(html.view_of()).contains("--vt-palette-1: #123456;")
+    let .Ok(vt) = s.rendered(Drawing {}, 0, 10_000) else { assert false; return }
+    let all = std.text.from_utf8_lossy(vt.view_of())
+    assert all.starts_with("\x1b]4;0;rgb:") && all.contains("\x1b]4;1;rgb:12/34/56\x1b\\") && all.ends_with("\x1b[0m\x1b[1m\x1b[38;5;1m")
     assert s.rendered(Drawing {}, 0, 3) is .Err(_)
 }
