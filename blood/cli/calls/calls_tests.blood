@@ -40,3 +40,48 @@ test "a session that closes while it is read is gone, and nothing else fails" {
     assert out.len() == 1 && lua.text_in(out[0], "name") == .Some("session_destroyed") && lua.text_in(out[0], "session_id") == .Some(session_id(one))
     assert f.reads.listed == [two] && f.reads.sessions.len() == 1
 }
+
+priv fn key(n: u64) -> wire.TabKey { wire.TabKey { hi: 1, lo: n } }
+
+test "a window is counted among the others when it moves" {
+    let all = [key(1), key(2), key(3)].to_vec()
+    assert place_before(all, key(3), .Some(key(1))) == 0 && place_before(all, key(1), .Some(key(3))) == 1
+    assert place_before(all, key(1), .None) == 2 && place_before(all, key(9), .None) == 3
+    // Before itself is where nothing of that name is left.
+    assert place_before(all, key(2), .Some(key(2))) == 2
+}
+
+test "ports are told as Rex tells them" {
+    let said = std.json.Value.parse("{\"ports\":[{\"port\":80,\"address\":\"::\",\"family\":\"ipv6\",\"pid\":7},{\"port\":81,\"address\":\"::\",\"family\":\"ipv6\",\"pid\":7}],\"more\":true}")?
+    let all = ports_json(said)
+    assert lua.items_in(all, "ports").len() == 2 && lua.items_in(all, "processes").len() == 1
+    assert lua.text_in(all, "status") == .Some("partial") && lua.is_true(all, "truncated")
+    assert lua.text_in(lua.items_in(all, "ports")[0], "protocol") == .Some("tcp")
+}
+
+priv fn names(all: Vec<std.json.Value>) -> Vec<str> { [lua.text_in(one, "name") ?? "" for one in all] }
+
+test "who comes, goes to another window and leaves is told once" {
+    let (s, other) = (wire.SessionKey { hi: 1, lo: 1 }, wire.SessionKey { hi: 1, lo: 2 })
+    let line = wire.ClientLine { client: wire.ClientRef { id: 4, name: "phone" }, session: .Some(s), tab: .Some(key(1)) }
+    let (k, out): (Known, Vec<std.json.Value>) = (Known {}, [])
+    k.client(line, mut out)
+    k.client(line, mut out)
+    assert names(out) == ["client_joined", "client_connected"]
+    out.clear()
+    k.client(wire.ClientLine { tab: .Some(key(2)), ..line.clone() }, mut out)
+    assert names(out) == ["active_window_changed"] && lua.text_in(lua.part(out[0], "fields"), "window_id") == .Some(window_id(s, key(2)))
+    out.clear()
+    k.client(wire.ClientLine { session: .Some(other), tab: .None, ..line.clone() }, mut out)
+    assert names(out) == ["client_disconnected", "client_connected"]
+    out.clear()
+    k.all_clients([], mut out)
+    assert names(out) == ["client_disconnected", "client_left"]
+}
+
+test "a name is completed by its start, a window by its place, and all by their ids" {
+    let doc = lua.object([("label", lua.text("Work"))])
+    let all = [Target { kind: "window", names: ["window:a/b", "Work"], at: .Some(2), doc }].to_vec()
+    for (prefix, form) in [("wo", "label"), ("2", "ordinal"), ("window:", "id"), ("", "label")] { assert lua.text_in(completions(prefix, all)[0], "form") == .Some(form.clone()) }
+    assert completions("x", all).is_empty()
+}

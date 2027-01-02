@@ -7,7 +7,7 @@ pub fn revision(done: wire.Applied, of: wire.SessionKey) -> std.json.Value {
     .Null
 }
 
-priv fn Calls.revised(mut c: Calls, of: wire.SessionKey, move op: wire.Op) -> std.json.Value needs { Io } fails { Wrong } {
+pub fn Calls.revised(mut c: Calls, of: wire.SessionKey, move op: wire.Op) -> std.json.Value needs { Io } fails { Wrong } {
     let done = c.change(op, [])?
     lua.object([("revision", revision(done, of))])
 }

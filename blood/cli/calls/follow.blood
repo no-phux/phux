@@ -31,6 +31,7 @@ priv struct Reading {
     host: u32 = 0,
     all_listed: bool = false,
     listed: Vec<wire.SessionKey> = [],
+    clients: Vec<wire.ClientLine> = [],
     /// Each session that is being read, with the request for it and what came of it.
     sessions: Vec<(wire.SessionKey, u32, Option<wire.SessionView>)> = [],
     /// What none of them has is told.
@@ -110,6 +111,8 @@ priv fn Follow.take(mut f: Follow, until: Option<u64>) needs { Io } fails { phux
 priv fn Follow.heard(mut f: Follow, e: server.EventSent, mut out: Vec<std.json.Value>) needs { Io } fails { phux.line.Trouble } {
     // A value stands for itself: no reading of a session has it.
     if e.event.change is .Known(.Data(_)) { f.known.hear(e, mut out); return }
+    // No reading of a session has the clients either, but the one of the host has.
+    if e.event.change is .Known(.Client(_)) | .Known(.ClientGone(_)) { if f.reads.all_listed { f.known.hear(e, mut out) }; return }
     // The server answers in the order in which things happen, so what is still to be read of a session has this in it.
     let is_ahead = if e.session is .Some(key) { f.reads.sessions.any({ s => s.0 == key }) } else { false }
     if !f.reads.all_listed || is_ahead { return }
@@ -119,6 +122,7 @@ priv fn Follow.heard(mut f: Follow, e: server.EventSent, mut out: Vec<std.json.V
 
 /// Reads each session that the host has, and lets go of the others.
 priv fn Follow.host_came(mut f: Follow, part: server.HostViewed, mut out: Vec<std.json.Value>) needs { Io } fails { phux.line.Trouble } {
+    f.reads.clients.append_cloned(part.r#view.clients)
     for s in sessions(part.r#view) {
         f.reads.listed.push(s.key)
         let n = f.number()
@@ -128,6 +132,7 @@ priv fn Follow.host_came(mut f: Follow, part: server.HostViewed, mut out: Vec<st
     if part.more == .Some(true) { return }
     f.reads.all_listed = true
     f.known.only(f.reads.listed, mut out)
+    f.known.all_clients(f.reads.clients, mut out)
     // Which values changed until now, nobody can say.
     out.push(any_data())
 }
@@ -158,6 +163,7 @@ priv fn Follow.admits(f: Follow, e: std.json.Value) -> bool {
     let name = lua.text_in(e, "name") ?? ""
     if name == DATA_CHANGED && f.own is .Some(start) { if lua.text_in(lua.part(e, "fields"), "key") is .Some(key) { if !key.starts_with(start) { return false } } }
     if name == "session_created" || name == "session_destroyed" { return true }
+    if name == "client_joined" || name == "client_left" { return f.only is .None }
     let (all, session) = (f.only.clone() ?? { return true }, lua.text_in(e, "session_id") ?? { return true })
     all.contains(bare(session))
 }

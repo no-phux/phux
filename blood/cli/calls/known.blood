@@ -17,9 +17,13 @@ priv struct KnownBlock {
     directory: Option<str> = .None,
     /// What runs in front of a terminal.
     program: Option<str> = .None,
+    progress: Option<u32> = .None,
 }
 
 pub struct Known {
+    priv clients: Vec<wire.ClientLine> = [],
+    /// The window of each session that somebody came to last.
+    priv active: Vec<(wire.SessionKey, wire.TabKey)> = [],
     priv sessions: Vec<KnownSession> = [],
     priv blocks: Vec<KnownBlock> = [],
     /// Counts the readings.
@@ -52,7 +56,12 @@ pub fn Known.lost(mut k: Known, mut out: Vec<std.json.Value>) {
 /// What a message of the server means to a script.
 pub fn Known.hear(mut k: Known, sent: server.EventSent, mut out: Vec<std.json.Value>) {
     let .Known(change) = sent.event.change else { return }
-    if change is .Data(d) { k.data(sent.session, d, mut out); return }
+    match change {
+        .Data(d) => { k.data(sent.session, d, mut out); return },
+        .Client(line) => { k.client(line, mut out); return },
+        .ClientGone(gone) => { k.client_gone(gone.client, mut out); return },
+        _ => {},
+    }
     let at = sent.session ?? { return }
     match change {
         .Session(s) => k.session(s, mut out),
@@ -62,11 +71,53 @@ pub fn Known.hear(mut k: Known, sent: server.EventSent, mut out: Vec<std.json.Va
         .Block(b) => k.block(b, mut out),
         .BlockGone(b) => k.block_gone(b.block, if b.left is .Some(left) { .Some(left.why.clone()) } else { .None }, mut out),
         .Status(s) => if k.block_at(s.block) is .Some(i) { k.blocks[i].status(s.status, mut out) },
-        .Custom(c) => if k.block_at(c.block) is .Some(i) { out.push(k.blocks[i].custom(c.name, sent.body)) },
+        .Custom(c) => if k.block_at(c.block) is .Some(i) { k.blocks[i].reported(c.name, sent.body, mut out) },
         _ => {},
     }
     // Several changes of one request count as one.
     if sent.r#view is .Some(n) && sent.more != .Some(true) { k.viewed(at, n, mut out) }
+}
+
+// ---- Clients ----
+
+priv fn told_client(name: str, one: wire.ClientLine, session: wire.SessionKey) -> std.json.Value {
+    event(name, .Some(session_id(session)), .None, lua.object([("client_id", lua.text(client_id(one.client.id)))]))
+}
+
+/// Somebody came, or shows something else.
+pub fn Known.client(mut k: Known, line: wire.ClientLine, mut out: Vec<std.json.Value>) {
+    let had = k.clients.find_index({ one => one.client.id == line.client.id })
+    let was: Option<wire.ClientLine> = if had is .Some(i) { .Some(k.clients[i].clone()) } else { .None }
+    if had is .Some(i) { k.clients[i] = line.clone() } else { k.clients.push(line.clone()) }
+    let before: Option<wire.SessionKey> = if was is .Some(one) { one.session } else { .None }
+    if was is .None { out.push(event("client_joined", .None, .None, lua.object([("client", client_json(line))]))) }
+    if before != line.session {
+        if before is .Some(s) { out.push(told_client("client_disconnected", line, s)) }
+        if line.session is .Some(s) { out.push(told_client("client_connected", line, s)) }
+    }
+    if line.session is .Some(s) { if line.tab is .Some(tab) { k.comes_to(s, tab, mut out) } }
+}
+
+/// The window that a person is at. The first is only what to compare with.
+priv fn Known.comes_to(mut k: Known, session: wire.SessionKey, tab: wire.TabKey, mut out: Vec<std.json.Value>) {
+    let i = k.active.find_index({ one => one.0 == session }) ?? { k.active.push((session, tab)); return }
+    if k.active[i].1 == tab { return }
+    k.active[i].1 = tab
+    out.push(event("active_window_changed", .Some(session_id(session)), .None, lua.object([("window_id", lua.text(window_id(session, tab)))])))
+}
+
+priv fn Known.client_gone(mut k: Known, id: u32, mut out: Vec<std.json.Value>) {
+    let i = k.clients.find_index({ one => one.client.id == id }) ?? { return }
+    let one = k.clients[i].clone()
+    k.clients.retain { c => c.client.id != id }
+    if one.session is .Some(s) { out.push(told_client("client_disconnected", one, s)) }
+    out.push(event("client_left", .None, .None, lua.object([("client_id", lua.text(client_id(id)))])))
+}
+
+/// Everybody who is there now, as the host lists them.
+pub fn Known.all_clients(mut k: Known, there: Vec<wire.ClientLine>, mut out: Vec<std.json.Value>) {
+    for id in [one.client.id for one in k.clients] { if !there.any({ c => c.client.id == id }) { k.client_gone(id, mut out) } }
+    for one in there { k.client(one, mut out) }
 }
 
 /// Nothing for a block that no script has heard of yet.
@@ -203,12 +254,34 @@ priv fn KnownBlock.status(mut b: KnownBlock, st: wire.Status, mut out: Vec<std.j
         b.directory = .Some(at.clone())
         out.push(b.says("pwd_changed", lua.object([("pwd", lua.text(at))])))
     }
+    b.progressed(st.progress, mut out)
     let front = (phux.link.in_front(st) ?? { return }).foreground
     if b.program == .Some(front.clone()) { return }
     // The first is only what to compare with.
     let is_news = b.program is .Some(_)
     b.program = .Some(front.clone())
     if is_news { out.push(b.says("process_changed", lua.object([("foreground", lua.object([("name", lua.text(front))]))]))) }
+}
+
+/// How far its program is. Without a total nobody can say of how much.
+priv fn KnownBlock.progressed(mut b: KnownBlock, said: Option<wire.Progress>, mut out: Vec<std.json.Value>) {
+    let now: Option<u32> = if said is .Some(p) { if p.total is .Some(total) && total > 0 { .Some((std.num.min(p.done, total).to_u64() * 100 / total.to_u64()).to_u32()) } else { .Some(0) } } else { .None }
+    if b.progress == now { return }
+    b.progress = now
+    out.push(b.says("progress_report", if now is .Some(n) { lua.object([("state", lua.text("set")), ("progress", std.json.Value.from_u64(n.to_u64()))]) } else { lua.object([("state", lua.text("remove"))]) }))
+}
+
+/// What its creator reports. What Rex has a name for comes under that one too.
+priv fn KnownBlock.reported(b: KnownBlock, name: str, body: Option<wire.Opaque>, mut out: Vec<std.json.Value>) {
+    let said = b.custom(name, body)
+    let fields = lua.part(said, "fields")
+    if b.creator == phux.link.TERMINAL {
+        if name == PROGRAM_STATUS { out.push(b.says(if lua.part(fields, "ids") is .List { .. } { "program_status_removed" } else { "program_status_changed" }, fields)); return }
+        if name == "notify" {
+            out.push(b.says("desktop_notification", lua.object([("title", lua.text(lua.text_in(fields, "title") ?? "")), ("body", lua.text(lua.text_in(fields, "body") ?? ""))])))
+        }
+    }
+    out.push(said)
 }
 
 /// What its creator says of its own, as `CREATOR.EVENT`.

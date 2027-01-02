@@ -22,9 +22,80 @@ pub fn Calls.terminal(mut c: Calls, method: str, args: std.json.Value) -> std.js
             lua.object([("columns", std.json.Value.from_u64(s.cols.to_u64())), ("rows", std.json.Value.from_u64(s.rows.to_u64()))])
         },
         "list_dir" => list_dir(cwd, args)?,
-        "program_status" => lua.object([("records", lua.list([]))]),
+        "program_status" => c.statuses(b)?,
+        "ports" => c.ports(b)?,
+        "input_mode" => input_mode(b),
+        "resize" => {
+            let (cols, rows) = (cells(args, "columns")?, cells(args, "rows")?)
+            let of = c.links[0].found(c.whole()?.view, b)
+            let done = try c.links[0].sized(of, "screen", cols, rows)
+            let _ = c.settle(move done)?
+            lua.object([])
+        },
         _ => fail unsupported("${lua.TERMINAL}.${method}"),
     }
+}
+
+priv fn cells(args: std.json.Value, name: str) -> u32 fails { Wrong } {
+    let n = integer(args, name)? ?? { fail bad("${name} is required") }
+    if n < 1 || n > 65535 { fail bad("${name} must be from 1 to 65535") }
+    n.to_u32()
+}
+
+/// Whether the creator of this block has such a method. An older server has fewer.
+priv fn Calls.offers(mut c: Calls, of: phux.link.Found, method: str) -> bool needs { Io } fails { Wrong } {
+    let said = try c.links[0].declared(of)
+    let flavor = c.settle(move said)? ?? { return false }
+    flavor.methods.any({ m => m.name == method })
+}
+
+/// What only reads, as the JSON that the terminal answers. `.None` from a server that has no such method.
+priv fn Calls.asks(mut c: Calls, b: wire.BlockView, method: str, format: str) -> Option<std.json.Value> needs { Io } fails { Wrong } {
+    let of = c.links[0].found(c.whole()?.view, b)
+    if !c.offers(of, method)? { return .None }
+    let said = try c.links[0].read(of.block, method, wire.Opaque { format: format.clone(), bytes: [] })
+    .Some(std.json.Value.parse(std.text.from_utf8_lossy(c.settle(move said)?.bytes)) ?? { fail internal("${method} answered what is no JSON") })
+}
+
+/// The methods of a terminal that say what its programs reported with OSC 7501.
+pub const PROGRAM_STATUS: str = "program_status"
+pub const STATUSES: str = "terminal.statuses/1"
+
+/// What programs there said of themselves, the root first and each parent before its children.
+priv fn Calls.statuses(mut c: Calls, b: wire.BlockView) -> std.json.Value needs { Io } fails { Wrong } {
+    let said = c.asks(b, PROGRAM_STATUS, STATUSES)? ?? { fail unsupported("${lua.TERMINAL}.program_status with this server") }
+    lua.object([("records", lua.list(lua.items_in(said, "records")))])
+}
+
+/// The ports that programs there listen on, as Rex lists them.
+priv fn Calls.ports(mut c: Calls, b: wire.BlockView) -> std.json.Value needs { Io } fails { Wrong } {
+    let none = lua.object([("status", lua.text("unsupported")), ("ports", lua.list([])), ("processes", lua.list([]))])
+    ports_json(c.asks(b, "ports", "terminal.ports/1")? ?? { return none })
+}
+
+/// phux names one holder of each port, and nothing but its number.
+pub fn ports_json(said: std.json.Value) -> std.json.Value {
+    let (ports, holders): (Vec<std.json.Value>, Vec<i64>) = ([], [])
+    for one in lua.items_in(said, "ports") {
+        let all: Vec<(str, std.json.Value)> = [("port", lua.part(one, "port")), ("address", lua.part(one, "address")), ("protocol", lua.text("tcp"))]
+        if lua.part(one, "pid").as_i64() is .Some(pid) {
+            all.push(("pid", std.json.Value.from_i64(pid)))
+            if !holders.contains(pid) { holders.push(pid) }
+        }
+        ports.push(lua.object(all))
+    }
+    let is_cut = lua.is_true(said, "more")
+    let all: Vec<(str, std.json.Value)> = [
+        ("status", lua.text(if is_cut { "partial" } else { "ok" })), ("ports", lua.list(ports)), ("processes", lua.list([lua.object([("pid", std.json.Value.from_i64(pid))]) for pid in holders])),
+    ]
+    if is_cut { all.push(("truncated", .Bool { value: true })) }
+    lua.object(all)
+}
+
+/// How the terminal takes what is typed.
+priv fn input_mode(b: wire.BlockView) -> std.json.Value {
+    let (password, lines) = if phux.link.occupant(b) is .Some(o) { (o.password, o.line_mode || o.password) } else { (false, false) }
+    lua.object([("canonical", .Bool { value: lines }), ("echo", .Bool { value: lines && !password })])
 }
 
 /// Types it with nothing of anybody else in between. `\r` is Enter, and escape sequences are keys.

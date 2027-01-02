@@ -14,6 +14,8 @@ pub struct Calls {
     pub socket: str,
     /// The computer whose server it is. Empty for the one at `socket`.
     pub computer: str = "",
+    /// What others see it as: its label.
+    pub name: str = NAME,
     /// None or one.
     pub links: Vec<phux.link.Link> = [],
     /// The session that was read last, and the block there with the keyboard of the client that came last.
@@ -40,9 +42,13 @@ pub fn Calls.call(mut c: Calls, method: str, args: std.json.Value) -> std.json.V
         "server.status" => c.status()?,
         "server.version" => version(),
         "client.list" => c.clients(args)?,
-        // Taken, and shown nowhere.
-        "client.set_label" => { let _ = text(args, "label")?; lua.object([]) },
+        "client.set_label" => c.set_label(args)?,
         "target.resolve" => c.resolve(args)?,
+        "target.complete" => c.complete(args)?,
+        "server.whoami" => c.whoami()?,
+        "server.config_reload" => c.reload()?,
+        "block_creator.list" => c.creators()?,
+        "session.list_clients" => { let _ = required(args, "session_id")?; c.clients(args)? },
         "session.list" => c.list()?,
         "session.view" => { let _ = c.watch(args)?; c.whole()?.json() },
         "session.attach" => c.attach(args)?,
@@ -63,6 +69,10 @@ priv fn Calls.changes(mut c: Calls, method: str, args: std.json.Value) -> std.js
         "session.set_label" | "session.set_block_label" | "session.set_window_label" => c.rename(method, args)?,
         "session.swap_blocks" => c.swap(args)?,
         "session.move_block" => c.move_block(args)?,
+        "session.detach_block" => c.detach_block(args)?,
+        "session.move_window" => c.move_window(args)?,
+        "session.transfer_window" => c.transfer_window(args)?,
+        "session.move" => c.move_session(args)?,
         "session.resize_pane" => c.resize(args)?,
         "session.destroy" => c.destroy(args)?,
         "session.close_window" => c.close_window(args)?,
@@ -75,15 +85,15 @@ priv fn Calls.changes(mut c: Calls, method: str, args: std.json.Value) -> std.js
 /// From here on `links[0]` is there.
 pub fn Calls.connect(mut c: Calls) needs { Io } fails { Wrong } {
     if !c.links.is_empty() { return }
-    c.links.push(linked(c.socket, c.computer)?)
+    c.links.push(linked(c.socket, c.computer, c.name)?)
 }
 
 /// The way to another computer may take a person's time, so that has the limit of every command.
-pub fn linked(socket: str, computer: str = "") -> phux.link.Link needs { Io } fails { Wrong } {
-    try { phux.link.quick(socket, if computer.is_empty() { WELCOME } else { phux.link.patience()? }, NAME, computer)? } catch { no => fail wrong(no) }
+pub fn linked(socket: str, computer: str = "", name: str = NAME) -> phux.link.Link needs { Io } fails { Wrong } {
+    try { phux.link.quick(socket, if computer.is_empty() { WELCOME } else { phux.link.patience()? }, name, computer)? } catch { no => fail wrong(no) }
 }
 
-priv fn Calls.hangs_up(mut c: Calls) needs { Io } {
+pub fn Calls.hangs_up(mut c: Calls) needs { Io } {
     for i in 0..c.links.len() { c.links[i].close() }
     c.links = []
 }
