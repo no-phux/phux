@@ -113,7 +113,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.put" => h.looks_for(i, ask, .Put(whose(h.clients[i].caller), put_in(ask)?))?,
         "host.search" => h.search(i, ask)?,
         "host.kept" => h.says_kept(i, ask)?,
-        "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
+        "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.charged.clone(), h.allowed.clone()))?,
         "host.clipboard_copy" | "host.clipboard_paste" | "host.clipboard_next" | "host.clipboard_reply" => h.clipboard(i, ask)?,
         "host.ssh_next" | "host.ssh_reply" => h.lend(i, ask)?,
         _ => if ask.method.starts_with(FORWARDS) { h.forward(i, ask)? } else { fail not_yet(ask.method) },

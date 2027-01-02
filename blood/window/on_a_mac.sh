@@ -153,5 +153,28 @@ at=$screen
 check "its picture comes too" pictured
 launchctl bootout "$job"
 check "nothing of it outlasts the server" none helper_runs
+
+# The same for a server that nobody installed: `phux` starts it here, where another program is charged for what a command does.
+check "a server starts for a command" "$phux" server --ensure
+"$phux" server permissions --json >"$here/allowed"
+cat "$here/allowed"
+server=$("$phux" status --json | plutil -extract pid raw -)
+counted "$server" >"$here/counted"
+cat "$here/counted"
+grep -q "phux Server.app" "$here/counted"
+said $? "macOS counts it as phux Server.app and not as what started it"
+plutil -extract responsible_path raw - <"$here/allowed" | grep -q "phux Server.app$"
+said $? "and it says so"
+none grep -q '"unknown"' "$here/allowed"
+said $? "it knows what this Mac allows"
+if [ "$throwaway" = 1 ]; then
+    [ "$(grep -o '"granted"' "$here/allowed" | wc -l)" -ge 2 ]
+    said $? "and has what phux Server.app was given"
+    at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
+    said $? "TextEdit is a tile of this server too"
+    check "with its picture" pictured
+fi
+"$phux" server stop --yes
+said $? "it stops"
 HOME=$login
 if [ "$failed" = 0 ]; then echo "all went well"; rm -rf "$here"; else echo "--- the log"; tail -n 60 "$here/log"; fell; exit 1; fi

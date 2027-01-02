@@ -25,6 +25,8 @@ pub shareable extern service Sys {
     priv fn send_with(sock: i32, bytes: [u8], fd: i32) -> i64 fails { std.os.Errno } = "phux_send_with"
     priv fn recv_with(sock: i32, mut bytes: [u8], mut fds: [i32]) -> i64 fails { std.os.Errno } = "phux_recv_with"
     priv fn ignores(signal: i32) -> i32 = "phux_ignores"
+    priv fn charged(pid: i32) -> i32 = "phux_charged"
+    priv fn answers_for_itself(once: [u8]) -> i32 = "phux_answers_for_itself"
     priv fn goes_without(what: i32) = "phux_goes_without"
     priv fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
     priv fn leader(fd: i32) -> i32 fails { std.os.Errno } = "tcgetpgrp"
@@ -42,6 +44,16 @@ pub const MOST_CELLS: u32 = 4096
 
 /// Whether this process was started to let that signal pass, as `nohup` does.
 pub fn ignores(signal: i32) -> bool needs { Tty } { Sys.ignores(signal) != 0 }
+
+/// The process that macOS charges for what this one does. None where nobody is charged.
+pub fn charged(pid: i32) -> Option<i32> needs { Tty } { let is = Sys.charged(pid); if is > 0 { .Some(is) } else { .None } }
+
+/// On a Mac this process begins once more, without that argument, and is charged for itself from then on. Comes back when it is
+/// already, or with why it can't be.
+pub fn answers_for_itself(once: str) needs { Tty } fails { std.os.Errno } {
+    let why = Sys.answers_for_itself(std.bytes.of_str(once))
+    if why != 0 { fail std.os.Errno { code: why } }
+}
 
 /// As near to what was asked for as there is. Whoever asked sees what it became.
 pub fn Size.of(cols: u32, rows: u32, cell_w: u16, cell_h: u16) -> Size {
