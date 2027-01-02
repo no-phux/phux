@@ -2,8 +2,9 @@
 namespace desk.settings
 
 /// The rows now: who had the old app has one more, at the end of General.
-priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+priv fn all_rows(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
     let rows = sheet(mac, hand)
+    rows.retain { r => if builtin_name(r) is .Some(name) { s.has_builtin(name) } else { true } }
     if !came(s).is_empty() {
         if rows.find_index({ r => r == "group-plugins" }) is .Some(at) {
             rows.insert(at, "old") ?? {}
@@ -11,6 +12,12 @@ priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Ve
             rows.push("old")
         }
     }
+    rows
+}
+
+/// Those of them that are shown: all, or what was searched for.
+priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+    let rows = all_rows(s, mac, hand)
     let query = s.query.trim().lower()
     if !query.is_empty() { rows.retain { name => !is_group(name) && matches_setting(name, query) } }
     rows

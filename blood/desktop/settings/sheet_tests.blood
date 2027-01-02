@@ -87,7 +87,7 @@ test "a long trackpad gesture stops at the current section, including in a small
     f.window.h = 340.0
     let s = loaded("", "")
     let out = desk.base.Out {}
-    let rows = sheet(false)
+    let rows = rows_of(s, false)
     for first in sections(rows) {
         let (_, end) = bounds(rows, first)
         update(mut s, f, .Section { first }, mut out)
@@ -115,7 +115,7 @@ test "every setting belongs to one section and choosing a section keeps the valu
         let f = facts()
         f.mac = mac
         let s = loaded("", "")
-        let rows = sheet(mac)
+        let rows = rows_of(s, mac)
         let out = desk.base.Out {}
         let seen: u64 = 0
         for first in sections(rows) {

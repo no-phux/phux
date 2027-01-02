@@ -16,11 +16,6 @@ pub fn group_title(row: str) -> str {
     }
 }
 
-/// The `[builtin-plugins]` key for a built-in plugin setting row, if it is one.
-pub fn builtin_name(row: str) -> Option<str> {
-    if row.starts_with("plugin-") { .Some(row[7..].clone()) } else { .None }
-}
-
 priv fn terminal_group(group: str) -> bool {
     group == "group-terminal" || group == "group-cursor" || group == "group-input"
 }

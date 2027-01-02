@@ -1,23 +1,23 @@
 /// `phux plugin list` and `inspect`: what the config names, what the store has, and what the server says.
 namespace phux.plugins
 
-pub struct Seen { rows: Vec<plugin.Row>, all: Vec<plugin.Configured>, packages: Result<plugin.Packages, config.Trouble>, health: plugin.Health }
+pub struct Seen { rows: Vec<plugin.Row>, all: Vec<plugin.Configured>, packages: Result<plugin.Packages, config.Trouble>, health: plugin.Health, built_in: Vec<OwnOne> }
 
 /// A server that is there answers at once.
 priv const LOOK: u64 = 2 * phux.SECOND
 
-/// What the server on `socket` says of its plugins. It stays connected while its report is read.
-pub fn seen_on(socket: str, rows: Vec<plugin.Row>) -> plugin.Seen needs { phux.Io } {
+/// What the server on `socket` says of its plugins, and its version. It stays connected while its report is read.
+priv fn seen_on(socket: str, rows: Vec<plugin.Row>) -> (plugin.Seen, Option<str>) needs { phux.Io } {
     let elsewhere = ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR"].any({ name => !(std.sys.Env.var(name) ?? "").is_empty() })
-    if socket.is_empty() && elsewhere { return plugin.seen(place.state_dir(), .None, rows) }
+    if socket.is_empty() && elsewhere { return (plugin.seen(place.state_dir(), .None, rows), .None) }
     let at = if socket.is_empty() { place.socket() } else { socket.clone() }
     let state = place.store(at)
-    if place.forbidden(at) is .Some(_) { return plugin.seen(state, .None, rows) }
-    let l = phux.link.quick(at, LOOK) ?? { return plugin.seen(state, .None, rows) }
+    if place.forbidden(at) is .Some(_) { return (plugin.seen(state, .None, rows), .None) }
+    let l = phux.link.quick(at, LOOK) ?? { return (plugin.seen(state, .None, rows), .None) }
     let live = plugin.Live { socket: at, server: l.hello().server, pid: l.pid() }
     let found = plugin.seen(state, .Some(live), rows)
     let _ = l.pid()
-    found
+    (found, .Some(l.version()))
 }
 
 priv fn seen(out: phux.Out) -> Seen needs { phux.Io } fails { config.Trouble } {
@@ -34,8 +34,9 @@ priv fn judged(socket: Option<str>) -> Seen needs { phux.Io } fails { config.Tro
     let rows = plugin.catalog(k.all)
     let packages = try plugin.packages(rows, k.all, phux.VERSION)
     let store: Option<plugin.Packages> = if packages is .Ok(p) { .Some(p.clone()) } else { .None }
-    let server = if socket is .Some(at) { seen_on(at, rows) } else { plugin.seen(place.state_dir(), .None, rows) }
-    Seen { health: plugin.health(rows, store, server), rows, all: k.all, packages }
+    let (server, version): (plugin.Seen, Option<str>) = if socket is .Some(at) { seen_on(at, rows) } else { (plugin.seen(place.state_dir(), .None, rows), .None) }
+    let built_in = [OwnOne { name: name.clone(), enabled: k.own.contains(name) } for name in plugin.own_here(version, phux.VERSION)]
+    Seen { health: plugin.health(rows, store, server), rows, all: k.all, packages, built_in }
 }
 
 priv fn list(mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
@@ -99,7 +100,7 @@ priv fn Seen.listed(s: Seen) -> Listed needs { phux.Io, plugin.Carried } {
         .Err(e) => Observer { available: false, reason: e.text(), diagnostics: [] },
     }
     let keeps = [Kept { plugin: k.plugin.clone(), key: k.keep.key.clone(), title: k.keep.title.clone(), line: k.keep.line.clone() } for k in plugin.keepers(s.all, phux.VERSION)]
-    Listed { plugins, keeps, health: s.health.json(), package_observer: observer }
+    Listed { plugins, built_in: s.built_in.clone(), keeps, health: s.health.json(), package_observer: observer }
 }
 
 priv fn inspect(name: Option<str>, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
