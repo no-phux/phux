@@ -40,6 +40,10 @@ from Sessions. Swipe across the focused terminal to step through folded panes or
 compact tabs, also when a program handles the mouse: it gets taps and
 vertical scrolling, and no sideways movement.
 
+With a keyboard of its own, the iPhone has the shortcuts of a Mac, and native
+Android those of Linux with Linux's names on the Keys page: Android keeps
+every key with Meta for itself.
+
 In a full-screen terminal app that handles the mouse, drag one row for
 the first wheel click, then three rows per click. Reversing direction
 starts fresh. A flick adds at most two clicks after lift. In a pager

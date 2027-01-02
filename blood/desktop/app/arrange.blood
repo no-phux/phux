@@ -226,7 +226,7 @@ priv fn App.describe_tile(a: App, mut tile: desk.base.Tile, core: bphux.state.Co
     tile.branch = p.branch.clone()
     tile.bell = p.bell
     tile.notices = p.notices
-    tile.secret = p.password && a.mac && a.manner.secure
+    tile.secret = p.password && (a.mac || a.hand is .Some(_)) && a.manner.secure
     tile.wants = wants(core, p.id)
     let end = ending(p.ended, p.down, p.id.host)
     tile.over = if was_cut(core, p.id) { .Some("ended in a restart") } else { end.0 }
