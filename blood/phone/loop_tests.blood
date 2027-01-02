@@ -132,10 +132,15 @@ test "the first key after a pause is typed, also when no turn came since the key
 
 /// Gives a phone that its own app has opened a pane on screen, which has the keyboard.
 priv fn with_pane(handle: u64) {
-    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
-    h.app.open_window("studio", .Last)
     let c = bphux.state.Core.new(80, 24, [1, 2])
     c.serves("work", [1, 2])
+    with_core(handle, move c)
+}
+
+/// The same for a session that is served already.
+priv fn with_core(handle: u64, move c: bphux.state.Core) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.app.open_window("studio", .Last)
     h.app.lines.push(desk.line.Line.with(h.app.windows[0].frames[0].line, "studio", "", .Last, move c))
     h.app.effects.clear()
     h.app.hand = .Some(desk.base.Hand {})
