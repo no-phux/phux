@@ -79,7 +79,8 @@ priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui
     v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, rise), there)))) { mut v =>
         v.rect("behind", ui.Box.fill())
         v.describe_label("Close")
-        v.on_click(.Away)
+        // The card may have become lower, and the finger was meant for it.
+        v.on_click(if o.area == "waiting" && desk.waiting.unsettled(a.waiting) { .Stay } else { .Away })
         if o.in_settings { settings_page(a, f, o, mut v) }
         else if o.area == "waiting" { low_card(a, f, o, mut v) }
         else { draw_over(a, f, o, mut v) }

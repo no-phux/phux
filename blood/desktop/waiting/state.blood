@@ -44,6 +44,7 @@ pub struct State {
     pub pressed: bool = false,
     /// How far the person is in what is asked.
     pub reads: desk.talk.Reads = desk.talk.Reads.new(),
+    pub shifts: Shifts = Shifts {},
 }
 
 priv const QUIET_MS: u64 = 500
@@ -129,12 +130,14 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         if msg is .Rest { s.alone = false; ensure(mut s, cards(s, f)); place(s, f, mut out); wait_quiet(mut s, mut out) }
         return
     }
+    if too_soon(s, f, msg) || typed_late(s, f, msg) { return }
     // A key for a question that is gone is for no other, and the keyboard goes to none by it.
     if msg is .Send { id } | .Suggest { id, .. } {
         if card_of(cards(s, f), id) is .None { return }
         choose(mut s, id.clone())
     }
-    ensure(mut s, cards(s, f))
+    let all = cards(s, f)
+    if !keeps_field(s, f, all) { ensure(mut s, all) }
     match move msg {
         .Typed { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = "" },
         .Edited { id, change } => { edit_draft(mut s, f, id, change); s.chosen = id; s.fault = "" },
@@ -161,9 +164,10 @@ priv fn place(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 pub fn field_keys(s: State, f: desk.base.Facts) -> str {
     if s.alone { return "keys" }
     let all = cards(s, f)
+    if keeps_field(s, f, all) { return FOOT.clone() }
     let i = all.find_index({ c => c.id == s.chosen }) ?? { return "keys" }
     if !takes_words(all[i]) { return "keys" }
-    if field_below(f, all[i]) { "keys/box/answer" } else { "keys/box/rows/${card_key(all[i])}/answer" }
+    if field_below(f, all[i]) { FOOT.clone() } else { "keys/box/rows/${card_key(all[i])}/answer" }
 }
 
 /// Records a question the first time it is seen. Tells the system once, and only when that pane is
@@ -202,6 +206,7 @@ priv fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     if news is .Due { what } {
         if what == shown_for(s.trouble_count) && open(f) { s.troubles_seen = true }
+        if what == shift_named(s.shifts.n) { s.shifts.over = s.shifts.n }
         if what != "quiet" { return }
         if s.pressed { s.fresh = false; wait_quiet(mut s, mut out) } else { s.fresh = false }
         return
@@ -214,7 +219,11 @@ pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: des
     let before = held_now(s)
     s.held = move all
     if held_now(s) == before { return }
-    if open(f) && !s.held.is_empty() { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
+    if open(f) && !s.held.is_empty() {
+        let rows = cards(s, f)
+        if !keeps_field(s, f, rows) { ensure(mut s, rows) }
+        wait_quiet(mut s, mut out)
+    }
     for h in s.held {
         if s.told.any({ x => x == h.id }) { continue }
         s.told.push(h.id.clone())
