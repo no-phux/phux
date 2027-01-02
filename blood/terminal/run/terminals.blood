@@ -252,8 +252,6 @@ pub fn Terminals.seed(mut ts: Terminals, n: u64, text: str) { if ts.find(n) is .
 /// What a list of terminals shows of one.
 pub struct About {
     pub title: str,
-    /// Where its program said that it is, as it came: an address of a folder.
-    pub folder: std.bytes.Bytes,
     pub size: Size,
     /// What its programs say that they do, in their own words (OSC 7501).
     pub statuses: Vec<(str, std.bytes.Bytes)>,
@@ -262,7 +260,7 @@ pub struct About {
 }
 
 priv fn Screen.about(s: Screen) -> About {
-    About { title: s.title(), folder: owned(s.folder()), size: s.size, statuses: s.statuses.clone(), progress: s.progress.clone() }
+    About { title: s.title(), size: s.size, statuses: s.statuses.clone(), progress: s.progress.clone() }
 }
 
 pub fn Terminals.about(ts: Terminals, n: u64) -> Option<About> {
