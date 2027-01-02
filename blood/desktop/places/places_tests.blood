@@ -178,6 +178,8 @@ test "Stable updates the app as Next does" {
         assert !s.failed && words(s, f, "update").contains("up to date")
     }
     assert rows(s, f, "update")[1].detail == "Stable"
+    assert titles(rows(s, f, "channels")) == "Stable, Next"
+    f.update_channel = channel_of("{\"channel\":\"lts\"}")
     assert titles(rows(s, f, "channels")) == "Stable, Next, LTS"
     assert channel_name("blood") == "Next"
     command(mut s, f, with("update-channel", "channel", "invalid") ?? desk.base.named("update-channel"), .None, mut out)
