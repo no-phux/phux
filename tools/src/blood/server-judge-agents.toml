@@ -159,6 +159,7 @@ judges = [
   "server::lua::a_script_reads_every_session_and_what_is_in_it",
   "server::lua::a_script_sees_who_is_connected",
   "server::lua::a_script_splits_moves_swaps_and_resizes",
+  "server::lua::a_script_that_names_a_server_wrongly_ends_there",
   "server::lua::a_script_types_and_reads_what_a_terminal_shows",
   "server::lua_windows::a_block_is_in_no_window_until_a_script_moves_it_there",
   "server::lua_windows::a_script_closes_a_window_with_what_is_stacked_in_it_or_not_at_all",

@@ -68,6 +68,8 @@ pub enum Later {
     Stops(state.Effect),
     /// What the store could not take is tried again.
     Stuck,
+    /// All is settled that ran before this server, and its first pane is there.
+    HasBegun,
 }
 
 pub struct Kept {
@@ -212,6 +214,7 @@ priv fn Host.does(mut h: Host, move what: Later) {
         .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         .Stops(what) => h.stops_if_going(what),
         .Stuck => h.does_stuck(),
+        .HasBegun => h.ears.begins = false,
     }
 }
 

@@ -28,6 +28,15 @@ pub(super) fn id(at: &str) -> String {
 }
 
 #[test]
+fn a_script_that_names_a_server_wrongly_ends_there() {
+    let server = Server::new();
+    let said = run(&server, "local s = rex.server('typo'); return 1");
+    assert_eq!(said.code, Some(1), "{said:?}");
+    let all = format!("{}{}", said.out, said.err);
+    assert!(all.contains("rex.server: unknown server"), "{all}");
+}
+
+#[test]
 fn a_script_reads_every_session_and_what_is_in_it() -> Tested {
     let server = Server::new();
     let left = with(&server, "work", &["cat"]);

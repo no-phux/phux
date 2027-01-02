@@ -33,6 +33,8 @@ pub struct Ears {
     pub heard: Vec<Heard> = [],
     /// Whether any hook wants to hear.
     pub is_wanted: bool = false,
+    /// The server still settles what ran before it and opens its first pane, which is no news.
+    pub begins: bool = false,
     /// It does not tell now what agents do: this server is being replaced, or came in the place of another just now.
     pub leaves: bool = false,
     pub settles_at: Option<u64> = .None,
@@ -54,11 +56,12 @@ pub fn Ears.new(m: state.Model) -> Ears {
 /// It listens only while a hook wants to hear. What was so before that is known, and no news.
 pub fn Ears.wanted(move e: Ears, is_wanted: bool, m: state.Model, live: edge.Live) -> Ears {
     if e.is_wanted == is_wanted { return e }
-    if !is_wanted { return Ears.new(m) }
+    if !is_wanted { return Ears { begins: e.begins, ..Ears.new(m) } }
     let all = Ears.new(m)
     for change in live.so_far() { all.hear(.None, change) }
     all.heard = []
     all.is_wanted = true
+    all.begins = e.begins
     all
 }
 
@@ -80,6 +83,7 @@ pub fn Ears.hear(mut e: Ears, session: Option<wire.SessionKey>, change: wire.Cha
 }
 
 priv fn Ears.exit(mut e: Ears, alias: u64, outcome: Option<wire.Open<wire.Outcome>>) {
+    if e.begins { return }
     let facts: Vec<(str, str)> = [("terminal-id", "$alias")]
     if outcome is .Some(.Known(.Exited(how))) { facts.push(("exit-code", "${how.code}")) }
     e.say("pane-exit", move facts)
@@ -91,7 +95,7 @@ priv fn Ears.block(mut e: Ears, b: wire.Block) {
         let facts: Vec<(str, str)> = [("terminal-id", "${is.alias}")]
         if e.sessions.get_cloned(b.session) is .Some(name) { facts.push(("session", name)) }
         e.blocks.insert(b.key, is)
-        return e.say("after-new-pane", move facts)
+        return if !e.begins { e.say("after-new-pane", move facts) }
     }
     let has_ended = had.runs && !is.runs
     e.blocks.insert(b.key, KnownBlock { runs: is.runs, session: is.session, part_of: is.part_of, ..had })
