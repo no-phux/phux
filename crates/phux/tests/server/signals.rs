@@ -10,9 +10,10 @@ use phux_protocol::v2::client::Hold;
 use phux_protocol::v2::server::{Failed, Failure, ToClient};
 use phux_protocol::v2::terminal::{END, FROZEN, SENT, SIGNAL, Signal};
 
+use crate::cli::phux;
 use crate::client::{Client, rand_bytes};
 use crate::life::{command, made, session, state};
-use crate::server::Server;
+use crate::server::{Server, until};
 
 /// A program that runs until it is ended, whose block stays then, and a view of
 /// it.
@@ -141,6 +142,23 @@ fn a_frozen_program_is_told_that_it_is_closed() {
     let run = run.unwrap().id;
     client.done(&Request::stop(block, run, false));
     client.shows(view, "bye");
+}
+
+/// What it has to save is saved, as when a terminal is closed.
+#[test]
+fn a_program_is_told_that_the_command_line_closes_it() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let saved = server.home.path().join("saved");
+    let script = format!(
+        "trap 'echo yes > {}; exit' HUP; printf ready; while :; do sleep 0.02; done",
+        saved.display()
+    );
+    let (block, _) = runs(&mut client, &script);
+    let at = client.mirror.view().unwrap().block(block).unwrap().alias;
+    let closed = phux(&server, &["kill", "--yes", &format!("@{}", at.0)]);
+    assert_eq!(closed.code, Some(0), "{closed:?}");
+    until("what it has is saved", || saved.exists().then_some(()));
 }
 
 /// Who froze it may be gone for good. It stays as it was left, the row says

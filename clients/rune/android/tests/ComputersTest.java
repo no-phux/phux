@@ -277,6 +277,21 @@ public final class ComputersTest implements Computers.Vault {
             assert taken(editor, code, press) : "letter " + code + " goes to the keyboard app, whatever is held";
         field(editor, "composing").set(editor, "ni");
         assert !taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape cannot end what is composed";
+        copyModeIsTakenWhereItIsACommand(unsafe, editor, press);
+    }
+
+    /** The keyboard app changes its language at Control-Shift-Space, which opens Copy Mode. The editor asks that key
+     *  what is held with it once the app says that it is a command's, and no more when somebody gave the command
+     *  another key. */
+    private static void copyModeIsTakenWhereItIsACommand(sun.misc.Unsafe unsafe, android.view.View editor, KeyEvent press) throws Exception {
+        Object workspace = unsafe.allocateInstance(Workspace.class);
+        field(workspace, "editor").set(workspace, editor);
+        java.lang.reflect.Method dispatch = Workspace.class.getDeclaredMethod("dispatch", JSONObject.class);
+        dispatch.setAccessible(true);
+        dispatch.invoke(workspace, new JSONObject().put("what", "first").put("text", "ctrl-shift-space"));
+        assert taken(editor, KeyEvent.KEYCODE_SPACE, press) : "Control-Shift-Space, a command's key, goes to the keyboard app";
+        dispatch.invoke(workspace, new JSONObject().put("what", "first").put("text", ""));
+        assert !taken(editor, KeyEvent.KEYCODE_SPACE, press) : "Space with no command on it passes the keyboard app by";
     }
 
     /** Whether the editor looks at the press itself. Either way android.jar ends it with a stub: of the press, or of View. */
