@@ -94,6 +94,7 @@ pub fn held() -> std.sys.SignalWatcher needs { phux.Io, terminal.Sys } fails { p
 pub fn Link.answer_to(mut l: Link, of: Found, ask: AskRef, until: u64, stopped: std.sys.SignalWatcher) -> Option<AskState> needs { phux.Io } fails { phux.Refusal } {
     // Only whoever asked knows the number. Nobody has promised anything for a question that others read.
     let waits = AskRef { waits: if ask.revision is .Some(_) { .Some(true) } else { .None }, ..ask.clone() }
+    l.waits()
     l.ends_at = .Some(until)
     let state = try l.answer_until(of, waits, until, stopped)
     l.ends_at = .None

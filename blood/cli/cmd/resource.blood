@@ -312,6 +312,7 @@ priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
             return finish(Waited { resource: c.target.clone(), outcome: .Gone, waited_ms: since(started) }, mut out)
         },
     }
+    l.waits()
     let end = ended(mut l, found, until)?
     let row: Option<phux.link.BlockRow> = match try row_of(mut l, found) { .Ok((_, row)) => .Some(row), .Err(_) => .None }
     let (outcome, exit): (Outcome, Option<Exit>) = match end {
