@@ -10,6 +10,13 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 - What #4420 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
 
+## To be built
+
+- Before `next`: who types `phux mission`, or has a board open, hears that missions come back as a plugin, and that the tasks are
+  kept. They are: the goal and the tasks stay with their sessions, untouched.
+- Before `stable`: missions as a plugin that is off by default and uses only what any plugin can. The tests of `server::mission`,
+  `mission_board` and `mission_auto` hold it then.
+
 ## To be seen
 
 - Every change to the server, the edge or the command line in Rust that came to main after this port was cut has its
