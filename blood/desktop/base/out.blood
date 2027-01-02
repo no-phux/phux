@@ -231,6 +231,8 @@ pub struct Manner {
     pub blinks: bool = true,
     /// A bell is heard.
     pub bell: bool = false,
+    /// A right-click in a pane pastes; with Ctrl it opens the pane's menu.
+    pub right_paste: bool = false,
     /// Other apps cannot read the keyboard while a password is typed. Only a Mac has it.
     pub secure: bool = true,
     /// An icon in the menu bar says how much waits. Only a Mac has it.

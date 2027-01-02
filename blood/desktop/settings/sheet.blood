@@ -30,7 +30,7 @@ pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
         "group-look", "theme", "pane-material", "interface-style", "motion-style", "motion", "keys",
         "group-terminal", "font", "size", "padding",
         "group-cursor", "cursor", "rounded", "cursor-motion", "laser", "lightning", "laser-strength",
-        "group-input", "repeat", "meta", "copy", "scrollback", "bell",
+        "group-input", "repeat", "meta", "copy", "right-paste", "scrollback", "bell",
         "group-alerts", "notes", "ended",
         "group-app", "check-update", "channels", "updates",
         "start", "login", "quick", "icon", "awake",
@@ -53,13 +53,13 @@ priv fn mobile_setting_available(name: str) -> bool {
         "group-alerts" | "notes" | "ended" => false,
         "group-plugins" | "manage-plugins" => false,
         "font" | "repeat" | "scrollback" => false,
-        // Only the Mac window reads the first, and a finger selects without copying.
-        "meta" | "copy" => false,
+        // Only the Mac window reads the first, a finger selects without copying, and it has no right button.
+        "meta" | "copy" | "right-paste" => false,
         _ => true,
     }
 }
 
-priv const LABELS: [(str, str, str); 42] = [
+priv const LABELS: [(str, str, str); 43] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("pane-material", "Pane material", "Solid or frosted backgrounds"),
     ("interface-style", "Corner style", "Rounded or angular controls"),
@@ -76,6 +76,7 @@ priv const LABELS: [(str, str, str); 42] = [
     ("motion", "Motion smoothing", "Adjust the amount of smoothing"),
     ("scrollback", "Scrollback", "Applies when the server starts"),
     ("copy", "Copy on select", "Send selected text to the clipboard"),
+    ("right-paste", "Right-click pastes", "Ctrl+right-click opens the pane's menu"),
     ("meta", "Option as Alt", "Choose which Option key sends Alt"),
     ("repeat", "Hold a letter", "Repeat letters or show accents after restart"),
     ("keys", "Shortcuts", "View and change keyboard shortcuts"),
