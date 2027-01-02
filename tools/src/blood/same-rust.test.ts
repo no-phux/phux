@@ -79,7 +79,8 @@ test("nothing of what does not count is built into phux, but for the client and 
   }
   expect(files.length).toBeGreaterThan(100);
   expect(inside).toEqual([]);
-  expect([...named]).toEqual(["PHUX_BLOOD_CLIENT", "PHUX_WEB_PAGE"]);
+  // The library of blood-p2p, whose pin and build count.
+  expect([...named].toSorted()).toEqual(["PHUX_BLOOD_CLIENT", "PHUX_P2P_DIR", "PHUX_WEB_PAGE"]);
 });
 
 test("the phone app and the action that compiles them make other tests", () => {

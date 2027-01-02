@@ -38,6 +38,8 @@ export const APART =
   /^(?:\.beads|\.github(?!\/actions\/|\/workflows\/build-cli\.yml$)|blood|clients|packaging\/blood-desktop|tools)\//;
 
 const ENGINE_BUILD = "tools/src/dev/blood.ts";
+/** What it builds from is pinned in .config, which counts like all else there. */
+const P2P_BUILD = "tools/src/dev/blood-p2p.ts";
 
 /**
  * Apple's signature comes into the client later and makes it longer. If the client has grown too much for its place
@@ -81,7 +83,8 @@ function toolchain(): string[] {
 }
 
 function engine(): string[] {
-  const made = withImports(ENGINE_BUILD).map((file) => git(["rev-parse", `HEAD:${file}`]));
+  const builds = new Set([ENGINE_BUILD, P2P_BUILD].flatMap((file) => withImports(file)));
+  const made = [...builds].toSorted().map((file) => git(["rev-parse", `HEAD:${file}`]));
   return [engineName(ROOT, undefined), ...made];
 }
 

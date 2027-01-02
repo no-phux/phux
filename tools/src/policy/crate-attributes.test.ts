@@ -16,6 +16,8 @@ const UNSAFE_ALLOWED = new Set([
   "phux-design",
   "phux-frozen",
   "phux-git",
+  // blood-p2p is a C library.
+  "phux-p2p",
   "phux-plugin",
   "phux-resource",
   "phux-server",

@@ -83,6 +83,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename |
 | `phux-agent-rules` | agent detection manifests |
 | `phux-dial` | QUIC/WebSocket dialing, TLS pinning, [quictun](https://github.com/no-phux/quictun) binding |
+| `phux-p2p` | blood-p2p behind sockets and Tokio streams: direct connections between devices. Nothing uses it yet. |
 | `phux-work` | SQLite store of mail and claims, with a single-writer keeper |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
