@@ -70,6 +70,7 @@ One difference is left on purpose: while somebody has a right to start that one 
 | stopping the real program at any write | `blood-store stop`: about 580 stops, in a new store and in one that was in use. A server that answers before it writes is found |
 | the lock is not kept by a program that is starting | `blood-store stop`: killed 60 times while programs began, the next server came each time. A start waits for the lock of the socket, of which the same program has a copy |
 | a server that crashed keeps its locks until the system has written its crash report. The next one waits for that up to five minutes, and says so; for one that runs it waits three seconds, and names it | config/place/holder_tests; `blood-store report`: a report of eight seconds |
+| where nobody says who holds a lock, every one is waited for three seconds: on a Mac, and on btrfs, where `/proc/locks` names another device than `stat`. The lock of the socket is in `/run`, so a store on btrfs loses nothing by it | none |
 | two servers that start at once: one store, one server | `blood-store stop`: ten times, one stayed each time, with all that was there |
 | a full disk | the judge: full_disk |
 | 1.x stores come along as in Rust | came_along_tests (14 made-up stores and three old ones, frozen), old_rows_tests, preview_tests |
