@@ -142,7 +142,7 @@ priv fn get(c: Get, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
 
 /// As text, or what is none in Base64.
 priv fn said(value: Vec<u8>) -> (Option<str>, Option<str>) {
-    match try std.text.from_utf8(value.clone()) { .Ok(text) => (.Some(text), .None), .Err(_) => (.None, .Some(std.enc.base64_str(value, .Standard))) }
+    match try std.text.from_utf8(value) { .Ok(text) => (.Some(text), .None), .Err(_) => (.None, .Some(std.enc.base64_str(value, .Standard))) }
 }
 
 priv fn write(target: Option<str>, key: str, value: Option<Vec<u8>>, revision: Option<u64>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
