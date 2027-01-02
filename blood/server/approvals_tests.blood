@@ -204,6 +204,19 @@ test "who listens hears of another list" {
     assert heard.len() == 1 && heard[0].contains("\"seen\":1") && heard[0].contains("Close @1")
 }
 
+/// Their screen keeps what was held, and says that this server is away.
+test "the owner hears of no empty list from a server that ends" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let (owner, guest) = (b.owner(), b.guest(watches()))
+    b.changes(guest, closes(.Block(block)))
+    b.asks(owner, .BlockRead(client.BlockRead { request_id: 5, to: .Host, method: "host.approvals", args: json_of("{\"seen\":1}") }))
+    let _ = b.heard(owner)?
+    b.h.parts()
+    assert b.heard(owner)?.results.is_empty()
+    assert b.reason(guest)? == "withdrawn"
+}
+
 test "what runs again is read first, and that runs" {
     let b = new_bench()?
     let block = b.block(b.ours)?
