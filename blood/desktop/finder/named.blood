@@ -26,7 +26,7 @@ priv fn named_place(p: desk.base.Place) -> str { if p.pane is .Some(pane) { "${p
 
 priv fn named(f: desk.base.Facts, o: desk.base.Over, move all: Vec<Row>) -> Vec<Row> {
     let names = desk.base.told_apart([name_of(f, o, r) for r in all])
-    for i in 0..all.len() { all[i].name = names[i].clone() }
+    for i in 0..all.len() { all[i].name = std.mem.take(mut names[i]) }
     all
 }
 

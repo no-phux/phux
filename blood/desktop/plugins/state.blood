@@ -81,7 +81,7 @@ pub fn rows(s: State, f: desk.base.Facts) -> Vec<(u64, desk.base.PluginRow)> {
     bphux.input.tight_only(mut found)
     let out = [(i, q.rows[i].clone()) for (_, i) in found]
     let names = desk.base.told_apart(["${q.of}\n${q.title}\n${r.1.id}\n${r.1.label}\n${r.1.detail}" for r in out])
-    for i in 0..out.len() { out[i].1.name = names[i].clone() }
+    for i in 0..out.len() { out[i].1.name = std.mem.take(mut names[i]) }
     out
 }
 
