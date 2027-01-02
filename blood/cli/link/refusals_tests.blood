@@ -1,0 +1,10 @@
+namespace phux.link
+
+priv fn failed(message: str) -> server.Failed { server.Failed { request_id: .Some(1), code: .Unsupported, message: message.clone() } }
+
+test "a 2.0 server that can't read a request is said to be older" {
+    let no = refusal(.Refused(failed("this build does not know a field in Op")))
+    assert no.is_older && no.code == "unsupported_server" && no.message.contains("older than this phux") && !no.remedy.is_empty()
+    assert older("box").message.starts_with("phux on 'box'")
+    assert !refusal(.Refused(failed("there is no such thing"))).is_older
+}

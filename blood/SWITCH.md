@@ -6,10 +6,6 @@ The switch goes out when the list is empty.
 
 It has two steps, each on its own word of the owner: `next` alone first, then `stable`.
 
-## Mended on a branch, not here yet
-
-- What #4420 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
-
 ## To be built
 
 - Before `next`: who types `phux mission`, or has a board open, hears that missions come back as a plugin, and that the tasks are
