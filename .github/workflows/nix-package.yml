@@ -33,6 +33,7 @@ on:
       - .config/blood-toolchain.json
       - blood/engine/**
       - blood/workspace.blood
+      - blood/**/package.blood
       - blood/package.lock
       - .github/workflows/nix-package.yml
   pull_request:
