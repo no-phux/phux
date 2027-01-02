@@ -75,7 +75,7 @@ priv fn check_list(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
 
 /// The whole of it as text, with the person's folder as `~`.
 priv fn report(s: State, f: desk.base.Facts) -> str {
-    let out = "phux-blood ${f.build}, ${if f.mac { "macOS" } else { "Linux" }}\n"
+    let out = "phux-blood ${f.build}, ${if f.as_mac() { "macOS" } else { "Linux" }}\n"
     for x in s.findings {
         out.push("${if x.good { "good" } else if x.bad { "BROKEN" } else { "look at" }}  ${x.name}: ${x.detail}\n")
         if !x.good && !x.hint.is_empty() { out.push("    ${x.hint}\n") }

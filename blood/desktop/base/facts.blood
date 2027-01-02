@@ -315,7 +315,10 @@ pub fn leaves_card(name: str) -> bool {
 pub fn Facts.new(move look: Look, mac: bool) -> Facts { Facts { look, mac } }
 
 /// The points that a wheel turned. Blood sends 40 for a notch on a Mac and 120 elsewhere, and here it is always 40.
-pub fn Facts.wheeled(f: Facts, dy: f32, precise: bool) -> f32 { if precise || f.mac { dy } else { dy / 3.0 } }
+pub fn Facts.wheeled(f: Facts, dy: f32, precise: bool) -> f32 { if precise || f.as_mac() { dy } else { dy / 3.0 } }
+
+/// Whether it does as a Mac in what is no matter of keys. A phone does: Android has the keys of Linux, and nothing else of it.
+pub fn Facts.as_mac(f: Facts) -> bool { f.mac || f.hand is .Some(_) }
 
 pub fn Facts.panes_shown(f: Facts) -> u64 {
     let n: u64 = 0

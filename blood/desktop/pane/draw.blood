@@ -195,7 +195,7 @@ pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
             let chord = desk.base.Chord.of(key, e.mods)
             if f.takes(chord) { return desk.base.left(f, e) }
             // It opened a panel until this version, so it types nothing for now. Take this line out after it.
-            if chord == desk.base.Chord.of(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }) && !f.mac { return .Take }
+            if chord == desk.base.Chord.of(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }) && !f.as_mac() { return .Take }
             desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
         },
         .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },
