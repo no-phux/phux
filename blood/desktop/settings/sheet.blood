@@ -16,11 +16,6 @@ pub fn group_title(row: str) -> str {
     }
 }
 
-/// The `[builtin-plugins]` key for a built-in plugin setting row, if it is one.
-pub fn builtin_name(row: str) -> Option<str> {
-    if row.starts_with("plugin-") { .Some(row[7..].clone()) } else { .None }
-}
-
 priv fn terminal_group(group: str) -> bool {
     group == "group-terminal" || group == "group-cursor" || group == "group-input"
 }
@@ -39,7 +34,7 @@ pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
         "group-alerts", "notes", "ended",
         "group-app", "check-update", "channels", "updates",
         "start", "login", "quick", "icon", "awake",
-        "group-plugins", "plugin-browser", "plugin-teleport", "plugin-mission", "plugin-continuum",
+        "group-plugins", "plugin-browser", "plugin-opencode-talk", "plugin-teleport", "plugin-mission", "plugin-continuum",
         "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage",
         "plugin-omarchy", "manage-plugins",
     ].to_vec()
@@ -96,6 +91,7 @@ priv const LABELS: [(str, str, str); 42] = [
     ("icon", "Menu bar icon", "Show Phux in the menu bar"),
     ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
     ("plugin-browser", "Browser", "Show web pages and HTML as tiles"),
+    ("plugin-opencode-talk", "OpenCode Chat", "Chat with OpenCode in place of its terminal"),
     ("plugin-teleport", "Teleport", "Drag and move sessions, git state, and agent chats between hosts"),
     ("plugin-mission", "Missions", "See who does what for one goal, and what is done"),
     ("plugin-continuum", "Continuum", "Save and restore workspace layouts across restarts"),
@@ -104,7 +100,6 @@ priv const LABELS: [(str, str, str); 42] = [
     ("plugin-host-stats", "Host Stats", "Sample host load, memory, swap, and disk history"),
     ("plugin-usage", "Plan Usage", "Check vendor plan limits using local sign-ins"),
     ("plugin-omarchy", "Omarchy", "Fit Phux into an Omarchy Linux desktop"),
-    ("plugin-opencode-talk", "OpenCode Chat", "Chat with OpenCode in place of its terminal"),
     ("manage-plugins", "Installed plugins & permissions", "Review custom plugins, Lua scripts, and granted permissions"),
     ("old", "From the old app", "Review imported preferences"),
 ]

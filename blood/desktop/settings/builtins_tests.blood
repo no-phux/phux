@@ -1,4 +1,3 @@
-/// The switches for the plugins that come with phux.
 namespace desk.settings
 
 test "built-in plugin flags default off except browser and read from config.toml" {
@@ -18,7 +17,7 @@ test "built-in plugin flags default off except browser and read from config.toml
 test "toggling a built-in plugin runs phux plugin enable or disable, deduplicates in-flight clicks, and reloads" {
     let s = loaded("", "")
     let f = facts()
-    let rows = sheet(false)
+    let rows = rows_of(s, false)
     let teleport_row = rows.find_index({ r => r == "plugin-teleport" }) ?? { assert false; return }
     let browser_row = rows.find_index({ r => r == "plugin-browser" }) ?? { assert false; return }
     let manage_row = rows.find_index({ r => r == "manage-plugins" }) ?? { assert false; return }
@@ -51,11 +50,15 @@ test "toggling a built-in plugin runs phux plugin enable or disable, deduplicate
     // Real phux --json failures print JSON to stderr; error.message is extracted cleanly and survives a config reload.
     let fail_out = desk.base.Out {}
     heard(mut s, f, .Ran { what: "plugin:browser", status: .Some(1), out: "", err: "{\"schema_version\":1,\"error\":{\"code\":\"locked\",\"message\":\"config locked\"}}" }, mut fail_out)
-    assert s.switching.is_empty() && fault_of(s) == "Could not switch built-in plugin browser: config locked"
-    assert fail_out.asks.any({ a => a is .Say { text, .. } && text == "Could not switch built-in plugin browser: config locked" })
+    assert s.switching.is_empty() && fault_of(s) == "Could not switch Browser: config locked"
+    assert fail_out.asks.any({ a => a is .Say { text, .. } && text == "Could not switch Browser: config locked" })
     let reload = desk.base.Out {}
     heard(mut s, f, .Loaded { what: "file", text: .Some("[builtin-plugins]\nbrowser = true\n"), fault: "" }, mut reload)
-    assert fault_of(s) == "Could not switch built-in plugin browser: config locked"
+    assert fault_of(s) == "Could not switch Browser: config locked"
+
+    let long = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "plugin:browser", status: .Some(1), out: "", err: "line 7\n  |\n7 | nope = [\n\nunclosed array\n" }, mut long)
+    assert fault_of(s) == "Could not switch Browser: line 7: unclosed array"
 
     // Command failing to start (status: None) also clears switching and surfaces stderr.
     let start_fail = desk.base.Out {}
@@ -70,43 +73,24 @@ test "toggling a built-in plugin runs phux plugin enable or disable, deduplicate
     assert manage_out.asks.len() == 1 && manage_out.asks[0] is .Run { act, .. } && act.name == "plugins"
 }
 
-test "the chat with OpenCode has a switch only where phux has that plugin" {
-    let name = "plugin-opencode-talk"
-    let f = facts()
-    // phux 2.2 says nothing of it, and has no line for it.
-    assert !rows_of(loaded("", ""), f.mac, .None, f.plugins).contains(name)
-    f.plugins = [desk.base.PluginInfo { id: "com.phux.opencode-talk", name: "OpenCode", on: .On, note: "" }]
-    let s = loaded("", "")
-    let rows = rows_of(s, f.mac, .None, f.plugins)
-    let row = rows.find_index({ r => r == name }) ?? { assert false; return }
-    assert rows[row - 1] == "plugin-browser" && value_of(name, read_now(s), false) == "On"
-    assert !rows_of(s, false, .Some(desk.base.Hand {}), f.plugins).contains(name)
-    let out = desk.base.Out {}
-    update(mut s, f, .Pick { row }, mut out)
-    assert out.asks.len() == 1 && out.asks[0] is .Exec { what: "plugin:opencode-talk", args, .. } && args == ["phux", "plugin", "disable", "--json", "--", "opencode-talk"]
-    // One that is off is no longer among the plugins, and can be turned on again.
-    let off = loaded("[builtin-plugins]\nopencode-talk = false\n", "")
-    assert rows_of(off, false).contains(name) && value_of(name, read_now(off), false) == "Off"
-}
-
 test "a built-in listed under [[plugins]] shows In config and opens Plugins instead of toggling" {
     let starter = "[[plugins]]\nmanifest = \"plugins/continuum/phux-plugin.toml\"\nenabled = true\n"
     let s = loaded(starter, "")
     let f = facts()
     assert value_of("plugin-continuum", read_now(s), false) == "In config"
     assert value_of("plugin-teleport", read_now(s), false) == "Off"
-    let rows = sheet(false)
+    let rows = rows_of(s, false)
     let row = rows.find_index({ r => r == "plugin-continuum" }) ?? { assert false; return }
     let out = desk.base.Out {}
     update(mut s, f, .Pick { row }, mut out)
     assert out.asks.len() == 1 && out.asks[0] is .Run { act, .. } && act.name == "plugins"
 }
 
-test "a successful plugin toggle preserves unrelated desktop.toml errors and unread config does not toggle" {
+test "a successful plugin toggle preserves unrelated desktop.toml errors, and one before the config is read waits for it" {
     let s = loaded("", "theme = [\n")
     let f = facts()
     assert fault_of(s).contains("Line ")
-    let rows = sheet(false)
+    let rows = rows_of(s, false)
     let row = rows.find_index({ r => r == "plugin-teleport" }) ?? { assert false; return }
     let out = desk.base.Out {}
     update(mut s, f, .Pick { row }, mut out)
@@ -118,4 +102,48 @@ test "a successful plugin toggle preserves unrelated desktop.toml errors and unr
     let ignored = desk.base.Out {}
     update(mut unread, f, .Pick { row }, mut ignored)
     assert ignored.asks.is_empty()
+    unread.config.path = "/x/config.toml"
+    let later = desk.base.Out {}
+    heard(mut unread, f, .Loaded { what: "file", text: .Some("[builtin-plugins]\nteleport = true\n"), fault: "" }, mut later)
+    assert later.asks.any({ a => a is .Exec { what: "plugin:teleport", args, .. } && args[2] == "disable" })
+}
+
+test "only the built-in plugins that phux and its server have are offered" {
+    let s = loaded("", "")
+    // An older phux does not say what it has. One that is newer than its server leaves out what that lacks.
+    for said in ["{\"plugins\":[]}", "{\"built_in\":[{\"name\":\"browser\",\"enabled\":true},{\"name\":\"usage\",\"enabled\":false}]}"] {
+        heard_built_in(mut s, said)
+        let rows = rows_of(s, false)
+        assert rows.contains("plugin-browser") && rows.contains("plugin-usage") && !rows.contains("plugin-mission") && !rows.contains("plugin-omarchy")
+    }
+    heard_built_in(mut s, "{\"built_in\":[{\"name\":\"browser\",\"enabled\":false},{\"name\":\"mission\",\"enabled\":true}]}")
+    assert rows_of(s, false).contains("plugin-mission")
+    // What the files leave out is as phux has it.
+    assert value_of("plugin-mission", read_now(s), false) == "On" && value_of("plugin-browser", read_now(s), false) == "Off"
+    // No answer at all changes nothing.
+    heard_built_in(mut s, "")
+    assert rows_of(s, false).contains("plugin-mission")
+}
+
+test "a switch that the server did not take says so, until Settings opens again" {
+    let s = loaded("", "")
+    let f = facts()
+    let out = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "plugin:usage", status: .Some(0), out: "{}", err: "phux: error: the server is busy" }, mut out)
+    assert fault_of(s).contains("usage is saved") && fault_of(s).contains("the server is busy")
+    f.over = []
+    command(mut s, f, desk.base.named("settings"), .None, mut out)
+    assert fault_of(s).is_empty()
+}
+
+test "the sections open as they are named, also for who had the old app" {
+    let s = loaded("", "[old-app]\ntook = [\"theme = nord\"]\n")
+    let f = facts()
+    let out = desk.base.Out {}
+    let rows = all_rows(s, false)
+    for first in navigation_rows(rows, false) {
+        update(mut s, f, .Section { first }, mut out)
+        assert bounds(rows_of(s, false), s.at).0 == first && !is_group(rows_of(s, false)[s.at])
+    }
+    assert rows[s.at] == "plugin-browser"
 }

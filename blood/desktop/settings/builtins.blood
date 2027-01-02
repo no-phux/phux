@@ -1,0 +1,99 @@
+/// The plugins that phux brings along, each with a switch in the settings.
+namespace desk.settings
+
+/// The `[builtin-plugins]` key for a built-in plugin setting row, if it is one.
+pub fn builtin_name(row: str) -> Option<str> {
+    if row.starts_with("plugin-") { .Some(row[7..].clone()) } else { .None }
+}
+
+/// What every phux from 2.2 brings. One that does not say what it has is offered no others.
+priv const ALWAYS: [str; 7] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "teleport", "usage"]
+
+/// Takes what `phux plugin list --json` says: what this phux and its server have.
+pub fn heard_built_in(mut s: State, said: str) {
+    let v = std.json.decode<std.json.Value>(said) ?? { return }
+    s.built_in = .None
+    let all = v.get_view("built_in") ?? { return }
+    let out: Vec<(str, bool)> = []
+    while all.at_view(out.len()) is .Some(p) {
+        let name = if p.get_view("name") is .Some(x) { x.as_str() ?? "" } else { "" }
+        out.push((name.clone(), if p.get_view("enabled") is .Some(x) { x.as_bool() ?? false } else { false }))
+    }
+    s.built_in = .Some(out)
+}
+
+/// Whether a switch for it would do anything.
+pub fn State.has_builtin(s: State, name: str) -> bool {
+    if s.built_in is .Some(all) { all.any({ x => x.0 == name }) } else { ALWAYS[..].any({ x => x == name }) }
+}
+
+/// Whether built-in plugin `name` is enabled: as the files say, or else as phux does.
+pub fn Read.builtin_on(r: Read, name: str) -> bool {
+    for x in r.builtins { if x.0 == name { return x.1 } }
+    for x in r.built_in { if x.0 == name { return x.1 } }
+    name == "browser"
+}
+
+/// Whether built-in plugin `name` is managed by an explicit `[[plugins]]` entry in config.
+pub fn Read.builtin_managed(r: Read, name: str) -> bool { r.managed_builtins.contains(name) }
+
+/// Extracts the built-in short name when a `[[plugins]]` manifest path points at `plugins/<name>/phux-plugin.toml`.
+priv fn managed_builtin_name(manifest: str) -> Option<str> {
+    let suffix = "/phux-plugin.toml"
+    let clean = manifest.replace("\\", "/")
+    if !clean.ends_with(suffix) { return .None }
+    let dir = clean[0..(clean.len() - suffix.len())].clone()
+    let parts = dir.split("/")
+    if parts.len() < 2 || parts[parts.len() - 2] != "plugins" { return .None }
+    let name = parts[parts.len() - 1].clone()
+    if name.is_empty() { .None } else { .Some(name) }
+}
+
+/// Switches a built-in plugin through `phux` so bundled files are materialized and the server reloads.
+priv fn switch_builtin(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+    if s.config.how is .Waiting { s.early.push(.Plugin { name: name.clone() }); return }
+    if s.config.how is .Broken { why } { s.fault = why.clone(); tell(f, why, mut out); return }
+    if s.switching.contains(name) { return }
+    let on = !read_now(s).builtin_on(name)
+    s.switching.push(name.clone())
+    out.asks.push(.Exec { area: "settings", what: "plugin:${name}", args: ["phux", "plugin", if on { "enable" } else { "disable" }, "--json", "--", name.clone()], cwd: "" })
+}
+
+/// Handles completion of `phux plugin enable|disable` triggered from Settings › Plugins.
+priv fn got_plugin_switch(mut s: State, f: desk.base.Facts, name: str, status: Option<i64>, text: str, err: str, mut out: desk.base.Out) {
+    s.switching.retain { x => x != name }
+    if status == .Some(0) {
+        // It is in the file, and the server may still have refused it.
+        let but = err.trim()
+        s.plugin_fault = if but.is_empty() { "" } else { "The switch of ${name} is saved, but the server did not take it: ${short(json_error_message(but) ?? but.clone())}" }
+        show(mut s, f, mut out)
+        out.asks.push(.ListPlugins)
+        if !s.config.path.is_empty() { out.asks.push(.Load { area: "settings", what: "file", path: s.config.path.clone() }) }
+        return
+    }
+    let why = short(switch_error(text, err))
+    s.plugin_fault = "Could not switch ${label("plugin-${name}")}: ${why}"
+    show(mut s, f, mut out)
+}
+
+priv fn json_error_message(raw: str) -> Option<str> {
+    let .Ok(v) = (try std.json.decode<std.json.Value>(raw)) else { return .None }
+    let e = v.get_view("error") ?? { return .None }
+    let m = e.get_view("message") ?? { return .None }
+    let msg = (m.as_str() ?? { return .None }).trim()
+    if msg.is_empty() { .None } else { .Some(msg.clone()) }
+}
+
+priv fn switch_error(out: str, err: str) -> str {
+    if json_error_message(err) is .Some(msg) { return msg }
+    if json_error_message(out) is .Some(msg) { return msg }
+    let trimmed = err.trim()
+    if !trimmed.is_empty() { return trimmed }
+    "check `phux plugin list` for details."
+}
+
+/// Where it went wrong and what it is, which are the first and the last line: a wrong line of the config is drawn between.
+priv fn short(why: str) -> str {
+    let lines = [l.trim() for l in why.split("\n") if !l.trim().is_empty()]
+    if lines.len() < 2 { why.trim() } else { "${lines[0]}: ${lines[lines.len() - 1]}" }
+}

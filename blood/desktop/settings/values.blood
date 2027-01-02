@@ -1,12 +1,10 @@
 /// Which rows the sheet has now, and what each of them says.
 namespace desk.settings
 
-/// The rows now: who had the old app has one more, at the end of General. `told` are the plugins that phux has.
-priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None, told: [desk.base.PluginInfo] = []) -> Vec<str> {
+/// The rows now: who had the old app has one more, at the end of General.
+priv fn all_rows(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
     let rows = sheet(mac, hand)
-    if hand is .None && knows_opencode(s, told) {
-        if rows.find_index({ r => r == "plugin-browser" }) is .Some(at) { rows.insert(at + 1, "plugin-opencode-talk") ?? {} }
-    }
+    rows.retain { r => if builtin_name(r) is .Some(name) { s.has_builtin(name) } else { true } }
     if !came(s).is_empty() {
         if rows.find_index({ r => r == "group-plugins" }) is .Some(at) {
             rows.insert(at, "old") ?? {}
@@ -14,15 +12,15 @@ priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None, told:
             rows.push("old")
         }
     }
-    let query = s.query.trim().lower()
-    if !query.is_empty() { rows.retain { name => !is_group(name) && matches_setting(name, query) } }
     rows
 }
 
-/// Whether this phux has the plugin for OpenCode, which 2.2 and older don't. It is on unless somebody turned it off, and
-/// then the config says so.
-priv fn knows_opencode(s: State, told: [desk.base.PluginInfo]) -> bool {
-    told.any({ p => p.id == "com.phux.opencode-talk" }) || read_now(s).builtins.any({ b => b.0 == "opencode-talk" })
+/// Those of them that are shown: all, or what was searched for.
+priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+    let rows = all_rows(s, mac, hand)
+    let query = s.query.trim().lower()
+    if !query.is_empty() { rows.retain { name => !is_group(name) && matches_setting(name, query) } }
+    rows
 }
 
 priv const SEARCH_TERMS: [(str, str); 29] = [
@@ -45,6 +43,7 @@ priv const SEARCH_TERMS: [(str, str); 29] = [
     ("lightning", "lightning bolt thunder electric cursor trail shader lazer"),
     ("laser-strength", "laser trail strength lazer intensity"),
     ("plugin-browser", "builtin plugin feature flag web page html tile"),
+    ("plugin-opencode-talk", "builtin plugin feature flag chat conversation agent"),
     ("plugin-teleport", "builtin plugin feature flag drag move session host transfer remote"),
     ("plugin-mission", "builtin plugin feature flag missions board goals tasks"),
     ("plugin-continuum", "builtin plugin feature flag autosave restore workspace layout"),
@@ -53,7 +52,6 @@ priv const SEARCH_TERMS: [(str, str); 29] = [
     ("plugin-host-stats", "builtin plugin feature flag cpu load memory swap disk"),
     ("plugin-usage", "builtin plugin feature flag plan limits quota vendor"),
     ("plugin-omarchy", "builtin plugin feature flag hyprland linux desktop"),
-    ("plugin-opencode-talk", "builtin plugin feature flag chat conversation agent"),
     ("manage-plugins", "plugins extensions lua permissions custom installed"),
 ]
 

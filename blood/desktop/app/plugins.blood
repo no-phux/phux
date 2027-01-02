@@ -67,6 +67,7 @@ pub fn App.heard_plugins(mut a: App, news: desk.base.News) {
     a.plugins.all = move all
     a.plugins.keepers = bphux.state.read_keepers(std.bytes.of_str(out))
     a.plugins.every = every_of(out)
+    for w in mut a.windows { desk.settings.heard_built_in(mut w.areas.settings, out) }
     a.plugins.openers = []
     let v = std.json.decode<std.json.Value>(out) ?? { return }
     for p in list_of(v, "plugins") { if text_of(p, "catalog_status") == "ready" { a.plugins.openers.append_move(openers_of(p)) } }
@@ -231,8 +232,8 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
     let shows = ask is .Some(_)
     let card = a.plugins.shown()
-    // Only the page shows them, and the settings have a switch for what is among them.
-    let infos: Vec<desk.base.PluginInfo> = if a.windows[w].facts.over.any({ o => o.area == "plugins" || o.area == "settings" }) { a.plugin_infos() } else { [] }
+    // Only the page shows it.
+    let infos: Vec<desk.base.PluginInfo> = if a.windows[w].facts.over.any({ o => o.area == "plugins" }) { a.plugin_infos() } else { [] }
     let news = card != a.plugins.drawn || infos != a.windows[w].facts.plugins
     a.plugins.drawn = card.clone()
     a.windows[w].facts.plugin_card = move card

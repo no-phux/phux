@@ -53,7 +53,7 @@ struct Pair {
 /// would serve 1.x at any socket. The one in Blood says its name only to a
 /// terminal, and in a file just that it started, as all do.
 pub(crate) fn came_up(line_two: bool, log: &str) -> Result<()> {
-    let is_one = log.contains("server: listening on ");
+    let is_one = log.contains("info: server listening on ");
     let is_two = !is_one
         && ["server: phux 2.0 (", "phux server started"]
             .iter()

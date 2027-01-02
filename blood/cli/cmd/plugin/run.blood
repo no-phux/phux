@@ -53,13 +53,15 @@ pub fn ring(mut out: phux.Out, quiet: bool) needs { phux.Io } {
     match try phux.cfg.ring_quietly(out.socket) { .Ok(true) => if !quiet { out.line("signalled the running server") }, .Ok(false) => {}, .Err(why) => out.say(.Error, why.text) }
 }
 
-/// What the config names, also what can not be read, and the text of the file itself.
-pub struct Known { pub path: str, pub text: str, pub all: Vec<plugin.Configured> }
+/// What the config names, also what can not be read, and the text of the file itself. `own` are the names of phux's own
+/// that are switched on.
+pub struct Known { pub path: str, pub text: str, pub all: Vec<plugin.Configured>, pub own: Vec<str> }
 
 pub fn known() -> Known needs { phux.Io } fails { config.Trouble } {
     let path = config.config_path()
     let text = phux.cfg.own_text(path)?
-    Known { all: plugin.configured(config.load_text(text, path, config.Limits {})?.config, path, phux.VERSION), path, text }
+    let c = config.load_text(text, path, config.Limits {})?.config
+    Known { own: plugin.own_on(c), all: plugin.configured(c, path, phux.VERSION), path, text }
 }
 
 /// The same when each has to be right.

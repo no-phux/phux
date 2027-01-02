@@ -186,7 +186,7 @@ pub fn choice(s: State, f: desk.base.Facts, what: str, i: u64) -> (str, str) {
 }
 
 priv fn to_letter(mut s: State, f: desk.base.Facts, what: str, text: str) {
-    let rows = rows_of(s, f.mac, f.hand, f.plugins)
+    let rows = rows_of(s, f.mac, f.hand)
     let paged = page(s, what)
     let (at, n) = match paged { .Some((_, n)) => (s.pick, n), .None => (s.at, rows.len()) }
     for step in 1..=n {

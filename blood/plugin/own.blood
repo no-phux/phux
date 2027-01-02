@@ -37,6 +37,15 @@ pub fn is_hex(text: str) -> bool { text.skip_bytes(0, { b => b >= '0' && b <= '9
 
 pub fn is_own(name: str) -> bool { is_in(name, config.OWN_PLUGINS) }
 
+/// Those that every phux from 2.2 brings. A server before the others starts nothing of them.
+priv const FIRST_OWN: [str; 7] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "teleport", "usage"]
+
+/// Those that do something here. `server` is the version of the one that runs, if one does, and `own` of this phux.
+pub fn own_here(server: Option<str>, own: str) -> Vec<str> {
+    let is_older = if server is .Some(there) { version_of(there) < version_of(own) } else { false }
+    [name.clone() for name in config.OWN_PLUGINS if !is_older || is_in(name, FIRST_OWN)]
+}
+
 /// Those that `[builtin-plugins]` has switched on.
 pub fn own_on(c: config.Config) -> Vec<str> { [name.clone() for name in config.OWN_PLUGINS if c.builtin_plugins.get(name) ?? false] }
 

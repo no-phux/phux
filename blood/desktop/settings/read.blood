@@ -43,30 +43,11 @@ pub struct Read {
     pub rights: Vec<(str, Vec<str>)> = [],
     /// Built-in plugins switched on or off under `[builtin-plugins]` in `config.toml`.
     pub builtins: Vec<(str, bool)> = [],
+    /// What phux itself said of each, for those that the files leave out.
+    pub built_in: Vec<(str, bool)> = [],
     /// Built-in plugin names explicitly declared under `[[plugins]]`, which override `[builtin-plugins]`.
     pub managed_builtins: Vec<str> = [],
     pub fault: str = "",
-}
-
-/// Whether built-in plugin `name` is enabled (only `browser` and `opencode-talk` default to on).
-pub fn Read.builtin_on(r: Read, name: str) -> bool {
-    for x in r.builtins { if x.0 == name { return x.1 } }
-    name == "browser" || name == "opencode-talk"
-}
-
-/// Whether built-in plugin `name` is managed by an explicit `[[plugins]]` entry in config.
-pub fn Read.builtin_managed(r: Read, name: str) -> bool { r.managed_builtins.contains(name) }
-
-/// Extracts the built-in short name when a `[[plugins]]` manifest path points at `plugins/<name>/phux-plugin.toml`.
-priv fn managed_builtin_name(manifest: str) -> Option<str> {
-    let suffix = "/phux-plugin.toml"
-    let clean = manifest.replace("\\", "/")
-    if !clean.ends_with(suffix) { return .None }
-    let dir = clean[0..(clean.len() - suffix.len())].clone()
-    let parts = dir.split("/")
-    if parts.len() < 2 || parts[parts.len() - 2] != "plugins" { return .None }
-    let name = parts[parts.len() - 1].clone()
-    if name.is_empty() { .None } else { .Some(name) }
 }
 
 /// `layers` are `config.toml` and before it the files that it extends, the oldest first.

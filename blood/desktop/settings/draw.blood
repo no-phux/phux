@@ -79,7 +79,7 @@ priv fn sheet_fit(f: desk.base.Facts, rows: [str], start: u64) -> u64 {
 }
 
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let rows = rows_of(s, f.mac, .None, f.plugins)
+    let rows = rows_of(s, f.mac)
     let at = std.num.min(at_of(s), rows.len().saturating_sub(1))
     let (start, stop) = visible_rows(rows, at)
     let group = current_group(rows, start)
@@ -88,7 +88,7 @@ priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         v.col("settings", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             v.col("sidebar", ui.Box { w: .Fill, h: .Hug }) { mut v => search(s, f, mut v) }
         }
-        tabs(f, sheet(f.mac), group, false, mut v)
+        tabs(f, all_rows(s, f.mac), group, false, mut v)
         compact_gap("after-tabs", mut v)
         show_rows(s, f, rows, start, stop, at, mut v)
         return
