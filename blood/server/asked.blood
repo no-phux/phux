@@ -43,6 +43,8 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.put", .Write, needs(.Input)),
         // Each block says by itself who may read it.
         spec_of("host.search", .Read, nothing()),
+        // Judged by what the client may do in that session.
+        spec_of("host.kept", .Read, nothing()),
         spec_of("host.permissions", .Read, all_verbs()),
         spec_of("host.ssh_next", .Read, needs(.Input)),
         spec_of("host.ssh_reply", .Write, needs(.Input)),
@@ -110,6 +112,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.checklist" => h.looks_for(i, ask, .Checklist(h.own_phux()))?,
         "host.put" => h.looks_for(i, ask, .Put(whose(h.clients[i].caller), put_in(ask)?))?,
         "host.search" => h.search(i, ask)?,
+        "host.kept" => h.says_kept(i, ask)?,
         "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
         "host.clipboard_copy" | "host.clipboard_paste" | "host.clipboard_next" | "host.clipboard_reply" => h.clipboard(i, ask)?,
         "host.ssh_next" | "host.ssh_reply" => h.lend(i, ask)?,

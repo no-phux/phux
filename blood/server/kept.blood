@@ -11,6 +11,8 @@ priv enum After {
     /// How a run was started that began before this server.
     Began { block: wire.BlockKey, run: wire.RunId },
     Reviews { block: wire.BlockKey, review: Review },
+    /// Whoever asked what plugins keep with a session.
+    Kept(u32),
     Reads { client: u32, request_id: u32, key: str },
     Writes { client: u32, request_id: u32, at: wire.DataAt, key: str, is_there: bool },
     /// The registrations that a program's proof is looked for in.
@@ -288,6 +290,7 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
         .Starts { block, run } => h.start_with(block, run, answer),
         .Began { block, run } => if answer is .Payload(.Some(p)) { h.began(block, run, p.options) },
         .Reviews { block, review } => h.review_with(block, review, answer),
+        .Kept(number) => h.tells_kept(number, answer),
         .Reads { client, request_id, key } => h.say_values(client, request_id, key, answer),
         .Writes { client, request_id, at, key, is_there } => h.say_written(client, request_id, at, key, is_there, answer),
         .Proves { maker, declared, proof } => h.proven(maker, declared, proof, answer),

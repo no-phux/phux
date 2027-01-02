@@ -1,0 +1,37 @@
+namespace phuxd
+
+priv fn keeps_boards() -> Bench fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    b.h.keepers = [
+        plugin.Keeper { plugin: "Board", keep: plugin.Keep { key: "board", title: "a board", line: .Some("board.line") } },
+        plugin.Keeper { plugin: "Notes", keep: plugin.Keep { key: "notes", title: "notes" } },
+    ]
+    b
+}
+
+/// What this client hears of a session in whose store there is a board and something that no manifest names.
+priv fn Bench.hears_kept(mut b: Bench, client: u32, session: str) -> Told fails { wire.Fault } {
+    let (_, request_id) = b.next()
+    b.h.ask(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.kept", args: json_of("{\"session\":\"${session}\"}") }))
+    for one in b.h.take_jobs() {
+        let kept = store.Kept { value: std.bytes.of_str("a secret"), revision: 1 }
+        b.h.stored(one.number, .Values([("board", kept.clone()), ("other", kept)]))
+    }
+    b.heard(client)?
+}
+
+test "a client hears which values of a session a plugin keeps, and never what is in them" {
+    let b = keeps_boards()?
+    let owner = b.owner()
+    assert b.hears_kept(owner, b.ours.text())?.results == ["{\"keeps\":[{\"plugin\":\"Board\",\"key\":\"board\",\"title\":\"a board\",\"line\":\"board.line\"}]}"]
+    assert b.hears_kept(owner, "nothing")?.fails.len() == 1
+}
+
+test "a guest hears it of a session that they see, and of another as if there were none" {
+    let b = keeps_boards()?
+    let guest = b.guest([state.Clause { on: .Session(b.ours), verbs: [.Inventory, .Observe] }])
+    assert b.hears_kept(guest, b.ours.text())?.results.len() == 1
+    let other = b.hears_kept(guest, b.theirs.text())?
+    let none = b.hears_kept(guest, wire.SessionKey { hi: 7, lo: 7 }.text())?
+    assert other.results.is_empty() && other.fails.len() == 1 && other.fails[0].message == none.fails[0].message
+}

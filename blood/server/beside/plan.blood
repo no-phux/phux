@@ -51,6 +51,8 @@ pub struct Plan {
     pub offers: Vec<Offer> = [],
     /// Who would make blocks if its plugin were on, and what turns that on.
     pub off: Vec<(str, str)> = [],
+    /// What plugins keep with sessions, also those that are off.
+    pub keepers: Vec<plugin.Keeper> = [],
     /// Who reads the conversations of which agent.
     pub talkers: Vec<Talker> = [],
     /// What it was made from, as the report has it.
@@ -64,7 +66,7 @@ pub fn Plan.of(c: config.Config, path: str, version: str) -> Plan needs { std.sy
     let wrong = [why for row in rows if what_is_wrong(row) is .Some(why)]
     for row in rows { if row.manifest is .Some(m) { for why in m.dead_events() { wrong.push("${m.path}: $why") } } }
     if !wrong.is_empty() { fail refused(std.text.join(wrong, "; ")) }
-    let p = Plan { hooks: hooks_of(c), source: plugin.source_json(rows), off: plugin.silent_makers(all, version) }
+    let p = Plan { hooks: hooks_of(c), source: plugin.source_json(rows), off: plugin.silent_makers(all, version), keepers: plugin.keepers(all, version) }
     for row in rows { if row.manifest is .Some(m) { p.add(m) } }
     if rows.len() > MOST_ENTRIES || p.lasting.len() + p.skipped.len() + p.hooks.len() > MOST_ENTRIES || p.source.encode().len() > MOST_REPORT {
         fail refused("the plugins are more than the server can report on")

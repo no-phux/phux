@@ -97,6 +97,8 @@ pub struct Host {
     /// The proofs that each program was given and can still show.
     pub proofs: std.BTreeMap<wire.CreatorName, Vec<[u8; 32]>>,
     pub starts: Starts = Starts {},
+    /// What plugins keep with sessions, as their manifests say.
+    pub keepers: Vec<plugin.Keeper> = [],
     /// What was asked of programs that are on their way back.
     pub returns_wait: Returns = Returns {},
     /// What each creator declared that was ever here.
