@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/no-phux/phux/compare/grok-plugin-v0.6.0...grok-plugin-v0.6.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **claude:** skip lifecycle and mail hooks when Grok loads the plugin ([7d0a6c3](https://github.com/no-phux/phux/commit/7d0a6c3ec5546df760c7e3d64c0b85e2cf83b429))
+
 ## [0.6.0](https://github.com/no-phux/phux/compare/grok-plugin-v0.5.7...grok-plugin-v0.6.0) (2027-01-01)
 
 
