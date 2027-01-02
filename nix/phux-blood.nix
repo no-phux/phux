@@ -74,6 +74,7 @@ let
       for name in ${toString packages}; do cp -RT "${source}/pkg/$name" "pkg/$name"; done
       chmod -R u+w .
       sed -i 's|^ *members: \[|&${members}"web", |; /^ *grants: \[$/,/^ *\]$/d' workspace.blood
+      grep -qF '["pkg/ansi", ' workspace.blood || { echo "workspace.blood has its members in another place now"; exit 1; }
       # Members need no grants. What only their own tests use is not here.
       find pkg -name package.blood -exec sed -i '/^ *test_deps: \[$/,/^ *\],\?$/d; /^ *test_deps:/d' {} +
       find . -name package.blood -exec \
