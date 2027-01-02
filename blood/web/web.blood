@@ -90,6 +90,7 @@ pub fn open(cols: u32, rows: u32, seed: [u8], name: [u8], comes: u32, now_ns: u6
     let config: Vec<str> = []
     let input = bphux.input.Input.new(config)
     let screen = bphux.screen.Screen.new(layers(core.client), outer(false))
+    input.list_keys(mut screen)
     core.client.sidebar_from = screen.look.sidebar_from()
     std.hot.box_new<Tab>(Tab { core, input, screen, watches, shared, send: std.bytes.Bytes.new(), cells: std.bytes.Bytes.new(), told: std.bytes.Bytes.new(), opens: std.bytes.Bytes.new(), why: std.bytes.Bytes.new() })
 }

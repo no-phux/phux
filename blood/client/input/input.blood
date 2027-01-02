@@ -217,6 +217,11 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
 
 pub fn Input.hints(i: Input) -> Vec<Hint> { i.map.hints() }
 
+/// Has the which-key list and the help page say what the keys do now.
+pub fn Input.list_keys(i: Input, mut s: bphux.screen.Screen) {
+    s.keys = [bphux.screen.KeyRow { keys: h.keys.clone(), label: h.label.clone(), group: h.group.clone() } for h in i.hints()]
+}
+
 pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k: bphux.state.Key, now_ns: u64) {
     if k.press is .Release {
         if i.held.contains(k.code) {

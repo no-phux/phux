@@ -213,6 +213,34 @@ async function one(trial: Trial): Promise<void> {
   await door.exited;
 }
 
+/** What the keys do is listed: in the box after the prefix, and on the help page. */
+async function keys(trial: Trial): Promise<void> {
+  const { address, door } = await trial.web();
+  using tab = scoped(new Tab(WIDE));
+  const { view } = tab;
+  await view.navigate(address);
+  await tab.sees("$");
+  const prefix = () => view.press("a", { modifiers: ["Control"] });
+  const listed = async () => {
+    await tab.sees("New tab");
+    await view.press("Escape");
+    await until("the list is away", async () => !(await tab.text()).includes("New tab"));
+  };
+  await prefix();
+  await listed();
+  // No key opens the help page by itself.
+  await prefix();
+  await view.type("?");
+  await tab.sees("Type to filter");
+  await view.type("Show help");
+  await tab.sees("1 of 1");
+  await view.press("Enter");
+  await tab.sees("Keys · C-a");
+  await listed();
+  door.kill("SIGINT");
+  await door.exited;
+}
+
 /** On a phone: a tap opens the keyboard, a finger scrolls, and the row has the keys that a phone lacks. */
 async function touches(trial: Trial): Promise<void> {
   const { address, door } = await trial.web();
@@ -356,7 +384,15 @@ export async function webTry(phux: string): Promise<number> {
   const trial = new Trial(resolve(phux));
   try {
     await trial.serve();
-    for (const [name, run] of Object.entries({ types, one, pictures, touches, short, returns })) {
+    for (const [name, run] of Object.entries({
+      types,
+      one,
+      keys,
+      pictures,
+      touches,
+      short,
+      returns,
+    })) {
       await run(trial);
       status("ok", name);
     }
