@@ -48,15 +48,17 @@ test "no session is offered under a name that no command could take, or without 
 
 test "a new session gives way to what is found after it" {
     // The command is not known yet when the name is typed, as with a plugin that was linked a moment ago.
-    let late = searched("qui")
-    let early = searched("qui")
+    let late = searched("spli")
+    let early = searched("spli")
     early.commands = []
-    let s = State { query: "qui" }
-    assert names(rows(s, early, open_all())) == "Nothing matches New Session: qui"
+    let s = State { query: "spli" }
+    // Nothing else can be taken yet, so Return would make the session.
+    let before = rows(s, early, open_all())
+    assert before[s.chosen(before)].go is .Make { .. }
     // The app does this each time it draws.
     choose(mut s, early)
     let all = rows(s, late, open_all())
-    assert all[0].title == "Quit" && s.chosen(all) == 0
+    assert all[s.chosen(all)].title == "Split Right"
     let out = desk.base.Out {}
     update(mut s, late, .Take { row: .None }, mut out)
     assert !out.asks.any({ a => a is .Make { .. } })
