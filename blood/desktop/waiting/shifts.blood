@@ -19,13 +19,17 @@ pub fn unsettled(s: State) -> bool { s.shifts.n != s.shifts.over }
 /// Looks at the list after each change of what there is.
 pub fn watch(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if f.hand is .None || !open(f) { s.shifts.cards = .None; s.shifts.over = s.shifts.n; return }
-    let now = [(c.id.clone(), "${card_key(c)}\n${c.text}\n${std.text.join(c.choices, "\n")}") for c in cards(s, f)]
+    let now = [(c.id.clone(), "${card_key(c)}\n${asks(c)}\n${std.text.join(c.choices, "\n")}") for c in cards(s, f)]
     let before = std.mem.replace(mut s.shifts.cards, .Some(now.clone())) ?? { return }
     // One that the person finished goes by what they did.
     if !now.any({ c => !before.contains(c) && !s.done.contains(c.0) }) && !before.any({ c => !now.contains(c) && !s.done.contains(c.0) }) { return }
     s.shifts.n += 1
     out.asks.push(.After { area: "waiting", what: shift_named(s.shifts.n), ms: QUIET_MS })
 }
+
+/// What makes it another question. An approval stays what it is, but it says the pane's name, and a program may change
+/// that several times a second: nobody could ever answer.
+priv fn asks(c: Card) -> str { if c.about is .Approval { "" } else { c.text.clone() } }
 
 priv fn shift_named(n: u64) -> str { "shift ${n}" }
 

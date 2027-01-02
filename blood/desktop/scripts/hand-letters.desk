@@ -65,6 +65,8 @@ wait Waiting 1
 shot waiting.png
 click Waiting 1
 wait Asked by client
+# The name of the pane comes a moment later, and may take a line more.
+wait Close cat
 sleep 100
 shot asked.png
 letters 135
