@@ -264,9 +264,23 @@ priv fn type_extra(mut s: State, f: desk.base.Facts, name: str, mut out: desk.ba
         "^C" => .Char { ch: 'c' },
         _ => .Char { ch: name.byte(0).to_u32() },
     }
-    let mods = if std.mem.replace(mut s.ctrl, false) || name == "^C" { control(f) } else { ui.Mods {} }
+    let ctrl = std.mem.replace(mut s.ctrl, false) || name == "^C"
+    let mods = if ctrl { control(f) } else { ui.Mods {} }
     mods.shift = name == "back-tab"
-    if desk.base.key_press(key, mods, .Down, f.mac) is .Some(k) { out.asks.push(.Type { key: k }) }
+    let press = if ctrl && key is .Char { ch } { row_chord(f, ch) } else { desk.base.key_press(key, mods, .Down, f.mac) }
+    if press is .Some(k) { out.asks.push(.Type { key: k }) }
+}
+
+/// The signs on Shift that a terminal has a control character for: `_` is Undo in Emacs.
+priv const CONTROL_SIGNS: str = "_@^?~"
+
+/// The key of a letter or a sign with the row's Control. One of `CONTROL_SIGNS` is a key of its own on glass, where
+/// nobody holds Shift. It goes without one and with its text: the server knows its control character only by the sign.
+priv fn row_chord(f: desk.base.Facts, ch: u32) -> Option<bphux.state.Key> {
+    let k = desk.base.key_press(.Char { ch }, control(f), .Down, f.mac)?
+    let sign = std.text.from_scalar(ch)
+    if !CONTROL_SIGNS.contains(sign) { return .Some(k) }
+    .Some(bphux.state.Key { mods: k.mods & ~bphux.input.SHIFT, text: sign, unshifted: .Some(ch), ..k })
 }
 
 /// An arrow types as the finger lands, and goes on until it comes up.
@@ -341,7 +355,7 @@ priv fn with_ctrl(mut s: State, f: desk.base.Facts, key: bphux.state.Key) -> bph
     if !s.ctrl || key.press is .Release { return key.clone() }
     s.ctrl = false
     let letter: Option<u32> = if key.text.len() == 1 { .Some(key.text.byte(0).to_u32()) } else { korean_key(key.text) }
-    if letter is .Some(ch) { return desk.base.key_press(.Char { ch }, control(f), .Down, f.mac) ?? key.clone() }
+    if letter is .Some(ch) { return row_chord(f, ch) ?? key.clone() }
     let out = key.clone()
     out.mods |= bphux.input.CTRL
     out

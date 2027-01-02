@@ -138,3 +138,134 @@ test "the row's Control before a capital is the chord of its small letter on bot
         std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
     } }
 }
+
+/// The row of keys is pulled to its end, where its signs are.
+priv fn pulls_row(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.app.windows[0].areas.pane.keys_at = 10000.0
+    std.hot.box_put<Held>(handle, move h)
+}
+
+test "the row's Control before a sign that a terminal has a control character for is the chord of that sign on both phones, also in a program that asked for exact keys" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        // The calls of the phone's own app, and what the row says after them. A keyboard with keys has these five on Shift.
+        // On glass each is a key of its own, and the server knows its control character only by the sign.
+        let steps: Vec<(str, str)> = [
+            ("ctrl + done _", "^_ [] out"), ("ctrl + done @", "^@ [] out"), ("ctrl + done ^", "^^ [] out"), ("ctrl + done ?", "^? [] out"), ("ctrl + done ~", "^~ [] out"),
+            // The tilde of the row itself is the same key.
+            ("ctrl + tap Tilde", "^~ [] out"),
+            // A sign on Shift that has no control character goes as it did, with the Shift of its key and without its text.
+            ("ctrl + done |", "Shift^\\ [] out"), ("ctrl + tap Pipe", "Shift^\\ [] out"), ("ctrl + done !", "Shift^1 [] out"),
+            // So does a sign without Shift, and with nothing held a sign is text.
+            ("ctrl + done /", "^/ [] out"), ("ctrl + done 2", "^2 [] out"), ("ctrl + tap Hyphen", "^- [] out"), ("done _", "_ [] out"), ("tap Tilde", "~ [] out"),
+            // A Korean keyboard writes the same signs, here after a syllable. One that puts a sign together gives it when it is done.
+            ("done 한 + ctrl + done _", "한 ^_ [] out"), ("ctrl + marked _", " [_] lit"), ("done _", "^_ [] out"),
+            // A sign of full width, as a Japanese keyboard writes it, goes as it did.
+            ("ctrl + done ＿", "^＿ [] out"),
+        ]
+        let named: Vec<(str, bphux.state.Key)> = [(word.clone(), desk.base.text_key(word)) for word in ["_", "~", "한"]]
+        for sign in ["_", "@", "^", "?", "~", "|", "!"] {
+            // Its key with Control alone and with its text, as a key that types the sign without Shift. Before, the key
+            // left with Control and Shift and without the sign, as that of `|` and `!` still does.
+            let ch = sign.byte(0).to_u32()
+            named.push(("^${sign}", bphux.state.Key { mods: bphux.input.CTRL, consumed: 0, unshifted: .Some(ch), ..desk.base.text_key(sign) }))
+            if desk.base.key_press(.Char { ch }, ui.Mods { ctrl: true }, .Down, true) is .Some(k) { named.push(("Shift^${std.text.from_scalar(bphux.input.ascii_unshifted(ch))}", k)) }
+        }
+        named.push(("^＿", bphux.state.Key { mods: bphux.input.CTRL, ..desk.base.text_key("＿") }))
+        let plain: Vec<(u32, str)> = [('/', "^/"), ('2', "^2"), ('-', "^-")]
+        for (key, name) in plain {
+            if desk.base.key_press(.Char { ch: key }, ui.Mods { ctrl: true }, .Down, true) is .Some(k) { named.push((name.clone(), k)) }
+        }
+        let wrong: Vec<str> = []
+        for phone in ["the iPhone", "Android"] {
+            for program in ["that asked for none", "that asked for exact keys"] {
+                let none: [u8] = []
+                let handle = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+                with_pane(handle)
+                pictured(handle)
+                if program == "that asked for exact keys" && !asks_for_keys(handle) { wrong.push("${phone}: the program's asking was not seen") }
+                // The keyboard is up, with the row above it.
+                hand(handle, 59.0, 0.0, 336.0, 0.0, true)
+                pulls_row(handle)
+                turned(handle)
+                // What left for the pane while the view came up is no key of these steps.
+                let _ = row_says(handle, named)
+                let n: u64 = 0
+                for (what, row) in steps {
+                    for call in what.split(" + ") {
+                        if call == "ctrl" { lights_ctrl(handle) }
+                        else if call.starts_with("tap ") {
+                            // Two taps at the same time would be a double click.
+                            n += 1
+                            let (x, y) = button(handle, call[4..]) ?? { wrong.push("${phone}: the row has no ${call[4..]}"); continue }
+                            let (a, b) = ((x * 16.0).round().to_i32(), (y * 16.0).round().to_i32())
+                            event(handle, ui.engine.EV_MOVE, 0, a, b, n * 1_000_000_000)
+                            event(handle, ui.engine.EV_DOWN, 0, a, b, n * 1_000_000_000)
+                            turned(handle)
+                            event(handle, ui.engine.EV_UP, 0, a, b, n * 1_000_000_000)
+                            turned(handle)
+                        }
+                        else if call.starts_with("marked ") {
+                            let text = std.bytes.of_str(call[7..])
+                            write(handle, text, false, text.len().to_u32(), text.len().to_u32())
+                        }
+                        else { write(handle, std.bytes.of_str(call[5..]), true, 0, 0) }
+                    }
+                    let says = row_says(handle, named)
+                    if says != row { wrong.push("${phone}, a program ${program}, ${what}: ${says}") }
+                }
+                std.hot.box_drop<Held>(handle)
+            }
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    } }
+}
+
+/// Copy mode begins in the pane with the keyboard.
+priv fn copies(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    let .Some(on) = h.app.windows[0].facts.focus.clone() else { return }
+    let k = h.app.lines[0].core.client.panes.find_index({ p => p.id == on.pane }) ?? { return }
+    h.app.copy_mode(0, k, on)
+    let _ = h.app.settle()
+}
+
+/// What the keys do in that pane now: they go to its program, or they copy from it, or they are what is looked for.
+priv fn keys_say(handle: u64) -> str {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return "" }
+    defer std.hot.box_put<Held>(handle, move h)
+    let _ = h.app.settle()
+    if h.app.lines[0].core.client.copy is .Some(c) { if c.typing { "search" } else { "copy" } } else { "type" }
+}
+
+test "a sign under the row's Control is the key of the app that it was: none in copy mode, and Undo on the line of a conversation" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let wrong: Vec<str> = []
+        for phone in ["the iPhone", "Android"] {
+            let none: [u8] = []
+            // In copy mode `?` alone begins a search, and a key with Control moves the view.
+            let pane = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            with_pane(pane)
+            pictured(pane)
+            copies(pane)
+            for (what, keys) in [("ctrl + done ?", "copy"), ("ctrl + done /", "copy"), ("done ?", "search")] {
+                for call in what.split(" + ") { if call == "ctrl" { lights_ctrl(pane) } else { write(pane, std.bytes.of_str(call[5..]), true, 0, 0) } }
+                let says = keys_say(pane)
+                if says != keys { wrong.push("${phone}, copy mode, ${what}: ${says}") }
+            }
+            std.hot.box_drop<Held>(pane)
+            // On a line Control with `_` takes back what was typed, as in a shell, and Control with `y` brings it again.
+            let talk = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            with_talk(talk)
+            while drawn(talk) is .Some(_) {}
+            for (what, line) in [("done a", "a|"), ("done b", "ab|"), ("ctrl + done _", "|"), ("ctrl + done y", "ab|")] {
+                for call in what.split(" + ") { if call == "ctrl" { lights_ctrl(talk) } else { write(talk, std.bytes.of_str(call[5..]), true, 0, 0) } }
+                let now = drawn(talk) ?? "not drawn"
+                if now != line { wrong.push("${phone}, a line, ${what}: ${now}") }
+            }
+            std.hot.box_drop<Held>(talk)
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    } }
+}
