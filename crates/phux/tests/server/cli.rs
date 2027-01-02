@@ -3,10 +3,11 @@
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::server::{Server, built, until};
+use crate::server::{SOON, Server, built, until};
 
 /// What a verb said.
 #[derive(Debug)]
@@ -96,11 +97,17 @@ pub fn with(server: &Server, name: &str, program: &[&str]) -> String {
     format!("@{}", made["terminal_id"])
 }
 
+/// Waits until the block shows that. If it never does, the failure has what it shows.
 pub fn shows(server: &Server, target: &str, text: &str) {
-    until(text, || {
-        let said = phux(server, &["snapshot", target]);
-        said.out.contains(text).then_some(())
-    });
+    let end = Instant::now() + SOON;
+    loop {
+        let said = phux(server, &["snapshot", target]).out;
+        if said.contains(text) {
+            return;
+        }
+        assert!(Instant::now() < end, "never: {text}\n{said}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// A shell that phux knows as an agent, by the name it is started by. A link,

@@ -242,14 +242,14 @@ fn a_block_speaks_of_its_own_task() {
     add(&server, "b");
     let phux = built("phux").into_string().unwrap();
     let says =
-        format!("{phux} mission take 2 && {phux} mission say here && {phux} mission show && cat");
+        format!("{phux} mission take 2 && {phux} mission say here && {phux} mission show; cat");
     let at = with(&server, "other", &["sh", "-c", &says]);
-    until("it says so", || {
-        let said = &board(&server)[1]["said"][0];
-        (said["text"] == "here" && said["by"] == at.as_str()).then_some(())
-    });
-    assert_eq!(board(&server)[1]["block"]["at"], at.as_str());
+    // What it says last stands on the screen, or why it could not.
     shows(&server, &at, "2  b");
+    let task = &board(&server)[1];
+    assert_eq!(task["said"][0]["text"], "here", "{task}");
+    assert_eq!(task["said"][0]["by"], at.as_str(), "{task}");
+    assert_eq!(task["block"]["at"], at.as_str(), "{task}");
 }
 
 /// A terminal is only one kind of block.
