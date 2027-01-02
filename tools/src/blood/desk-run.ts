@@ -291,26 +291,32 @@ async function runAll(paths: readonly string[], jobs: number, options: Options):
   return endings;
 }
 
-/** `NAME=REASON` each: the scripts that CI may skip, and why. */
-export function allowedSkips(given: readonly string[]): ReadonlyMap<string, string> {
+/** Scripts by name, and why each may end otherwise than passed. */
+type Reasons = ReadonlyMap<string, string>;
+
+/** `NAME=REASON` each: the scripts that CI may skip with `--may-skip`, or that are red for now with `--red`. */
+export function reasons(given: readonly string[], option: string): Reasons {
   return new Map(
     given.map((entry) => {
       const [, name, reason] = /^([^=]+)=\s*(\S.*)$/.exec(entry) ?? [];
       if (name === undefined || reason === undefined)
-        throw new UsageError(`--may-skip needs NAME=REASON, not ${entry}`);
+        throw new UsageError(`${option} needs NAME=REASON, not ${entry}`);
       return [name, reason];
     }),
   );
 }
 
-/** Each script that did not pass, with its reason, and then the counts. */
+/** Each script that did not pass, with its reason, and then the counts. One that is `red` for now and passed is named too. */
 export function summary(
   endings: readonly Ending[],
-  allowed: ReadonlyMap<string, string>,
+  allowed: Reasons,
+  red: Reasons = new Map(),
 ): readonly string[] {
   const lines = endings.flatMap((ending) => {
-    if (ending.status === "passed") return [];
-    const reason = ending.status === "skipped" ? allowed.get(ending.name) : undefined;
+    if (ending.status === "passed")
+      return red.has(ending.name) ? [`passed: ${ending.name}: take it out of --red`] : [];
+    const known = { skipped: allowed, failed: red, elsewhere: undefined }[ending.status];
+    const reason = known?.get(ending.name);
     const may = reason === undefined ? "" : ` (allowed: ${reason})`;
     return [`${ending.status}: ${ending.name}: ${ending.why}${may}`];
   });
@@ -322,15 +328,17 @@ export function summary(
   return [...lines, counts.join(", ")];
 }
 
-/** Whether nothing failed, and in CI also nothing was skipped but what is allowed. */
+/** Whether nothing failed but what is red for now, which has to, and in CI also nothing was skipped but what is allowed. */
 export function isGood(
   endings: readonly Ending[],
-  allowed: ReadonlyMap<string, string>,
+  allowed: Reasons,
   place: "ci" | "here",
+  red: Reasons = new Map(),
 ): boolean {
   return endings.every(
     ({ name, status }) =>
-      status === "passed" ||
+      (status === "passed" && !red.has(name)) ||
+      (status === "failed" && red.has(name)) ||
       status === "elsewhere" ||
       (status === "skipped" && (place === "here" || allowed.has(name))),
   );
@@ -355,6 +363,7 @@ function parse(args: readonly string[]) {
       out: { type: "string" },
       jobs: { type: "string", default: "1" },
       "may-skip": { type: "string", multiple: true, default: [] },
+      red: { type: "string", multiple: true, default: [] },
     },
   });
 }
@@ -365,7 +374,8 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   required(positionals[0], "SCRIPT");
   const jobs = Number(values.jobs);
   if (!Number.isInteger(jobs) || jobs < 1) throw new UsageError(`--jobs cannot be ${values.jobs}`);
-  const allowed = allowedSkips(values["may-skip"]);
+  const allowed = reasons(values["may-skip"], "--may-skip");
+  const red = reasons(values.red, "--red");
   const phux = ownPhux();
   const given = process.env["DESK"];
   const program = resolve(given ?? join(ROOT, "blood/.work/desk/desk"));
@@ -382,9 +392,9 @@ export async function deskRun(args: readonly string[]): Promise<number> {
     const paths = positionals.map((path) => resolve(path));
     const endings = await runAll(paths, jobs, { phux, program, config, out });
     if (out !== undefined) printLogs(endings, out);
-    process.stdout.write(`${summary(endings, allowed).join("\n")}\n`);
+    process.stdout.write(`${summary(endings, allowed, red).join("\n")}\n`);
     if (olderThanTree(phux)) process.stdout.write(`${phux} is older than crates/ of this tree.\n`);
-    return isGood(endings, allowed, process.env["CI"] === undefined ? "here" : "ci") ? 0 : 1;
+    return isGood(endings, allowed, process.env["CI"] === undefined ? "here" : "ci", red) ? 0 : 1;
   } finally {
     process.umask(mask);
   }
